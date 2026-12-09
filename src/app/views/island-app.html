@@ -23,20 +23,24 @@
 
 <nav class="resource-strip" aria-label="Öns resurser">
   <div class="resource-list">
-    <div class="resource-item" *ngFor="let resource of resourceRows">
-      <span class="resource-dot" [style.backgroundColor]="resource[1].color"></span>
-      <span class="resource-name">{{ resource[1].name }}</span>
-      <strong>{{ formatNumber(state().resources[resource[0]]) }}</strong>
-    </div>
+    @for (resource of resourceRows; track resource) {
+      <div class="resource-item">
+        <span class="resource-dot" [style.backgroundColor]="resource[1].color"></span>
+        <span class="resource-name">{{ resource[1].name }}</span>
+        <strong>{{ formatNumber(state().resources[resource[0]]) }}</strong>
+      </div>
+    }
   </div>
 </nav>
 
 <div class="toast-stack" aria-live="assertive" aria-relevant="additions removals">
-  <article class="game-toast" *ngFor="let toast of toasts()" [class.toast-error]="toast.kind === 'error'" [class.toast-success]="toast.kind === 'success'" [attr.role]="toast.kind === 'error' ? 'alert' : 'status'">
-    <span class="toast-mark" aria-hidden="true">{{ toast.kind === 'error' ? '!' : '✓' }}</span>
-    <p>{{ toast.message }}</p>
-    <button type="button" aria-label="Stäng meddelande" (click)="dismissToast(toast.id)">×</button>
-  </article>
+  @for (toast of toasts(); track toast) {
+    <article class="game-toast" [class.toast-error]="toast.kind === 'error'" [class.toast-success]="toast.kind === 'success'" [attr.role]="toast.kind === 'error' ? 'alert' : 'status'">
+      <span class="toast-mark" aria-hidden="true">{{ toast.kind === 'error' ? '!' : '✓' }}</span>
+      <p>{{ toast.message }}</p>
+      <button type="button" aria-label="Stäng meddelande" (click)="dismissToast(toast.id)">×</button>
+    </article>
+  }
 </div>
 
 <main class="workspace">
@@ -66,20 +70,22 @@
           <button class="text-action" type="button" (click)="redrawHand()" title="Byt ut handen mot fem nya kort för 5 Mynt">Byt hand <span>· 5 Mynt</span></button>
         </div>
         <div #cardHand class="card-hand" aria-label="Spelkort på hand">
-          <button class="play-card" type="button" *ngFor="let card of state().hand; index as index"
-            [attr.data-card-type]="card.buildingType"
-            [class.card-selected]="selectedCardIndex() === index"
-            [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)"
-            [style.--fan-tilt]="(index - 2) * 4 + 'deg'"
-            [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
-            [attr.aria-pressed]="selectedCardIndex() === index"
-            (click)="chooseCard(index)">
-            <span class="card-terrain">{{ game.terrain(buildingDefinitions[card.buildingType].terrains[0]).name }}</span>
-            <span class="card-rank">{{ index + 1 }}</span>
-            <span class="card-icon" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
-            <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
-            <span class="card-cost">{{ formatCost(buildingDefinitions[card.buildingType].cost) }}</span>
-          </button>
+          @for (card of state().hand; track card; let index = $index) {
+            <button class="play-card" type="button"
+              [attr.data-card-type]="card.buildingType"
+              [class.card-selected]="selectedCardIndex() === index"
+              [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)"
+              [style.--fan-tilt]="(index - 2) * 4 + 'deg'"
+              [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
+              [attr.aria-pressed]="selectedCardIndex() === index"
+              (click)="chooseCard(index)">
+              <span class="card-terrain">{{ game.terrain(buildingDefinitions[card.buildingType].terrains[0]).name }}</span>
+              <span class="card-rank">{{ index + 1 }}</span>
+              <span class="card-icon" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
+              <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
+              <span class="card-cost">{{ formatCost(buildingDefinitions[card.buildingType].cost) }}</span>
+            </button>
+          }
         </div>
       </div>
     </div>
@@ -94,7 +100,7 @@
   <aside class="side-column" aria-label="Ödetaljer och spelpaneler">
     <section class="inspector-panel">
       <div class="panel-kicker">Ö-inspektör <span>⌁ {{ selectedTile().row + 1 }}.{{ selectedTile().column + 1 }}</span></div>
-      <ng-container *ngIf="selectedTileData.building as building; else emptyTile">
+      @if (selectedTileData.building; as building) {
         <div class="building-title-row">
           <div>
             <span class="terrain-caption">{{ game.terrain(selectedTileData.terrain).name }}</span>
@@ -104,26 +110,35 @@
           <span class="building-seal" aria-hidden="true">{{ building.type === 'lighthouse' ? '✦' : '⌂' }}</span>
         </div>
         <p class="panel-description">{{ buildingDefinitions[building.type].description }}</p>
-        <div class="production-line" *ngIf="buildingDefinitions[building.type].produces as production">
-          <span>Produktion</span>
-          <strong *ngFor="let entry of (production | keyvalue)">+{{ entry.value }} {{ resourceName(entry.key) }}</strong>
-        </div>
+        @if (buildingDefinitions[building.type].produces; as production) {
+          <div class="production-line">
+            <span>Produktion</span>
+            @for (entry of (production | keyvalue); track entry) {
+              <strong>+{{ entry.value }} {{ resourceName(entry.key) }}</strong>
+            }
+          </div>
+        }
         <div class="inspector-actions">
-          <button *ngIf="canUpgrade" class="primary-action" type="button" (click)="upgrade()" [disabled]="!affordable(upgradeCost)">
-            Uppgradera <span>{{ formatCost(upgradeCost) }}</span>
-          </button>
-          <span *ngIf="!canUpgrade" class="max-level">Maxnivå uppnådd</span>
-          <button *ngIf="building.type !== 'lighthouse'" class="demolish-action" type="button" (click)="demolish()">Riv</button>
+          @if (canUpgrade) {
+            <button class="primary-action" type="button" (click)="upgrade()" [disabled]="!affordable(upgradeCost)">
+              Uppgradera <span>{{ formatCost(upgradeCost) }}</span>
+            </button>
+          }
+          @if (!canUpgrade) {
+            <span class="max-level">Maxnivå uppnådd</span>
+          }
+          @if (building.type !== 'lighthouse') {
+            <button class="demolish-action" type="button" (click)="demolish()">Riv</button>
+          }
         </div>
-      </ng-container>
-      <ng-template #emptyTile>
+      } @else {
         <div class="empty-inspector">
           <span class="terrain-caption">{{ game.terrain(selectedTileData.terrain).name }} · ruta {{ selectedTile().row + 1 }}, {{ selectedTile().column + 1 }}</span>
           <h2>Obebyggd mark</h2>
           <p>Välj ett byggkort och placera det på en markerad ruta.</p>
           <span class="terrain-hint">{{ game.terrain(selectedTileData.terrain).name }} tar emot {{ buildingDefinitions['woodcutter'].terrains.includes(selectedTileData.terrain) ? 'skogshuggare och veteåkrar' : 'byggnader som passar terrängen' }}.</span>
         </div>
-      </ng-template>
+      }
     </section>
 
     <section class="management-panel">
@@ -133,49 +148,74 @@
         <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'trade'" [class.active-tab]="activeTab() === 'trade'" (click)="setTab('trade')">Handel</button>
       </div>
 
-      <div class="tab-content" *ngIf="activeTab() === 'goals'">
-        <div class="goal-row" *ngFor="let goal of goals; index as index" [class.goal-done]="index < state().goalIndex" [class.goal-current]="index === state().goalIndex">
-          <span class="goal-marker">{{ index < state().goalIndex ? '✓' : '0' + (index + 1) }}</span>
-          <div><strong>{{ goal.title }}</strong><p>{{ goal.description }}</p></div>
-          <span class="goal-state">{{ index < state().goalIndex ? 'Klar' : index === state().goalIndex ? 'Aktiv' : 'Senare' }}</span>
+      @if (activeTab() === 'goals') {
+        <div class="tab-content">
+          @for (goal of goals; track goal; let index = $index) {
+            <div class="goal-row" [class.goal-done]="index < state().goalIndex" [class.goal-current]="index === state().goalIndex">
+              <span class="goal-marker">{{ index < state().goalIndex ? '✓' : '0' + (index + 1) }}</span>
+              <div><strong>{{ goal.title }}</strong><p>{{ goal.description }}</p></div>
+              <span class="goal-state">{{ index < state().goalIndex ? 'Klar' : index === state().goalIndex ? 'Aktiv' : 'Senare' }}</span>
+            </div>
+          }
+          @if (game.currentGoal; as goal) {
+            <div class="next-goal">
+              <span>NÄSTA MILSTOLPE</span><strong>{{ goal.title }}</strong><p>{{ goal.description }}</p>
+            </div>
+          }
+          @if (!game.currentGoal) {
+            <div class="next-goal complete-goal"><strong>Alla etapper avklarade</strong><p>Starta en ny dag för att utforska nästa ö.</p></div>
+          }
         </div>
-        <div class="next-goal" *ngIf="game.currentGoal as goal">
-          <span>NÄSTA MILSTOLPE</span><strong>{{ goal.title }}</strong><p>{{ goal.description }}</p>
-        </div>
-        <div class="next-goal complete-goal" *ngIf="!game.currentGoal"><strong>Alla etapper avklarade</strong><p>Starta en ny dag för att utforska nästa ö.</p></div>
-      </div>
+      }
 
-      <div class="tab-content research-list" *ngIf="activeTab() === 'research'">
-        <article class="research-row" *ngFor="let topic of researchRows">
-          <div class="research-copy"><strong>{{ topic[1].name }}</strong><p>{{ topic[1].description }}</p><small *ngIf="!state().techs[topic[0]]">{{ formatCost(topic[1].cost) }}</small></div>
-          <button *ngIf="!state().techs[topic[0]]; else researched" type="button" class="research-button" [disabled]="!affordable(topic[1].cost)" (click)="research(topic[0])">Forska</button>
-          <ng-template #researched><span class="researched-mark">Utforskad</span></ng-template>
-        </article>
+      @if (activeTab() === 'research') {
+        <div class="tab-content research-list">
+          @for (topic of researchRows; track topic) {
+            <article class="research-row">
+              <div class="research-copy"><strong>{{ topic[1].name }}</strong><p>{{ topic[1].description }}</p>@if (!state().techs[topic[0]]) {
+              <small>{{ formatCost(topic[1].cost) }}</small>
+            }</div>
+            @if (!state().techs[topic[0]]) {
+              <button type="button" class="research-button" [disabled]="!affordable(topic[1].cost)" (click)="research(topic[0])">Forska</button>
+            } @else {
+              <span class="researched-mark">Utforskad</span>
+            }
+          </article>
+        }
       </div>
+    }
 
-      <div class="tab-content trade-list" *ngIf="activeTab() === 'trade'">
-        <article class="ship-row" *ngFor="let ship of state().ships">
-          <div class="ship-heading"><strong>{{ ship.name }}</strong><span>{{ ship.secondsLeft }}s</span></div>
-          <p>Last: <b>{{ formatCost(ship.request) }}</b></p>
-          <p class="ship-reward">Belöning: {{ formatCost(ship.reward) }}</p>
-          <button type="button" class="ship-button" [disabled]="!affordable(ship.request)" (click)="fulfillShip(ship.id)">Skicka leverans</button>
-        </article>
-        <div class="trade-bonus">{{ state().shipsFulfilled }} leveranser slutförda <span *ngIf="hasHarbor">· hamnbonus aktiv</span></div>
+    @if (activeTab() === 'trade') {
+      <div class="tab-content trade-list">
+        @for (ship of state().ships; track ship) {
+          <article class="ship-row">
+            <div class="ship-heading"><strong>{{ ship.name }}</strong><span>{{ ship.secondsLeft }}s</span></div>
+            <p>Last: <b>{{ formatCost(ship.request) }}</b></p>
+            <p class="ship-reward">Belöning: {{ formatCost(ship.reward) }}</p>
+            <button type="button" class="ship-button" [disabled]="!affordable(ship.request)" (click)="fulfillShip(ship.id)">Skicka leverans</button>
+          </article>
+        }
+        <div class="trade-bonus">{{ state().shipsFulfilled }} leveranser slutförda @if (hasHarbor) {
+          <span>· hamnbonus aktiv</span>
+        }</div>
       </div>
-    </section>
+    }
+  </section>
 
-    <div class="weather-note" [class.storm-note]="game.weather.id === 'storm'">
-      <span class="note-icon">{{ game.weather.id === 'storm' ? '⚑' : '✦' }}</span>
-      <p><strong>{{ game.weather.label }}</strong><br>{{ game.weather.id === 'storm' && game.lighthouseLevel < game.weather.lighthouseRequired ? 'Uppgradera fyren för att skydda produktionen.' : 'Öns byggnader producerar resurser varje sekund.' }}</p>
-    </div>
-  </aside>
+  <div class="weather-note" [class.storm-note]="game.weather.id === 'storm'">
+    <span class="note-icon">{{ game.weather.id === 'storm' ? '⚑' : '✦' }}</span>
+    <p><strong>{{ game.weather.label }}</strong><br>{{ game.weather.id === 'storm' && game.lighthouseLevel < game.weather.lighthouseRequired ? 'Uppgradera fyren för att skydda produktionen.' : 'Öns byggnader producerar resurser varje sekund.' }}</p>
+  </div>
+</aside>
 </main>
 
-<div class="modal-backdrop" *ngIf="showNewDayDialog()" (click)="showNewDayDialog.set(false)">
-  <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-day-title" (click)="$event.stopPropagation()">
-    <span class="eyebrow">En ny expedition väntar</span>
-    <h2 id="new-day-title">Starta dag {{ state().day + 1 }}?</h2>
-    <p>Du behåller dina {{ state().stars }} fyrvaktarstjärnor och utforskar en ny ö med färska resurser.</p>
-    <div class="dialog-actions"><button class="control-button" type="button" (click)="showNewDayDialog.set(false)">Avbryt</button><button class="new-day-button" type="button" (click)="startNewDay()">Starta ny dag</button></div>
-  </section>
-</div>
+@if (showNewDayDialog()) {
+  <div class="modal-backdrop" (click)="showNewDayDialog.set(false)">
+    <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-day-title" (click)="$event.stopPropagation()">
+      <span class="eyebrow">En ny expedition väntar</span>
+      <h2 id="new-day-title">Starta dag {{ state().day + 1 }}?</h2>
+      <p>Du behåller dina {{ state().stars }} fyrvaktarstjärnor och utforskar en ny ö med färska resurser.</p>
+      <div class="dialog-actions"><button class="control-button" type="button" (click)="showNewDayDialog.set(false)">Avbryt</button><button class="new-day-button" type="button" (click)="startNewDay()">Starta ny dag</button></div>
+    </section>
+  </div>
+}

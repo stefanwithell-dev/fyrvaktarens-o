@@ -15,11 +15,10 @@ interface GameToast {
 }
 
 @Component({
-  selector: 'app-root',
-  standalone: true,
-  imports: [CommonModule],
-  templateUrl: './views/island-app.html',
-  styleUrl: './styles/island-app.css',
+    selector: 'app-root',
+    imports: [CommonModule],
+    templateUrl: './views/island-app.html',
+    styleUrl: './styles/island-app.css'
 })
 export class AppComponent implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
