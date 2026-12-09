@@ -6,6 +6,13 @@ import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
 type PanelTab = 'goals' | 'research' | 'trade';
+type ToastKind = 'error' | 'success';
+
+interface GameToast {
+  id: number;
+  kind: ToastKind;
+  message: string;
+}
 
 @Component({
   selector: 'app-root',
@@ -28,12 +35,15 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly showNewDayDialog = signal(false);
   readonly soundEnabled = signal(true);
   readonly speed = signal(1);
+  readonly toasts = signal<GameToast[]>([]);
   readonly resourceRows = Object.entries(RESOURCES) as [ResourceKey, { name: string; color: string }][];
   readonly buildingDefinitions = BUILDINGS;
   readonly researchRows = Object.entries(TECHS) as [TechKey, (typeof TECHS)[TechKey]][];
   readonly goals = GOALS;
   private timer?: number;
   private audioContext?: AudioContext;
+  private toastSequence = 0;
+  private readonly toastTimeouts = new Set<number>();
 
   get selectedTileData() {
     const { row, column } = this.selectedTile();
@@ -79,6 +89,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.timer !== undefined) window.clearInterval(this.timer);
+    this.toastTimeouts.forEach((timeout) => window.clearTimeout(timeout));
     this.scene.dispose();
     void this.audioContext?.close();
   }
@@ -91,10 +102,14 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         this.animateCardToTile(cardIndex, row, column);
         if (this.game.buildAt(row, column, cardIndex)) {
           this.selectedCardIndex.set(null);
+          this.showToast(this.game.status(), 'success');
           this.playTone(587, 0.1);
+        } else {
+          this.showToast(this.game.status(), 'error');
         }
       } else {
         this.game.buildAt(row, column, cardIndex);
+        this.showToast(this.game.status(), 'error');
       }
     }
     this.refreshScene();
@@ -188,6 +203,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     return value >= 100 ? Math.floor(value).toString() : value.toFixed(value % 1 === 0 ? 0 : 1);
   }
 
+  dismissToast(id: number): void {
+    this.toasts.update((items) => items.filter((toast) => toast.id !== id));
+  }
+
   cardSymbol(type: BuildingType): string {
     const symbols: Record<BuildingType, string> = {
       lighthouse: '✦', woodcutter: '⌁', quarry: '◇', iron_mine: '◈', wheat_farm: '♧',
@@ -228,7 +247,20 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   }
 
   private refreshScene(): void {
-    this.scene.sync(this.state(), this.selectedTile(), this.selectedCardType);
+    const cardIndex = this.selectedCardIndex();
+    this.scene.sync(this.state(), this.selectedTile(), this.selectedCardType, (row, column) =>
+      cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
+    );
+  }
+
+  private showToast(message: string, kind: ToastKind): void {
+    const id = ++this.toastSequence;
+    this.toasts.update((items) => [...items.slice(-1), { id, kind, message }]);
+    const timeout = window.setTimeout(() => {
+      this.dismissToast(id);
+      this.toastTimeouts.delete(timeout);
+    }, 3200);
+    this.toastTimeouts.add(timeout);
   }
 
   private playTone(frequency: number, duration: number): void {

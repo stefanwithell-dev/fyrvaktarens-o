@@ -1,11 +1,10 @@
 # Fyrvaktarens Ö
 
-Spelet är uppdelat i en fristående Angular-applikation med TypeScript och Three.js. Den ursprungliga `fyrvaktarens.html` ligger kvar i arbetsytans rot.
+Spelet är en Angular-applikation med TypeScript och Three.js. Projektroten innehåller Angular-konfigurationen och källkoden.
 
 ## Starta
 
 ```powershell
-cd fyrvaktarens-angular
 npm install
 npm start
 ```

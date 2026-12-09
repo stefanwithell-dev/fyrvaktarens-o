@@ -31,6 +31,14 @@
   </div>
 </nav>
 
+<div class="toast-stack" aria-live="assertive" aria-relevant="additions removals">
+  <article class="game-toast" *ngFor="let toast of toasts()" [class.toast-error]="toast.kind === 'error'" [class.toast-success]="toast.kind === 'success'" [attr.role]="toast.kind === 'error' ? 'alert' : 'status'">
+    <span class="toast-mark" aria-hidden="true">{{ toast.kind === 'error' ? '!' : '✓' }}</span>
+    <p>{{ toast.message }}</p>
+    <button type="button" aria-label="Stäng meddelande" (click)="dismissToast(toast.id)">×</button>
+  </article>
+</div>
+
 <main class="workspace">
   <section class="island-column" aria-label="Översiktskarta och spelkort">
     <div class="island-heading">
@@ -59,6 +67,7 @@
         </div>
         <div #cardHand class="card-hand" aria-label="Spelkort på hand">
           <button class="play-card" type="button" *ngFor="let card of state().hand; index as index"
+            [attr.data-card-type]="card.buildingType"
             [class.card-selected]="selectedCardIndex() === index"
             [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)"
             [style.--fan-tilt]="(index - 2) * 4 + 'deg'"
