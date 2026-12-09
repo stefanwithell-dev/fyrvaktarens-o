@@ -1,0 +1,14 @@
+* { box-sizing: border-box; }
+
+html, body { min-width: 320px; min-height: 100%; margin: 0; }
+
+body {
+	background-color: #f3f2eb;
+	background-image: repeating-linear-gradient(0deg, transparent, transparent 31px, #456c5310 32px), repeating-linear-gradient(90deg, transparent, transparent 31px, #456c5308 32px);
+	color: #172d31;
+	font-family: 'Source Sans 3', 'Segoe UI', sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+
+button:focus-visible { outline: 2px solid #33745f; outline-offset: 2px; }
+::selection { background: #d3e6d8; color: #173c34; }

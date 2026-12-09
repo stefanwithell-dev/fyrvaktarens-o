@@ -1,0 +1,72 @@
+export type ResourceKey = 'wood' | 'stone' | 'iron' | 'grain' | 'bread' | 'tools' | 'coins' | 'science';
+export type TerrainKey = 'coast' | 'meadow' | 'forest' | 'mountain' | 'iron_vein' | 'fertile';
+export type BuildingType = 'lighthouse' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower';
+export type TechKey = 'iron_smelting' | 'archiving' | 'deep_veins' | 'crystal_optics';
+
+export type ResourceAmounts = Partial<Record<ResourceKey, number>>;
+
+export interface BuildingDefinition {
+  name: string;
+  description: string;
+  terrains: TerrainKey[];
+  maxLevel?: number;
+  cost: ResourceAmounts;
+  produces?: ResourceAmounts;
+  consumes?: ResourceAmounts;
+  requiresTech?: TechKey;
+  veinBonus?: ResourceAmounts;
+  veinMultiplier?: number;
+}
+
+export interface BuildingInstance {
+  type: BuildingType;
+  level: number;
+}
+
+export interface IslandTile {
+  row: number;
+  column: number;
+  terrain: TerrainKey;
+  building: BuildingInstance | null;
+}
+
+export interface GameCard {
+  id: string;
+  buildingType: BuildingType;
+}
+
+export interface ShipOrder {
+  id: number;
+  name: string;
+  request: ResourceAmounts;
+  reward: ResourceAmounts;
+  secondsLeft: number;
+}
+
+export interface GameState {
+  day: number;
+  stars: number;
+  elapsedSeconds: number;
+  weatherIndex: number;
+  weatherTimer: number;
+  techs: Partial<Record<TechKey, boolean>>;
+  goalIndex: number;
+  shipsFulfilled: number;
+  resources: Record<ResourceKey, number>;
+  grid: IslandTile[][];
+  hand: GameCard[];
+  ships: ShipOrder[];
+}
+
+export interface GameGoal {
+  title: string;
+  description: string;
+  achieved: (state: GameState) => boolean;
+}
+
+export interface WeatherDefinition {
+  id: 'sun' | 'wind' | 'storm';
+  label: string;
+  productionMultiplier: number;
+  lighthouseRequired: number;
+}

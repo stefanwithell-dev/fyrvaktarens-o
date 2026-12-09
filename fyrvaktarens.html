@@ -1,0 +1,2111 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fyrvaktarens Ö</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    },
+                    colors: {
+                        linen: '#EBF0F5',
+                        ivory: '#F8FAFC',
+                        sandline: '#CBD5E1',
+                        slateink: '#0F172A',
+                        stonegray: '#475569',
+                        nordicblue: '#0284C7',
+                        fjordteal: '#0D9488',
+                        mossgreen: '#16A34A',
+                        copper: '#D97706',
+                        warmamber: '#F59E0B'
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        html, body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: #EBF0F5;
+            color: #0F172A;
+            overflow-x: hidden;
+        }
+
+        .three-stage {
+            position: relative;
+            width: 100%;
+            height: 440px;
+            border-radius: 18px;
+            overflow: hidden;
+            border: 1px solid #CBD5E1;
+            background: linear-gradient(180deg, #0C4A6E 0%, #0284C7 48%, #38BDF8 100%);
+            box-shadow: inset 0 2px 14px rgba(15, 23, 42, 0.16);
+        }
+
+        @media (min-width: 768px) {
+            .three-stage {
+                height: 500px;
+            }
+        }
+
+        #three-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+            touch-action: none;
+        }
+
+        #three-canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Handen med spelkort överlappar nedre delen av 3D-vyn */
+        .hand-tray {
+            position: relative;
+            z-index: 30;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            min-height: 178px;
+            margin-top: -96px;
+            padding: 32px 12px 6px;
+            pointer-events: none;
+            perspective: 1000px;
+        }
+
+        .play-card {
+            pointer-events: auto;
+            position: relative;
+            width: 116px;
+            min-width: 108px;
+            height: 156px;
+            margin-left: -14px;
+            background: linear-gradient(175deg, #FFFFFF 0%, #F8FAFC 65%, #EEF4F9 100%);
+            border: 1.5px solid #CBD5E1;
+            border-radius: 14px;
+            padding: 8px 9px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 12px 24px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+            transform-origin: 50% 130%;
+            transform: rotate(var(--fan-rot, 0deg)) translateY(var(--fan-y, 0px));
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.2s ease, margin 0.22s ease;
+            user-select: none;
+            touch-action: none;
+            cursor: pointer;
+        }
+
+        .play-card:first-child {
+            margin-left: 0;
+        }
+
+        .play-card:hover {
+            transform: rotate(0deg) translateY(-22px) scale(1.04);
+            box-shadow: 0 20px 32px rgba(15, 23, 42, 0.24);
+            border-color: #0284C7;
+            z-index: 35;
+        }
+
+        .play-card.card-selected {
+            transform: rotate(0deg) translateY(-38px) scale(1.07);
+            border-color: #0284C7;
+            box-shadow: 0 22px 36px rgba(2, 132, 199, 0.32), 0 0 0 2px rgba(2, 132, 199, 0.22);
+            z-index: 40;
+        }
+
+        .play-card.card-unaffordable {
+            opacity: 0.72;
+            filter: grayscale(0.22);
+        }
+
+        .play-card.card-deal-anim {
+            animation: cardDealIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes cardDealIn {
+            0% {
+                opacity: 0;
+                transform: translateY(28px) scale(0.9);
+            }
+            100% {
+                opacity: 1;
+                transform: rotate(var(--fan-rot, 0deg)) translateY(var(--fan-y, 0px)) scale(1);
+            }
+        }
+
+        .card-center-art {
+            width: 46px;
+            height: 46px;
+            margin: auto;
+            border-radius: 9999px;
+            background: linear-gradient(145deg, #F0F9FF 0%, #E0F2FE 100%);
+            border: 1px solid #BAE6FD;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #0284C7;
+            box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9);
+        }
+
+        /* 2D flygande kortöverlägg från hand till 3D-ruta */
+        .flying-card-overlay {
+            position: fixed;
+            z-index: 60;
+            width: 112px;
+            height: 150px;
+            border-radius: 14px;
+            background: linear-gradient(175deg, #FFFFFF 0%, #E0F2FE 100%);
+            border: 2px solid #0284C7;
+            box-shadow: 0 20px 36px rgba(2, 132, 199, 0.35);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+        }
+
+        .tile-notice {
+            position: absolute;
+            pointer-events: none;
+            z-index: 25;
+            transform: translate(-50%, -100%);
+            background: rgba(248, 250, 252, 0.96);
+            color: #0F172A;
+            border: 1px solid #CBD5E1;
+            border-radius: 9999px;
+            padding: 3px 9px;
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
+            animation: floatNotice 1.3s ease-out forwards;
+        }
+
+        @keyframes floatNotice {
+            0% { opacity: 0; transform: translate(-50%, -55%); }
+            15% { opacity: 1; transform: translate(-50%, -100%); }
+            80% { opacity: 1; transform: translate(-50%, -138%); }
+            100% { opacity: 0; transform: translate(-50%, -158%); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+    <!-- Topprad -->
+    <header class="bg-ivory/95 backdrop-blur-sm border-b border-sandline sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-nordicblue/10 border border-nordicblue/25 flex items-center justify-center text-nordicblue">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <path d="M8 21h8" />
+                        <path d="M9.5 21l1-13h3l1 13" />
+                        <path d="M9 8h6l-1.2-3h-3.6L9 8z" />
+                        <path d="M12 2v1.5" />
+                        <path d="M3.5 6.5l4.5 1" />
+                        <path d="M20.5 6.5l-4.5 1" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slateink">Fyrvaktarens Ö</h1>
+                        <span id="day-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-nordicblue/10 text-nordicblue border border-nordicblue/25">Dag 1</span>
+                        <span id="star-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warmamber/15 text-copper border border-warmamber/30">0 Stjärnor</span>
+                    </div>
+                    <p id="status-line" class="text-xs text-stonegray truncate max-w-md sm:max-w-xl">Välj ett spelkort på handen och klicka på en passande ruta på ön.</p>
+                </div>
+            </div>
+
+            <!-- Tid & Kontroller -->
+            <div class="flex items-center gap-2">
+                <div class="px-3 py-1 rounded-xl bg-linen border border-sandline text-right">
+                    <div class="text-[10px] uppercase tracking-wider text-stonegray font-semibold">Expedition</div>
+                    <div id="day-clock" class="text-xs sm:text-sm font-bold text-slateink tabular-nums">00:00 / 60:00</div>
+                </div>
+                <button id="speed-btn" type="button" class="px-2.5 py-2 rounded-xl bg-ivory hover:bg-linen border border-sandline text-xs font-semibold text-slateink transition">1x</button>
+                <button id="sound-btn" type="button" class="px-2.5 py-2 rounded-xl bg-ivory hover:bg-linen border border-sandline text-xs font-semibold text-slateink transition">Ljud: På</button>
+                <button id="new-day-btn" type="button" class="px-3 py-2 rounded-xl bg-nordicblue hover:bg-nordicblue/90 text-xs font-semibold text-white shadow-sm transition">Ny Dag</button>
+            </div>
+        </div>
+
+        <!-- Resursrad -->
+        <div class="border-t border-sandline/70 bg-linen/70">
+            <div id="resource-bar" class="max-w-7xl mx-auto px-4 py-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2"></div>
+        </div>
+    </header>
+
+    <!-- Huvudvy -->
+    <main class="max-w-7xl w-full mx-auto px-4 py-4 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Vänster/Mitten: 3D-skärgård & Spelkort på hand -->
+        <section class="lg:col-span-8 bg-ivory rounded-2xl border border-sandline p-3 sm:p-4 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span id="weather-pill" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-fjordteal/10 text-fjordteal border border-fjordteal/25">Solsken</span>
+                    <span id="lighthouse-pill" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-linen text-slateink border border-sandline">Fyr: Nivå 1</span>
+                    <span id="storm-warn-pill" class="hidden text-xs font-semibold px-2.5 py-1 rounded-full bg-copper/15 text-copper border border-copper/30">Storm kräver högre fyrnivå!</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="draw-hand-btn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-linen hover:bg-sandline/60 text-slateink border border-sandline transition" title="Byt ut kort på handen (5 Mynt)">Byt hand (5 Mynt)</button>
+                    <button id="reset-cam-btn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-linen hover:bg-sandline/60 text-slateink border border-sandline transition">Återställ vy</button>
+                    <button id="cancel-tool-btn" type="button" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-copper/15 text-copper border border-copper/30 transition">Ångra kortval</button>
+                </div>
+            </div>
+
+            <!-- 3D-canvas -->
+            <div id="three-stage" class="three-stage">
+                <canvas id="three-canvas"></canvas>
+                <div id="tile-notices-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+                <div id="three-fallback" class="hidden absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-linen/95">
+                    <p class="text-sm font-semibold text-slateink">3D-vyn kunde inte startas i denna webbläsare.</p>
+                </div>
+            </div>
+
+            <!-- Solfjäder med spelkort på handen -->
+            <div id="card-hand" class="hand-tray"></div>
+
+            <!-- Terränglegend -->
+            <div class="mt-2 pt-2.5 border-t border-sandline/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stonegray">
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#67B7B0] inline-block"></span>Kust</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#5BB974] inline-block"></span>Äng</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#237A4B] inline-block"></span>Skog</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#788696] inline-block"></span>Berg</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#D97706] inline-block"></span>Järnåder</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#D4A753] inline-block"></span>Bördig jord</span>
+                </div>
+                <span>Dra för att rotera • Scrolla för zoom • Klicka ruta för kort eller inspektion</span>
+            </div>
+        </section>
+
+        <!-- Höger kolumn: Inspektor + Flikpanel (Forskning, Handelsskepp, Dagliga Mål) -->
+        <aside class="lg:col-span-4 space-y-4">
+            <!-- Vald ruta / Byggnadsinspektor -->
+            <div id="inspector-card" class="bg-ivory rounded-2xl border border-sandline p-4 shadow-sm"></div>
+
+            <!-- Flikar -->
+            <div class="bg-ivory rounded-2xl border border-sandline p-4 shadow-sm">
+                <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-linen border border-sandline mb-3">
+                    <button type="button" data-tab="goals" class="tab-btn py-1.5 rounded-lg text-xs font-semibold transition">Dagliga Mål</button>
+                    <button type="button" data-tab="research" class="tab-btn py-1.5 rounded-lg text-xs font-semibold transition">Forskning</button>
+                    <button type="button" data-tab="trade" class="tab-btn py-1.5 rounded-lg text-xs font-semibold transition">Handelsskepp</button>
+                </div>
+                <div id="right-panel-content" class="space-y-2.5 max-h-[460px] overflow-y-auto pr-0.5"></div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Meddelanderuta -->
+    <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-slateink/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+        <div class="bg-ivory border border-sandline rounded-2xl max-w-md w-full p-5 shadow-xl">
+            <h2 id="modal-title" class="text-base font-bold text-slateink"></h2>
+            <p id="modal-body" class="text-sm text-stonegray mt-2 leading-relaxed"></p>
+            <div id="modal-actions" class="mt-4 flex justify-end gap-2"></div>
+        </div>
+    </div>
+
+    <script>
+        const GRID_SIZE = 9;
+        const CENTER_IDX = 4;
+        const DAY_DURATION_SECONDS = 3600;
+        const STORAGE_KEY = 'fyrvaktarens_o_save_v3';
+
+        const RESOURCES = {
+            wood: { name: 'Trä', color: '#16A34A' },
+            stone: { name: 'Sten', color: '#475569' },
+            iron: { name: 'Järnmalm', color: '#D97706' },
+            grain: { name: 'Vete', color: '#CA8A04' },
+            bread: { name: 'Bröd', color: '#B45309' },
+            tools: { name: 'Verktyg', color: '#0284C7' },
+            coins: { name: 'Mynt', color: '#F59E0B' },
+            science: { name: 'Forskning', color: '#0D9488' }
+        };
+
+        const TERRAINS = {
+            coast: { name: 'Kust', color: '#67B7B0', height: 0.14 },
+            meadow: { name: 'Äng', color: '#5BB974', height: 0.22 },
+            forest: { name: 'Skog', color: '#237A4B', height: 0.24 },
+            mountain: { name: 'Berg', color: '#788696', height: 0.36 },
+            iron_vein: { name: 'Järnåder', color: '#8C6D46', height: 0.38 },
+            fertile: { name: 'Bördig jord', color: '#D4A753', height: 0.21 }
+        };
+
+        const BUILDINGS = {
+            lighthouse: {
+                name: 'Fyrvaktartornet',
+                desc: 'Lyser upp skärgården och skyddar handelsleder under storm.',
+                terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'],
+                maxLevel: 5,
+                baseCost: {},
+                produces: { science: 0.45 }
+            },
+            woodcutter: {
+                name: 'Skogshuggare',
+                desc: 'Timmerstockar, huggkubbe och skogsbod. Ger rikligt med Trä i skog.',
+                terrains: ['forest', 'meadow'],
+                baseCost: { wood: 14 },
+                produces: { wood: 2.3 }
+            },
+            quarry: {
+                name: 'Stenbrott',
+                desc: 'Huggna stenblock och träkran. Ger Sten och viss Järnmalm på järnådror.',
+                terrains: ['mountain', 'iron_vein'],
+                baseCost: { wood: 18, stone: 4 },
+                produces: { stone: 2.1 },
+                veinBonus: { iron: 1.2 }
+            },
+            iron_mine: {
+                name: 'Järngruva',
+                desc: 'Gruvschakt med malmvagn på räls. Effektiv utvinning av Järnmalm.',
+                terrains: ['iron_vein', 'mountain'],
+                requiresTech: 'iron_smelting',
+                baseCost: { wood: 28, stone: 18 },
+                produces: { iron: 2.0 },
+                veinMultiplier: 1.75
+            },
+            wheat_farm: {
+                name: 'Veteåker',
+                desc: 'Gyllene plogfåror och vajande vetekärvar på bördig jord.',
+                terrains: ['fertile', 'meadow'],
+                baseCost: { wood: 14 },
+                produces: { grain: 2.4 }
+            },
+            windmill: {
+                name: 'Väderkvarn',
+                desc: 'Sten- och trätorn med fyra roterande vingar. Förstärker intilliggande åkrar och bagerier.',
+                terrains: ['meadow', 'fertile', 'coast'],
+                baseCost: { wood: 24, stone: 14 },
+                produces: { grain: 1.1, coins: 0.5 }
+            },
+            bakery: {
+                name: 'Bageri',
+                desc: 'Tegelugnsstuga med rykande skorsten. Bakar Vete till Bröd.',
+                terrains: ['meadow', 'fertile', 'coast'],
+                baseCost: { wood: 22, stone: 14 },
+                consumes: { grain: 1.6 },
+                produces: { bread: 1.9 }
+            },
+            smithy: {
+                name: 'Smedja',
+                desc: 'Stensmedja med glödande ässja och städ. Smider Järnmalm och Trä till Verktyg.',
+                terrains: ['mountain', 'iron_vein', 'meadow'],
+                requiresTech: 'iron_smelting',
+                baseCost: { wood: 28, stone: 22 },
+                consumes: { iron: 1.3, wood: 0.7 },
+                produces: { tools: 1.45 }
+            },
+            harbor: {
+                name: 'Handelshamn',
+                desc: 'Träbrygga med lastkran och godslådor. Ger Mynt och förbättrar skeppshandel.',
+                terrains: ['coast'],
+                baseCost: { wood: 32, stone: 18 },
+                produces: { coins: 1.4, wood: 0.6 }
+            },
+            library: {
+                name: 'Arkivbibliotek',
+                desc: 'Timrad arkivhall med upplysta fönster. Genererar Forskning.',
+                terrains: ['meadow', 'forest', 'fertile'],
+                requiresTech: 'archiving',
+                baseCost: { wood: 35, stone: 25, coins: 15 },
+                produces: { science: 1.6 }
+            },
+            alchemy_tower: {
+                name: 'Alkemistorn',
+                desc: 'Högt stentorn med lysande turkos kristallkupol. Ger Forskning och Mynt.',
+                terrains: ['mountain', 'iron_vein', 'meadow'],
+                requiresTech: 'crystal_optics',
+                baseCost: { stone: 45, iron: 20, tools: 12 },
+                produces: { science: 2.4, coins: 1.6 }
+            }
+        };
+
+        const TECHS = {
+            iron_smelting: {
+                name: 'Järnsmide',
+                desc: 'Låser upp Järngruva och Smedja.',
+                cost: { science: 25, wood: 25 }
+            },
+            archiving: {
+                name: 'Skärgårdsarkiv',
+                desc: 'Låser upp Arkivbibliotek och ger +20% Forskning.',
+                cost: { science: 45, wood: 30, stone: 20 }
+            },
+            deep_veins: {
+                name: 'Djupa Malmådror',
+                desc: '+35% produktion i Stenbrott och Järngruva.',
+                cost: { science: 65, stone: 35, iron: 15 }
+            },
+            crystal_optics: {
+                name: 'Kristalloptik',
+                desc: 'Låser upp Alkemistorn och förstärker fyrens stråle.',
+                cost: { science: 95, iron: 25, tools: 12 }
+            }
+        };
+
+        const GOALS = [
+            { title: 'Etapp 1: Nybyggare vid kusten', desc: 'Samla 55 Trä och baka 12 Bröd.', check: (s) => s.resources.wood >= 55 && s.resources.bread >= 12 },
+            { title: 'Etapp 2: Järn och Hantverk', desc: 'Utvinn 20 Järnmalm och smid 8 Verktyg.', check: (s) => s.resources.iron >= 20 && s.resources.tools >= 8 },
+            { title: 'Etapp 3: Fyrens Sken', desc: 'Uppgradera Fyrvaktartornet till Nivå 3.', check: (s) => getLighthouseLevel(s) >= 3 },
+            { title: 'Etapp 4: Skärgårdshandel', desc: 'Bygg en Handelshamn och slutför 2 skeppsleveranser.', check: (s) => hasBuilding(s, 'harbor') && s.shipsFulfilled >= 2 },
+            { title: 'Etapp 5: Alkemistens Fyrtorn', desc: 'Bygg ett Alkemistorn och nå Fyr Nivå 4.', check: (s) => hasBuilding(s, 'alchemy_tower') && getLighthouseLevel(s) >= 4 }
+        ];
+
+        const WEATHERS = [
+            { id: 'sun', label: 'Solsken', prodMult: 1.05, reqLighthouse: 1 },
+            { id: 'wind', label: 'Köpmansvind', prodMult: 1.15, reqLighthouse: 1 },
+            { id: 'storm', label: 'Skärgårdsstorm', prodMult: 0.85, reqLighthouse: 2 }
+        ];
+
+        let state = null;
+        let selectedTile = { r: CENTER_IDX, c: CENTER_IDX };
+        let selectedCardIndex = null;
+        let activeTab = 'goals';
+        let speedMultiplier = 1;
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        // Three.js-variabler
+        let threeScene = null;
+        let threeCamera = null;
+        let threeRenderer = null;
+        let orbitControls = null;
+        let waterMesh = null;
+        let foamRing = null;
+        let tileMeshes = [];
+        let buildingGroups = new Map();
+        let windmillRotors = [];
+        let beaconPivot = null;
+        let alchemyCrystals = [];
+        let flying3DCard = null;
+        let raycaster = null;
+        let pointerNDC = null;
+        let pointerDownPos = { x: 0, y: 0 };
+
+        function showModal(title, body, actions = [{ label: 'Stäng', primary: true }]) {
+            const backdrop = document.getElementById('modal-backdrop');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-body').textContent = body;
+            const actionsEl = document.getElementById('modal-actions');
+            actionsEl.innerHTML = '';
+            actions.forEach((act) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = act.label;
+                btn.className = act.primary
+                    ? 'px-3.5 py-2 rounded-xl bg-nordicblue hover:bg-nordicblue/90 text-white text-xs font-semibold transition'
+                    : 'px-3.5 py-2 rounded-xl bg-linen hover:bg-sandline/60 text-slateink border border-sandline text-xs font-semibold transition';
+                btn.addEventListener('click', () => {
+                    backdrop.classList.add('hidden');
+                    if (act.onClick) act.onClick();
+                });
+                actionsEl.appendChild(btn);
+            });
+            backdrop.classList.remove('hidden');
+        }
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function playTone(freq = 440, duration = 0.1, type = 'sine', gainVal = 0.04) {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        function generateIslandGrid() {
+            const grid = [];
+            const ironCandidates = [];
+
+            for (let r = 0; r < GRID_SIZE; r++) {
+                const row = [];
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const dist = Math.hypot(r - CENTER_IDX, c - CENTER_IDX);
+                    const isEdge = r === 0 || c === 0 || r === GRID_SIZE - 1 || c === GRID_SIZE - 1 || dist > 3.95;
+                    let terrain = 'meadow';
+
+                    if (r === CENTER_IDX && c === CENTER_IDX) {
+                        terrain = 'meadow';
+                    } else if (isEdge) {
+                        terrain = 'coast';
+                    } else {
+                        const roll = Math.random();
+                        if (roll < 0.25) terrain = 'forest';
+                        else if (roll < 0.48) terrain = 'fertile';
+                        else if (roll < 0.68) terrain = 'meadow';
+                        else if (roll < 0.87) terrain = 'mountain';
+                        else terrain = 'iron_vein';
+
+                        if (terrain === 'mountain' || terrain === 'iron_vein' || terrain === 'meadow') {
+                            ironCandidates.push({ r, c });
+                        }
+                    }
+
+                    row.push({
+                        r,
+                        c,
+                        terrain,
+                        building: (r === CENTER_IDX && c === CENTER_IDX)
+                            ? { type: 'lighthouse', level: 1 }
+                            : null
+                    });
+                }
+                grid.push(row);
+            }
+
+            // Garantera minst 3 järnådror på varje ö
+            let currentVeins = 0;
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (grid[r][c].terrain === 'iron_vein') currentVeins++;
+                }
+            }
+            while (currentVeins < 3 && ironCandidates.length > 0) {
+                const idx = Math.floor(Math.random() * ironCandidates.length);
+                const pick = ironCandidates.splice(idx, 1)[0];
+                if (grid[pick.r][pick.c].terrain !== 'iron_vein') {
+                    grid[pick.r][pick.c].terrain = 'iron_vein';
+                    currentVeins++;
+                }
+            }
+
+            return grid;
+        }
+
+        function createShipOrder() {
+            const templates = [
+                { ship: 'Skärgårdsskutan Freja', req: { wood: 28, bread: 10 }, reward: { coins: 35, science: 18 } },
+                { ship: 'Malmbriggen Nordstjärnan', req: { stone: 24, iron: 12 }, reward: { coins: 45, science: 22 } },
+                { ship: 'Handelsjakten Måsen', req: { bread: 16, tools: 6 }, reward: { coins: 55, science: 28 } },
+                { ship: 'Kustfararen Svea', req: { wood: 35, tools: 8 }, reward: { coins: 60, science: 30 } }
+            ];
+            const tpl = templates[Math.floor(Math.random() * templates.length)];
+            return {
+                id: Date.now() + Math.random(),
+                ship: tpl.ship,
+                req: { ...tpl.req },
+                reward: { ...tpl.reward },
+                timeLeft: 180
+            };
+        }
+
+        function drawCardFromDeck(techs = {}) {
+            const pool = ['woodcutter', 'quarry', 'wheat_farm', 'windmill', 'bakery'];
+            if (techs.iron_smelting) {
+                pool.push('iron_mine', 'smithy');
+            }
+            if (techs.archiving) {
+                pool.push('library');
+            }
+            if (techs.crystal_optics) {
+                pool.push('alchemy_tower');
+            }
+            pool.push('harbor');
+            const bType = pool[Math.floor(Math.random() * pool.length)];
+            return {
+                id: 'card_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                buildingType: bType,
+                justDealt: true
+            };
+        }
+
+        function createFreshState(keepStars = 0, nextDay = 1) {
+            const initialTechs = {};
+            const hand = [];
+            for (let i = 0; i < 5; i++) {
+                hand.push(drawCardFromDeck(initialTechs));
+            }
+            return {
+                day: nextDay,
+                stars: keepStars,
+                elapsedSeconds: 0,
+                weatherIndex: 0,
+                weatherTimer: 240,
+                techs: initialTechs,
+                goalIndex: 0,
+                shipsFulfilled: 0,
+                resources: {
+                    wood: 45 + keepStars * 8,
+                    stone: 25 + keepStars * 5,
+                    iron: 5,
+                    grain: 12,
+                    bread: 6,
+                    tools: 2,
+                    coins: 20 + keepStars * 10,
+                    science: 10
+                },
+                grid: generateIslandGrid(),
+                hand,
+                ships: [createShipOrder(), createShipOrder()]
+            };
+        }
+
+        function loadGame() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.grid && parsed.grid.length === GRID_SIZE && Array.isArray(parsed.hand)) {
+                        state = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {}
+            state = createFreshState(0, 1);
+        }
+
+        function saveGame() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function getLighthouseLevel(s = state) {
+            const centerTile = s.grid[CENTER_IDX]?.[CENTER_IDX];
+            return centerTile?.building?.level || 1;
+        }
+
+        function hasBuilding(s, bType) {
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (s.grid[r][c].building?.type === bType) return true;
+                }
+            }
+            return false;
+        }
+
+        function canAfford(costObj) {
+            if (!costObj) return true;
+            for (const [res, amt] of Object.entries(costObj)) {
+                if ((state.resources[res] || 0) < amt) return false;
+            }
+            return true;
+        }
+
+        function payCost(costObj) {
+            if (!costObj) return;
+            for (const [res, amt] of Object.entries(costObj)) {
+                state.resources[res] = Math.max(0, (state.resources[res] || 0) - amt);
+            }
+        }
+
+        function formatCost(costObj) {
+            const parts = Object.entries(costObj || {}).map(([k, v]) => `${v} ${RESOURCES[k]?.name || k}`);
+            return parts.length ? parts.join(', ') : 'Gratis';
+        }
+
+        function setStatus(text) {
+            const el = document.getElementById('status-line');
+            if (el) el.textContent = text;
+        }
+
+        function getBuildingEmblemSVG(bType) {
+            const icons = {
+                woodcutter: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l6 8h-4l5 7H5l5-7H6l6-8z"/><path d="M12 18v3"/></svg>',
+                quarry: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="4,18 9,7 15,9 20,18"/><path d="M9 7l3 11"/></svg>',
+                iron_mine: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V8l8-4 8 4v12"/><path d="M8 20v-7h8v7"/><circle cx="12" cy="9" r="1.5"/></svg>',
+                wheat_farm: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18"/><path d="M12 7l-4-3M12 7l4-3M12 12l-4-3M12 12l4-3M12 17l-4-3M12 17l4-3"/></svg>',
+                windmill: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21l2-11h2l2 11"/><path d="M5 5l14 14M19 5L5 19"/></svg>',
+                bakery: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13a8 8 0 0 1 16 0v6H4v-6z"/><path d="M9 19v-4a3 3 0 0 1 6 0v4"/></svg>',
+                smithy: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11h14l2-3H7L4 11z"/><path d="M8 11v6h8v-6"/><path d="M6 19h12"/></svg>',
+                harbor: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="5" r="2"/><path d="M12 7v13"/><path d="M5 14c0 4 3 6 7 6s7-2 7-6"/><path d="M8 10h8"/></svg>',
+                library: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+                alchemy_tower: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12,2 16,8 15,21 9,21 8,8"/><circle cx="12" cy="6" r="2"/></svg>'
+            };
+            return icons[bType] || icons.woodcutter;
+        }
+
+        function spawnTileNotice(r, c, text) {
+            if (!threeCamera || !threeRenderer) return;
+            const layer = document.getElementById('tile-notices-layer');
+            if (!layer) return;
+
+            const worldPos = new THREE.Vector3(
+                (c - CENTER_IDX) * 1.12,
+                0.75,
+                (r - CENTER_IDX) * 1.12
+            );
+            worldPos.project(threeCamera);
+            const rect = threeRenderer.domElement.getBoundingClientRect();
+            const x = (worldPos.x * 0.5 + 0.5) * rect.width;
+            const y = (-worldPos.y * 0.5 + 0.5) * rect.height;
+
+            const badge = document.createElement('div');
+            badge.className = 'tile-notice';
+            badge.style.left = `${x}px`;
+            badge.style.top = `${y}px`;
+            badge.textContent = text;
+            layer.appendChild(badge);
+            setTimeout(() => badge.remove(), 1320);
+        }
+
+        // Animera valt kort i en båge från handen ner till 3D-rutan
+        function animateCardToTile(handIndex, r, c, bType, onComplete) {
+            const handEl = document.getElementById('card-hand');
+            const cardEls = handEl ? handEl.querySelectorAll('.play-card') : [];
+            const sourceCardEl = cardEls[handIndex];
+            const def = BUILDINGS[bType];
+
+            let startX = window.innerWidth * 0.45;
+            let startY = window.innerHeight * 0.72;
+            if (sourceCardEl) {
+                const sRect = sourceCardEl.getBoundingClientRect();
+                startX = sRect.left + sRect.width / 2;
+                startY = sRect.top + sRect.height / 2;
+                sourceCardEl.style.visibility = 'hidden';
+            }
+
+            let endX = window.innerWidth * 0.45;
+            let endY = window.innerHeight * 0.42;
+            if (threeCamera && threeRenderer) {
+                const worldPos = new THREE.Vector3((c - CENTER_IDX) * 1.12, 0.35, (r - CENTER_IDX) * 1.12);
+                worldPos.project(threeCamera);
+                const cRect = threeRenderer.domElement.getBoundingClientRect();
+                endX = cRect.left + (worldPos.x * 0.5 + 0.5) * cRect.width;
+                endY = cRect.top + (-worldPos.y * 0.5 + 0.5) * cRect.height;
+            }
+
+            // 2D-flygande kortöverlägg
+            const flyer = document.createElement('div');
+            flyer.className = 'flying-card-overlay';
+            flyer.innerHTML = `
+                <div class="card-center-art">${getBuildingEmblemSVG(bType)}</div>
+                <div class="text-[11px] font-bold text-slateink mt-1.5 text-center px-1">${def.name}</div>
+            `;
+            document.body.appendChild(flyer);
+
+            // 3D-kort som landar på spelplanen
+            if (threeScene) {
+                if (flying3DCard?.mesh) threeScene.remove(flying3DCard.mesh);
+                const cardGeo = new THREE.BoxGeometry(0.84, 0.04, 1.06);
+                const edgeMat = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.35 });
+                const topMat = new THREE.MeshStandardMaterial({
+                    color: 0x0284C7,
+                    emissive: 0x0284C7,
+                    emissiveIntensity: 0.25,
+                    roughness: 0.4
+                });
+                const mesh = new THREE.Mesh(cardGeo, [edgeMat, edgeMat, topMat, edgeMat, edgeMat, edgeMat]);
+                const start3D = new THREE.Vector3((c - CENTER_IDX) * 1.12, 2.5, (r - CENTER_IDX) * 1.12 + 1.8);
+                const end3D = new THREE.Vector3((c - CENTER_IDX) * 1.12, 0.32, (r - CENTER_IDX) * 1.12);
+                mesh.position.copy(start3D);
+                mesh.rotation.x = 0.55;
+                threeScene.add(mesh);
+                flying3DCard = { mesh, start3D, end3D, progress: 0, duration: 0.38 };
+            }
+
+            const duration = 380;
+            const t0 = performance.now();
+            function step(now) {
+                const rawT = Math.min(1, (now - t0) / duration);
+                const ease = 1 - Math.pow(1 - rawT, 3);
+                const arcLift = Math.sin(rawT * Math.PI) * 95;
+                const curX = startX + (endX - startX) * ease;
+                const curY = startY + (endY - startY) * ease - arcLift;
+                const scale = 1 - ease * 0.58;
+                const rot = (1 - ease) * -8;
+
+                flyer.style.left = `${curX}px`;
+                flyer.style.top = `${curY}px`;
+                flyer.style.opacity = `${1 - Math.max(0, (rawT - 0.72) / 0.28)}`;
+                flyer.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
+
+                if (rawT < 1) {
+                    requestAnimationFrame(step);
+                } else {
+                    flyer.remove();
+                    if (onComplete) onComplete();
+                }
+            }
+            requestAnimationFrame(step);
+        }
+
+        function handleTileClick(r, c) {
+            selectedTile = { r, c };
+            const tile = state.grid[r][c];
+
+            if (selectedCardIndex !== null) {
+                const card = state.hand[selectedCardIndex];
+                if (!card) {
+                    selectedCardIndex = null;
+                    renderAll();
+                    return;
+                }
+                const bType = card.buildingType;
+                const def = BUILDINGS[bType];
+
+                if (tile.building) {
+                    playTone(220, 0.12, 'sawtooth', 0.03);
+                    setStatus(`Rutan (${r + 1}, ${c + 1}) är redan bebyggd. Klicka på en tom ruta eller ångra kortval.`);
+                    renderAll();
+                    return;
+                }
+
+                if (!def.terrains.includes(tile.terrain)) {
+                    const allowedNames = def.terrains.map((t) => TERRAINS[t].name).join(', ');
+                    playTone(220, 0.12, 'sawtooth', 0.03);
+                    setStatus(`${def.name} kan endast byggas på: ${allowedNames}.`);
+                    renderAll();
+                    return;
+                }
+
+                if (!canAfford(def.baseCost)) {
+                    playTone(220, 0.12, 'sawtooth', 0.03);
+                    setStatus(`Otillräckliga resurser för ${def.name} (${formatCost(def.baseCost)}).`);
+                    renderAll();
+                    return;
+                }
+
+                const playedIdx = selectedCardIndex;
+                selectedCardIndex = null;
+                payCost(def.baseCost);
+                playTone(587, 0.12, 'sine', 0.05);
+
+                animateCardToTile(playedIdx, r, c, bType, () => {
+                    tile.building = { type: bType, level: 1, popAnim: 0 };
+                    state.hand[playedIdx] = drawCardFromDeck(state.techs);
+                    syncThreeBoard();
+                    spawnTileNotice(r, c, `+ ${def.name}`);
+                    setStatus(`Byggde ${def.name} på (${r + 1}, ${c + 1}).`);
+                    saveGame();
+                    renderAll();
+                });
+                return;
+            }
+
+            playTone(440, 0.06, 'sine', 0.025);
+            renderAll();
+        }
+
+        function upgradeBuildingAt(r, c) {
+            const tile = state.grid[r][c];
+            if (!tile?.building) return;
+            const b = tile.building;
+            const def = BUILDINGS[b.type];
+            const maxLvl = def.maxLevel || 4;
+            if (b.level >= maxLvl) return;
+
+            const cost = b.type === 'lighthouse'
+                ? { wood: 25 * b.level, stone: 20 * b.level, coins: 15 * b.level }
+                : { wood: 18 * b.level, stone: 14 * b.level, tools: Math.max(0, b.level - 1) * 3 };
+
+            if (!canAfford(cost)) {
+                setStatus(`Behöver ${formatCost(cost)} för att uppgradera ${def.name}.`);
+                return;
+            }
+
+            payCost(cost);
+            b.level += 1;
+            b.popAnim = 0;
+            playTone(660, 0.14, 'triangle', 0.05);
+            syncThreeBoard();
+            spawnTileNotice(r, c, `Nivå ${b.level}!`);
+            setStatus(`${def.name} uppgraderades till Nivå ${b.level}.`);
+            saveGame();
+            renderAll();
+        }
+
+        function demolishBuildingAt(r, c) {
+            const tile = state.grid[r][c];
+            if (!tile?.building || tile.building.type === 'lighthouse') return;
+            const def = BUILDINGS[tile.building.type];
+            // Återfå halva kostnaden
+            for (const [res, amt] of Object.entries(def.baseCost || {})) {
+                state.resources[res] = (state.resources[res] || 0) + Math.floor(amt * 0.5);
+            }
+            tile.building = null;
+            playTone(300, 0.1, 'sine', 0.04);
+            syncThreeBoard();
+            spawnTileNotice(r, c, 'Riven');
+            setStatus(`${def.name} revs och hälften av materialet återvanns.`);
+            saveGame();
+            renderAll();
+        }
+
+        function unlockTech(techKey) {
+            const tech = TECHS[techKey];
+            if (!tech || state.techs[techKey]) return;
+            if (!canAfford(tech.cost)) {
+                setStatus(`Otillräckliga resurser för ${tech.name}.`);
+                return;
+            }
+            payCost(tech.cost);
+            state.techs[techKey] = true;
+            playTone(740, 0.16, 'triangle', 0.05);
+            setStatus(`Forskade fram ${tech.name}!`);
+            saveGame();
+            renderAll();
+        }
+
+        function fulfillShip(shipId) {
+            const idx = state.ships.findIndex((s) => s.id === shipId);
+            if (idx === -1) return;
+            const order = state.ships[idx];
+            if (!canAfford(order.req)) {
+                setStatus(`Saknar varor för ${order.ship}.`);
+                return;
+            }
+            payCost(order.req);
+            const harborBonus = hasBuilding(state, 'harbor') ? 1.3 : 1.0;
+            for (const [res, amt] of Object.entries(order.reward)) {
+                state.resources[res] = (state.resources[res] || 0) + Math.round(amt * harborBonus);
+            }
+            state.shipsFulfilled += 1;
+            state.ships[idx] = createShipOrder();
+            playTone(587, 0.12, 'sine', 0.05);
+            setStatus(`Leverans slutförd till ${order.ship}!`);
+            saveGame();
+            renderAll();
+        }
+
+        function tickSecond() {
+            state.elapsedSeconds = Math.min(DAY_DURATION_SECONDS, state.elapsedSeconds + 1);
+            state.weatherTimer -= 1;
+            if (state.weatherTimer <= 0) {
+                state.weatherIndex = (state.weatherIndex + 1) % WEATHERS.length;
+                state.weatherTimer = 240;
+            }
+
+            const weather = WEATHERS[state.weatherIndex];
+            const lhLevel = getLighthouseLevel();
+            const stormPenalty = (weather.id === 'storm' && lhLevel < weather.reqLighthouse) ? 0.72 : 1.0;
+            const starBonus = 1 + state.stars * 0.06;
+            const globalMult = weather.prodMult * stormPenalty * starBonus;
+
+            // Räkna grannsynergier
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const tile = state.grid[r][c];
+                    const b = tile.building;
+                    if (!b) continue;
+                    const def = BUILDINGS[b.type];
+                    const lvlMult = 1 + (b.level - 1) * 0.35;
+
+                    // Kontrollera förbrukning
+                    if (def.consumes) {
+                        let hasInputs = true;
+                        for (const [inRes, inAmt] of Object.entries(def.consumes)) {
+                            if ((state.resources[inRes] || 0) < inAmt * lvlMult) {
+                                hasInputs = false;
+                                break;
+                            }
+                        }
+                        if (!hasInputs) continue;
+                        for (const [inRes, inAmt] of Object.entries(def.consumes)) {
+                            state.resources[inRes] -= inAmt * lvlMult;
+                        }
+                    }
+
+                    // Beräkna produktion
+                    let extraMult = 1.0;
+                    if (state.techs.deep_veins && (b.type === 'quarry' || b.type === 'iron_mine')) {
+                        extraMult *= 1.35;
+                    }
+                    if (state.techs.archiving && b.type === 'library') {
+                        extraMult *= 1.2;
+                    }
+                    if (b.type === 'iron_mine' && tile.terrain === 'iron_vein' && def.veinMultiplier) {
+                        extraMult *= def.veinMultiplier;
+                    }
+
+                    // Väderkvarnsbonus för grannar
+                    if (b.type === 'wheat_farm' || b.type === 'bakery') {
+                        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                        for (const [dr, dc] of dirs) {
+                            const nb = state.grid[r + dr]?.[c + dc]?.building;
+                            if (nb?.type === 'windmill') {
+                                extraMult *= 1.25;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (def.produces) {
+                        for (const [outRes, outAmt] of Object.entries(def.produces)) {
+                            state.resources[outRes] = (state.resources[outRes] || 0) + outAmt * lvlMult * globalMult * extraMult;
+                        }
+                    }
+
+                    if (b.type === 'quarry' && tile.terrain === 'iron_vein' && def.veinBonus) {
+                        for (const [outRes, outAmt] of Object.entries(def.veinBonus)) {
+                            state.resources[outRes] = (state.resources[outRes] || 0) + outAmt * lvlMult * globalMult * extraMult;
+                        }
+                    }
+                }
+            }
+
+            // Skeppstimer
+            for (let i = 0; i < state.ships.length; i++) {
+                state.ships[i].timeLeft -= 1;
+                if (state.ships[i].timeLeft <= 0) {
+                    state.ships[i] = createShipOrder();
+                }
+            }
+
+            // Kontrollera dagligt etappmål
+            const currentGoal = GOALS[state.goalIndex];
+            if (currentGoal && currentGoal.check(state)) {
+                state.goalIndex += 1;
+                state.stars += 1;
+                state.resources.coins += 25;
+                playTone(880, 0.2, 'triangle', 0.06);
+                setStatus(`Etappmål avklarat! Du fick +1 Fyrvaktar-stjärna och 25 Mynt.`);
+            }
+        }
+
+        // ================= THREE.JS 3D-BYGGNADER & SCEN =================
+        function buildBuildingMesh(bType, level = 1) {
+            const grp = new THREE.Group();
+            const scale = 1 + (level - 1) * 0.09;
+
+            if (bType === 'lighthouse') {
+                // Klippbas
+                const rockBase = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.38, 0.46, 0.14, 16),
+                    new THREE.MeshStandardMaterial({ color: 0x64748B, roughness: 0.8 })
+                );
+                rockBase.position.y = 0.07;
+                grp.add(rockBase);
+
+                // Röd- och vitrandigt torn i 4 sektioner
+                const segHeights = [0.22, 0.22, 0.22, 0.22];
+                const segColors = [0xF8FAFC, 0xDC2626, 0xF8FAFC, 0xDC2626];
+                let curY = 0.14;
+                for (let i = 0; i < 4; i++) {
+                    const rBot = 0.28 - i * 0.025;
+                    const rTop = 0.28 - (i + 1) * 0.025;
+                    const seg = new THREE.Mesh(
+                        new THREE.CylinderGeometry(rTop, rBot, segHeights[i], 18),
+                        new THREE.MeshStandardMaterial({ color: segColors[i], roughness: 0.45 })
+                    );
+                    seg.position.y = curY + segHeights[i] / 2;
+                    seg.castShadow = true;
+                    grp.add(seg);
+                    curY += segHeights[i];
+                }
+
+                // Galleri/balkong under lanternan
+                const gallery = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.22, 0.22, 0.04, 18),
+                    new THREE.MeshStandardMaterial({ color: 0x0F172A, roughness: 0.5 })
+                );
+                gallery.position.y = curY + 0.02;
+                grp.add(gallery);
+
+                // Lanternarum + roterande ljuskägla med spets exakt i lanternans centrum
+                const lanternY = curY + 0.14;
+                const glassRoom = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.14, 0.14, 0.2, 16),
+                    new THREE.MeshStandardMaterial({
+                        color: 0xFEF08A,
+                        emissive: 0xF59E0B,
+                        emissiveIntensity: 1.5,
+                        roughness: 0.15
+                    })
+                );
+                glassRoom.position.y = lanternY;
+                grp.add(glassRoom);
+
+                const roofCap = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.19, 0.18, 18),
+                    new THREE.MeshStandardMaterial({ color: 0xDC2626, roughness: 0.45 })
+                );
+                roofCap.position.y = lanternY + 0.19;
+                grp.add(roofCap);
+
+                // Pivotpunkt exakt i (0, lanternY, 0)
+                beaconPivot = new THREE.Group();
+                beaconPivot.position.set(0, lanternY, 0);
+
+                // Konisk stråle: spetsen i (0,0,0), vidgas utåt längs +Z och svagt nedåt mot vattnet
+                const beamLength = 4.6;
+                const beamRadius = 0.85;
+                const beamGeo = new THREE.ConeGeometry(beamRadius, beamLength, 24, 1, true);
+                // ConeGeometry har sin spets vid +Y/2 och basen vid -Y/2.
+                // Flytta så spetsen hamnar i origo (0,0,0) och basen vid -Y = -beamLength:
+                beamGeo.translate(0, -beamLength / 2, 0);
+                // Rotera -90 grader runt X så basen pekar längs +Z (utåt från lanternan):
+                beamGeo.rotateX(-Math.PI / 2);
+                // Vinkla strålen svagt nedåt mot havet:
+                beamGeo.rotateX(0.18);
+
+                const beamMat = new THREE.MeshBasicMaterial({
+                    color: 0xFEF08A,
+                    transparent: true,
+                    opacity: 0.28,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                });
+                const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+                beaconPivot.add(beamMesh);
+                grp.add(beaconPivot);
+
+            } else if (bType === 'woodcutter') {
+                // Skogshuggare: timmerstapel, huggkubbe och liten skogsbod
+                const cabin = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.36, 0.26, 0.32),
+                    new THREE.MeshStandardMaterial({ color: 0x78350F, roughness: 0.8 })
+                );
+                cabin.position.set(-0.16, 0.13, -0.14);
+                cabin.castShadow = true;
+                grp.add(cabin);
+
+                const roof = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.28, 0.18, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x16A34A, roughness: 0.7 })
+                );
+                roof.position.set(-0.16, 0.34, -0.14);
+                roof.rotation.y = Math.PI / 4;
+                grp.add(roof);
+
+                // Timmerstockar
+                const logMat = new THREE.MeshStandardMaterial({ color: 0x92400E, roughness: 0.75 });
+                const logPositions = [[0.18, 0.06, 0.14], [0.18, 0.06, 0.26], [0.18, 0.15, 0.2]];
+                logPositions.forEach(([lx, ly, lz]) => {
+                    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.42, 10), logMat);
+                    log.rotation.z = Math.PI / 2;
+                    log.position.set(lx, ly, lz);
+                    log.castShadow = true;
+                    grp.add(log);
+                });
+
+                // Huggkubbe
+                const stump = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.08, 0.09, 0.14, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xD97706, roughness: 0.7 })
+                );
+                stump.position.set(0.18, 0.07, -0.18);
+                grp.add(stump);
+
+            } else if (bType === 'quarry') {
+                // Stenbrott: huggna stenblock och träkran
+                const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94A3B8, roughness: 0.82 });
+                const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.26), stoneMat);
+                b1.position.set(-0.16, 0.11, 0.12);
+                b1.castShadow = true;
+                grp.add(b1);
+
+                const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.22), stoneMat);
+                b2.position.set(0.16, 0.09, 0.18);
+                b2.castShadow = true;
+                grp.add(b2);
+
+                const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.18), stoneMat);
+                b3.position.set(-0.14, 0.29, 0.12);
+                grp.add(b3);
+
+                // Träkran
+                const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350F, roughness: 0.75 });
+                const mast = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.06), woodMat);
+                mast.position.set(0.14, 0.31, -0.14);
+                grp.add(mast);
+
+                const jib = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.05), woodMat);
+                jib.position.set(0.02, 0.56, -0.14);
+                jib.rotation.z = 0.22;
+                grp.add(jib);
+
+            } else if (bType === 'iron_mine') {
+                // Järngruva: timrad gruvöppning, malmvagn på räls och glänsande malmhög
+                const timberMat = new THREE.MeshStandardMaterial({ color: 0x5C3A21, roughness: 0.8 });
+                const darkCave = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.34, 0.34, 0.24),
+                    new THREE.MeshStandardMaterial({ color: 0x0F172A, roughness: 0.9 })
+                );
+                darkCave.position.set(0, 0.17, -0.16);
+                grp.add(darkCave);
+
+                const frameTop = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.07, 0.3), timberMat);
+                frameTop.position.set(0, 0.36, -0.15);
+                grp.add(frameTop);
+
+                // Räls
+                const railMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.35 });
+                [-0.08, 0.08].forEach((rx) => {
+                    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.56), railMat);
+                    rail.position.set(rx, 0.01, 0.1);
+                    grp.add(rail);
+                });
+
+                // Malmvagn
+                const cart = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.22, 0.15, 0.26),
+                    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.45 })
+                );
+                cart.position.set(0, 0.1, 0.18);
+                cart.castShadow = true;
+                grp.add(cart);
+
+                const oreHeap = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.11, 0),
+                    new THREE.MeshStandardMaterial({ color: 0xD97706, metalness: 0.65, roughness: 0.3 })
+                );
+                oreHeap.position.set(0, 0.19, 0.18);
+                grp.add(oreHeap);
+
+            } else if (bType === 'wheat_farm') {
+                // Veteåker: gyllene plogfåror och vetekärvar
+                const soil = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.86, 0.05, 0.86),
+                    new THREE.MeshStandardMaterial({ color: 0x92400E, roughness: 0.9 })
+                );
+                soil.position.y = 0.025;
+                grp.add(soil);
+
+                const sheafMat = new THREE.MeshStandardMaterial({ color: 0xF59E0B, roughness: 0.6 });
+                for (let x = -0.26; x <= 0.26; x += 0.26) {
+                    for (let z = -0.26; z <= 0.26; z += 0.26) {
+                        const sheaf = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.22, 8), sheafMat);
+                        sheaf.position.set(x, 0.14, z);
+                        sheaf.castShadow = true;
+                        grp.add(sheaf);
+                    }
+                }
+
+            } else if (bType === 'windmill') {
+                // Väderkvarn: torn med 4 roterande vingar
+                const tower = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.18, 0.28, 0.72, 14),
+                    new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.6 })
+                );
+                tower.position.y = 0.36;
+                tower.castShadow = true;
+                grp.add(tower);
+
+                const cap = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.21, 0.2, 14),
+                    new THREE.MeshStandardMaterial({ color: 0x0284C7, roughness: 0.5 })
+                );
+                cap.position.y = 0.82;
+                grp.add(cap);
+
+                const rotor = new THREE.Group();
+                rotor.position.set(0, 0.64, 0.22);
+                const sparMat = new THREE.MeshStandardMaterial({ color: 0x78350F, roughness: 0.7 });
+                const sailMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.5 });
+
+                for (let i = 0; i < 4; i++) {
+                    const arm = new THREE.Group();
+                    arm.rotation.z = (i * Math.PI) / 2;
+                    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.58, 0.02), sparMat);
+                    spar.position.y = 0.24;
+                    arm.add(spar);
+                    const sail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.015), sailMat);
+                    sail.position.set(0.075, 0.32, 0);
+                    arm.add(sail);
+                    rotor.add(arm);
+                }
+                grp.add(rotor);
+                windmillRotors.push(rotor);
+
+            } else if (bType === 'bakery') {
+                // Bageri: tegelugnsstuga med rykande skorsten
+                const house = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.52, 0.32, 0.46),
+                    new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.75 })
+                );
+                house.position.y = 0.16;
+                house.castShadow = true;
+                grp.add(house);
+
+                const roof = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.42, 0.24, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x7C2D12, roughness: 0.7 })
+                );
+                roof.position.y = 0.44;
+                roof.rotation.y = Math.PI / 4;
+                grp.add(roof);
+
+                const chimney = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.055, 0.065, 0.36, 10),
+                    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 })
+                );
+                chimney.position.set(0.16, 0.5, -0.1);
+                grp.add(chimney);
+
+                const smoke = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.07, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xF8FAFC, transparent: true, opacity: 0.75 })
+                );
+                smoke.position.set(0.16, 0.74, -0.1);
+                grp.add(smoke);
+
+            } else if (bType === 'smithy') {
+                // Smedja: stensmedja med glödande orange ässja, städ och verktygsställ
+                const forgeBase = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.42, 0.26, 0.36),
+                    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 })
+                );
+                forgeBase.position.set(-0.12, 0.13, -0.08);
+                forgeBase.castShadow = true;
+                grp.add(forgeBase);
+
+                const embers = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.06, 0.2),
+                    new THREE.MeshStandardMaterial({ color: 0xFB923C, emissive: 0xEA580C, emissiveIntensity: 1.5 })
+                );
+                embers.position.set(-0.12, 0.27, -0.04);
+                grp.add(embers);
+
+                const hood = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.24, 0.38, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.65 })
+                );
+                hood.position.set(-0.12, 0.56, -0.12);
+                hood.rotation.y = Math.PI / 4;
+                grp.add(hood);
+
+                // Städ
+                const anvil = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.26, 0.13, 0.12),
+                    new THREE.MeshStandardMaterial({ color: 0x0F172A, metalness: 0.75, roughness: 0.25 })
+                );
+                anvil.position.set(0.22, 0.12, 0.16);
+                anvil.castShadow = true;
+                grp.add(anvil);
+
+            } else if (bType === 'harbor') {
+                // Handelshamn: träbrygga mot vattnet med lastlådor och kran
+                const pier = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.84, 0.08, 0.54),
+                    new THREE.MeshStandardMaterial({ color: 0x92400E, roughness: 0.75 })
+                );
+                pier.position.set(0, 0.12, 0.08);
+                pier.castShadow = true;
+                grp.add(pier);
+
+                const crate1 = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.18, 0.18, 0.18),
+                    new THREE.MeshStandardMaterial({ color: 0xF59E0B, roughness: 0.65 })
+                );
+                crate1.position.set(0.18, 0.25, 0.14);
+                grp.add(crate1);
+
+                const crate2 = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.15, 0.15, 0.15),
+                    new THREE.MeshStandardMaterial({ color: 0xD97706, roughness: 0.65 })
+                );
+                crate2.position.set(0.02, 0.23, 0.18);
+                grp.add(crate2);
+
+                const crane = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.06, 0.56, 0.06),
+                    new THREE.MeshStandardMaterial({ color: 0x0284C7, roughness: 0.5 })
+                );
+                crane.position.set(-0.22, 0.38, -0.06);
+                grp.add(crane);
+
+            } else if (bType === 'library') {
+                // Arkivbibliotek: timrad hall med upplysta fönster
+                const hall = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.62, 0.36, 0.48),
+                    new THREE.MeshStandardMaterial({ color: 0x78350F, roughness: 0.7 })
+                );
+                hall.position.y = 0.18;
+                hall.castShadow = true;
+                grp.add(hall);
+
+                const roof = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.48, 0.26, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x0D9488, roughness: 0.55 })
+                );
+                roof.position.y = 0.49;
+                roof.rotation.y = Math.PI / 4;
+                grp.add(roof);
+
+                const winMat = new THREE.MeshStandardMaterial({ color: 0xFEF08A, emissive: 0xF59E0B, emissiveIntensity: 1.1 });
+                [-0.16, 0.16].forEach((wx) => {
+                    const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.02), winMat);
+                    win.position.set(wx, 0.2, 0.245);
+                    grp.add(win);
+                });
+
+            } else if (bType === 'alchemy_tower') {
+                // Alkemistorn: högt stentorn med lysande turkos kristallkupol
+                const spire = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.18, 0.28, 0.86, 12),
+                    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 })
+                );
+                spire.position.y = 0.43;
+                spire.castShadow = true;
+                grp.add(spire);
+
+                const crystal = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.2, 0),
+                    new THREE.MeshStandardMaterial({
+                        color: 0x2DD4BF,
+                        emissive: 0x0D9488,
+                        emissiveIntensity: 1.5,
+                        roughness: 0.15
+                    })
+                );
+                crystal.position.y = 1.02;
+                grp.add(crystal);
+                alchemyCrystals.push(crystal);
+            }
+
+            grp.scale.setScalar(scale);
+            return grp;
+        }
+
+        function syncThreeBoard() {
+            if (!threeScene) return;
+
+            for (const obj of buildingGroups.values()) {
+                threeScene.remove(obj);
+            }
+            buildingGroups.clear();
+            windmillRotors = [];
+            alchemyCrystals = [];
+            beaconPivot = null;
+
+            const card = selectedCardIndex !== null ? state.hand[selectedCardIndex] : null;
+            const activeDef = card ? BUILDINGS[card.buildingType] : null;
+
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const tile = state.grid[r][c];
+                    const mesh = tileMeshes[r]?.[c];
+                    if (!mesh) continue;
+
+                    const tInfo = TERRAINS[tile.terrain] || TERRAINS.meadow;
+                    mesh.material.color.set(tInfo.color);
+                    mesh.material.emissive.setHex(0x000000);
+                    mesh.material.emissiveIntensity = 0;
+
+                    if (selectedTile && selectedTile.r === r && selectedTile.c === c) {
+                        mesh.material.emissive.setHex(0x0284C7);
+                        mesh.material.emissiveIntensity = 0.28;
+                    } else if (activeDef && !tile.building && activeDef.terrains.includes(tile.terrain)) {
+                        mesh.material.emissive.setHex(0x16A34A);
+                        mesh.material.emissiveIntensity = 0.24;
+                    }
+
+                    if (tile.building) {
+                        const bMesh = buildBuildingMesh(tile.building.type, tile.building.level);
+                        bMesh.position.set(
+                            (c - CENTER_IDX) * 1.12,
+                            tInfo.height + 0.04,
+                            (r - CENTER_IDX) * 1.12
+                        );
+                        if (typeof tile.building.popAnim === 'number' && tile.building.popAnim < 1) {
+                            bMesh.userData.popAnim = 0.15;
+                            bMesh.userData.targetScale = 1 + (tile.building.level - 1) * 0.09;
+                            delete tile.building.popAnim;
+                        }
+                        threeScene.add(bMesh);
+                        buildingGroups.set(`${r}_${c}`, bMesh);
+                    }
+                }
+            }
+        }
+
+        function initThreeBoard() {
+            const canvas = document.getElementById('three-canvas');
+            const stage = document.getElementById('three-stage');
+            if (!canvas || !stage || typeof THREE === 'undefined') {
+                document.getElementById('three-fallback')?.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                threeScene = new THREE.Scene();
+                threeScene.fog = new THREE.FogExp2(0xBAE6FD, 0.022);
+
+                const w = stage.clientWidth || 720;
+                const h = stage.clientHeight || 460;
+                threeCamera = new THREE.PerspectiveCamera(42, w / h, 0.1, 120);
+                threeCamera.position.set(8.6, 9.2, 10.4);
+
+                threeRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+                threeRenderer.setSize(w, h, false);
+                threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                threeRenderer.shadowMap.enabled = true;
+
+                if (THREE.OrbitControls) {
+                    orbitControls = new THREE.OrbitControls(threeCamera, canvas);
+                    orbitControls.enableDamping = true;
+                    orbitControls.dampingFactor = 0.07;
+                    orbitControls.maxPolarAngle = Math.PI * 0.44;
+                    orbitControls.minPolarAngle = 0.35;
+                    orbitControls.minDistance = 7.5;
+                    orbitControls.maxDistance = 21;
+                    orbitControls.target.set(0, 0.2, 0.4);
+                    orbitControls.update();
+                }
+
+                // Ljus
+                const hemiLight = new THREE.HemisphereLight(0xF0F9FF, 0x0C4A6E, 0.95);
+                threeScene.add(hemiLight);
+
+                const sunLight = new THREE.DirectionalLight(0xFFFBEB, 1.05);
+                sunLight.position.set(9, 15, 8);
+                sunLight.castShadow = true;
+                threeScene.add(sunLight);
+
+                // Fjordblått hav med subtila vågor
+                const waterGeo = new THREE.PlaneGeometry(75, 75, 48, 48);
+                waterGeo.rotateX(-Math.PI / 2);
+                const waterMat = new THREE.MeshStandardMaterial({
+                    color: 0x0284C7,
+                    roughness: 0.28,
+                    metalness: 0.15
+                });
+                waterMesh = new THREE.Mesh(waterGeo, waterMat);
+                waterMesh.position.y = -0.05;
+                waterMesh.receiveShadow = true;
+                threeScene.add(waterMesh);
+
+                // Skumring runt ön
+                const foamGeo = new THREE.RingGeometry(5.35, 5.72, 48);
+                foamGeo.rotateX(-Math.PI / 2);
+                const foamMat = new THREE.MeshBasicMaterial({
+                    color: 0xE0F2FE,
+                    transparent: true,
+                    opacity: 0.55
+                });
+                foamRing = new THREE.Mesh(foamGeo, foamMat);
+                foamRing.position.y = -0.02;
+                threeScene.add(foamRing);
+
+                // Öns sandbank under rutnätet
+                const islandBase = new THREE.Mesh(
+                    new THREE.CylinderGeometry(5.35, 5.65, 0.24, 32),
+                    new THREE.MeshStandardMaterial({ color: 0xE2D5B7, roughness: 0.85 })
+                );
+                islandBase.position.y = -0.04;
+                threeScene.add(islandBase);
+
+                // 9x9 Terrängrutor + dekorationer (små tallar i skog & kopparådror i järnåder)
+                tileMeshes = [];
+                const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x155E37, roughness: 0.75 });
+                const veinOreMat = new THREE.MeshStandardMaterial({ color: 0xD97706, metalness: 0.72, roughness: 0.25 });
+
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    const rowMeshes = [];
+                    for (let c = 0; c < GRID_SIZE; c++) {
+                        const tile = state.grid[r][c];
+                        const tInfo = TERRAINS[tile.terrain] || TERRAINS.meadow;
+                        const tileGeo = new THREE.BoxGeometry(1.04, tInfo.height, 1.04);
+                        const tileMat = new THREE.MeshStandardMaterial({
+                            color: tInfo.color,
+                            roughness: 0.78
+                        });
+                        const mesh = new THREE.Mesh(tileGeo, tileMat);
+                        mesh.position.set(
+                            (c - CENTER_IDX) * 1.12,
+                            tInfo.height / 2 + 0.04,
+                            (r - CENTER_IDX) * 1.12
+                        );
+                        mesh.receiveShadow = true;
+                        mesh.userData = { tileCoord: { r, c } };
+
+                        // Terrängdetaljer direkt på rutan
+                        if (tile.terrain === 'forest') {
+                            [[-0.26, -0.24], [0.26, 0.24], [-0.24, 0.26]].forEach(([px, pz]) => {
+                                const pine = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 7), pineLeafMat);
+                                pine.position.set(px, tInfo.height / 2 + 0.12, pz);
+                                mesh.add(pine);
+                            });
+                        } else if (tile.terrain === 'iron_vein') {
+                            [[-0.2, 0.14], [0.18, -0.18], [0.05, 0.22]].forEach(([vx, vz]) => {
+                                const streak = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.08), veinOreMat);
+                                streak.position.set(vx, tInfo.height / 2 + 0.02, vz);
+                                streak.rotation.y = vx * 2.5;
+                                mesh.add(streak);
+                            });
+                        }
+
+                        threeScene.add(mesh);
+                        rowMeshes.push(mesh);
+                    }
+                    tileMeshes.push(rowMeshes);
+                }
+
+                raycaster = new THREE.Raycaster();
+                pointerNDC = new THREE.Vector2();
+
+                canvas.addEventListener('pointerdown', (e) => {
+                    pointerDownPos = { x: e.clientX, y: e.clientY };
+                });
+
+                canvas.addEventListener('pointerup', (e) => {
+                    const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                    if (moved > 7) return;
+
+                    const rect = canvas.getBoundingClientRect();
+                    pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                    pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                    raycaster.setFromCamera(pointerNDC, threeCamera);
+
+                    const flatTiles = tileMeshes.flat();
+                    const hits = raycaster.intersectObjects(flatTiles, false);
+                    if (hits.length > 0 && hits[0].object.userData?.tileCoord) {
+                        const { r, c } = hits[0].object.userData.tileCoord;
+                        handleTileClick(r, c);
+                    } else if (selectedCardIndex !== null) {
+                        // Klick i havet/utanför spelplanen ångrar valt kort
+                        selectedCardIndex = null;
+                        setStatus('Kortval ångrat.');
+                        renderAll();
+                    }
+                });
+
+                window.addEventListener('resize', () => {
+                    if (!threeRenderer || !threeCamera || !stage) return;
+                    const nw = stage.clientWidth || 720;
+                    const nh = stage.clientHeight || 460;
+                    threeCamera.aspect = nw / nh;
+                    threeCamera.updateProjectionMatrix();
+                    threeRenderer.setSize(nw, nh, false);
+                });
+
+                syncThreeBoard();
+
+                let lastTime = performance.now();
+                function animate(now) {
+                    const dt = Math.min(0.05, (now - lastTime) / 1000);
+                    lastTime = now;
+
+                    if (orbitControls) orbitControls.update();
+
+                    // Fyrstråle roterar mjukt runt vertikal Y-axel
+                    if (beaconPivot) {
+                        beaconPivot.rotation.y += dt * 0.75;
+                    }
+
+                    // Väderkvarnsvingar roterar
+                    windmillRotors.forEach((rotor) => {
+                        rotor.rotation.z += dt * 1.15;
+                    });
+
+                    // Alkemistornets kristall svävar och roterar
+                    alchemyCrystals.forEach((cr, idx) => {
+                        cr.rotation.y += dt * 1.2;
+                        cr.position.y = 1.02 + Math.sin(now * 0.003 + idx) * 0.05;
+                    });
+
+                    // Subtil vågrörelse i havet och skumringen
+                    if (waterMesh) {
+                        waterMesh.position.y = -0.05 + Math.sin(now * 0.0018) * 0.014;
+                    }
+                    if (foamRing) {
+                        const pulse = 1 + Math.sin(now * 0.0022) * 0.015;
+                        foamRing.scale.set(pulse, 1, pulse);
+                    }
+
+                    // Pop-in-skalning för nyplacerade byggnader
+                    for (const grp of buildingGroups.values()) {
+                        if (typeof grp.userData.popAnim === 'number' && grp.userData.popAnim < 1) {
+                            grp.userData.popAnim = Math.min(1, grp.userData.popAnim + dt * 3.8);
+                            const t = grp.userData.popAnim;
+                            const easeOutBack = 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+                            grp.scale.setScalar((grp.userData.targetScale || 1) * Math.max(0.1, easeOutBack));
+                        }
+                    }
+
+                    // 3D-kort landar på rutan
+                    if (flying3DCard) {
+                        flying3DCard.progress = Math.min(1, flying3DCard.progress + dt / flying3DCard.duration);
+                        const t = flying3DCard.progress;
+                        const ease = 1 - Math.pow(1 - t, 3);
+                        flying3DCard.mesh.position.lerpVectors(flying3DCard.start3D, flying3DCard.end3D, ease);
+                        flying3DCard.mesh.position.y += Math.sin(t * Math.PI) * 0.7;
+                        flying3DCard.mesh.rotation.x = 0.55 * (1 - ease);
+                        flying3DCard.mesh.scale.setScalar(1 - ease * 0.35);
+                        if (t >= 1) {
+                            threeScene.remove(flying3DCard.mesh);
+                            flying3DCard = null;
+                        }
+                    }
+
+                    threeRenderer.render(threeScene, threeCamera);
+                    requestAnimationFrame(animate);
+                }
+                requestAnimationFrame(animate);
+            } catch (err) {
+                document.getElementById('three-fallback')?.classList.remove('hidden');
+            }
+        }
+
+        // ================= UI-RENDERING =================
+        function renderTopAndResources() {
+            document.getElementById('day-badge').textContent = `Dag ${state.day}`;
+            document.getElementById('star-badge').textContent = `${state.stars} Stjärnor`;
+
+            const mins = Math.floor(state.elapsedSeconds / 60).toString().padStart(2, '0');
+            const secs = Math.floor(state.elapsedSeconds % 60).toString().padStart(2, '0');
+            document.getElementById('day-clock').textContent = `${mins}:${secs} / 60:00`;
+
+            const weather = WEATHERS[state.weatherIndex];
+            const lhLevel = getLighthouseLevel();
+            document.getElementById('weather-pill').textContent = `${weather.label} (${Math.round(weather.prodMult * 100)}%)`;
+            document.getElementById('lighthouse-pill').textContent = `Fyr: Nivå ${lhLevel}`;
+
+            const stormWarn = document.getElementById('storm-warn-pill');
+            if (weather.id === 'storm' && lhLevel < weather.reqLighthouse) {
+                stormWarn.classList.remove('hidden');
+            } else {
+                stormWarn.classList.add('hidden');
+            }
+
+            const cancelBtn = document.getElementById('cancel-tool-btn');
+            if (selectedCardIndex !== null) cancelBtn.classList.remove('hidden');
+            else cancelBtn.classList.add('hidden');
+
+            const resBar = document.getElementById('resource-bar');
+            resBar.innerHTML = Object.entries(RESOURCES).map(([key, info]) => {
+                const val = Math.floor(state.resources[key] || 0);
+                return `
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-ivory border border-sandline text-xs shadow-2xs">
+                        <span class="w-2 h-2 rounded-full" style="background:${info.color}"></span>
+                        <span class="text-stonegray font-medium">${info.name}:</span>
+                        <span class="font-bold text-slateink tabular-nums">${val}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderHand() {
+            const handEl = document.getElementById('card-hand');
+            if (!handEl) return;
+            handEl.innerHTML = '';
+
+            const count = state.hand.length;
+            state.hand.forEach((card, idx) => {
+                const def = BUILDINGS[card.buildingType];
+                const affordable = canAfford(def.baseCost);
+                const isSelected = selectedCardIndex === idx;
+
+                const offset = idx - (count - 1) / 2;
+                const fanRot = offset * 4.8;
+                const fanY = Math.abs(offset) * 4.5;
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `play-card ${isSelected ? 'card-selected' : ''} ${!affordable ? 'card-unaffordable' : ''} ${card.justDealt ? 'card-deal-anim' : ''}`;
+                btn.style.setProperty('--fan-rot', `${fanRot}deg`);
+                btn.style.setProperty('--fan-y', `${fanY}px`);
+
+                if (card.justDealt) {
+                    delete card.justDealt;
+                }
+
+                const terrainLabel = TERRAINS[def.terrains[0]]?.name || 'Land';
+                const costBadge = Object.entries(def.baseCost || {})
+                    .map(([k, v]) => `${v} ${RESOURCES[k]?.name || k}`)
+                    .join(' · ');
+
+                btn.innerHTML = `
+                    <div class="w-full flex items-center justify-between gap-1">
+                        <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-nordicblue/10 text-nordicblue">${terrainLabel}</span>
+                    </div>
+                    <div class="card-center-art">${getBuildingEmblemSVG(card.buildingType)}</div>
+                    <div class="w-full text-center">
+                        <div class="text-[11px] font-bold text-slateink leading-tight truncate">${def.name}</div>
+                        <div class="text-[9px] font-semibold text-stonegray mt-0.5 truncate">${costBadge || 'Gratis'}</div>
+                    </div>
+                `;
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (selectedCardIndex === idx) {
+                        selectedCardIndex = null;
+                        setStatus('Kortval ångrat.');
+                    } else {
+                        selectedCardIndex = idx;
+                        playTone(520, 0.07, 'sine', 0.035);
+                        setStatus(`Valt kort: ${def.name}. Klicka på en markerad ruta på ön för att bygga.`);
+                    }
+                    syncThreeBoard();
+                    renderHand();
+                    renderTopAndResources();
+                });
+
+                handEl.appendChild(btn);
+            });
+        }
+
+        function renderInspector() {
+            const el = document.getElementById('inspector-card');
+            if (!el) return;
+            const { r, c } = selectedTile;
+            const tile = state.grid[r][c];
+            const tInfo = TERRAINS[tile.terrain];
+
+            if (!tile.building) {
+                el.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-stonegray">Ruta (${r + 1}, ${c + 1})</span>
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-linen border border-sandline text-slateink">${tInfo.name}</span>
+                    </div>
+                    <p class="text-xs text-stonegray mt-2 leading-relaxed">
+                        Tom ${tInfo.name.toLowerCase()}. Välj ett passande spelkort på handen och klicka här på spelplanen för att bygga.
+                    </p>
+                `;
+                return;
+            }
+
+            const b = tile.building;
+            const def = BUILDINGS[b.type];
+            const maxLvl = def.maxLevel || 4;
+            const canUp = b.level < maxLvl;
+            const upCost = b.type === 'lighthouse'
+                ? { wood: 25 * b.level, stone: 20 * b.level, coins: 15 * b.level }
+                : { wood: 18 * b.level, stone: 14 * b.level, tools: Math.max(0, b.level - 1) * 3 };
+
+            el.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-semibold text-nordicblue">${tInfo.name} • Ruta (${r + 1}, ${c + 1})</div>
+                        <h3 class="text-sm font-bold text-slateink">${def.name} (Nivå ${b.level}/${maxLvl})</h3>
+                    </div>
+                    ${b.type !== 'lighthouse' ? `<button id="demolish-btn" type="button" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper border border-copper/25 transition">Riv</button>` : ''}
+                </div>
+                <p class="text-xs text-stonegray mt-1.5 leading-relaxed">${def.desc}</p>
+                <div class="mt-3 pt-2.5 border-t border-sandline flex items-center justify-between gap-2">
+                    ${canUp ? `
+                        <div class="text-[11px] text-stonegray">Uppgradera: <strong class="text-slateink">${formatCost(upCost)}</strong></div>
+                        <button id="upgrade-btn" type="button" class="px-3 py-1.5 rounded-xl bg-nordicblue hover:bg-nordicblue/90 text-white text-xs font-semibold transition">Uppgradera</button>
+                    ` : `<span class="text-xs font-semibold text-mossgreen">Maxnivå uppnådd</span>`}
+                </div>
+            `;
+
+            document.getElementById('upgrade-btn')?.addEventListener('click', () => upgradeBuildingAt(r, c));
+            document.getElementById('demolish-btn')?.addEventListener('click', () => demolishBuildingAt(r, c));
+        }
+
+        function renderRightPanel() {
+            document.querySelectorAll('.tab-btn').forEach((btn) => {
+                const isAct = btn.dataset.tab === activeTab;
+                btn.className = isAct
+                    ? 'tab-btn py-1.5 rounded-lg text-xs font-semibold bg-ivory text-nordicblue shadow-2xs border border-sandline transition'
+                    : 'tab-btn py-1.5 rounded-lg text-xs font-semibold text-stonegray hover:text-slateink transition';
+            });
+
+            const container = document.getElementById('right-panel-content');
+            if (!container) return;
+
+            if (activeTab === 'goals') {
+                container.innerHTML = GOALS.map((g, idx) => {
+                    const done = idx < state.goalIndex;
+                    const active = idx === state.goalIndex;
+                    return `
+                        <div class="p-3 rounded-xl border ${done ? 'bg-mossgreen/10 border-mossgreen/30' : active ? 'bg-nordicblue/5 border-nordicblue/35' : 'bg-linen/70 border-sandline'}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slateink">${g.title}</span>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${done ? 'bg-mossgreen text-white' : active ? 'bg-nordicblue text-white' : 'bg-sandline text-stonegray'}">
+                                    ${done ? 'Klar' : active ? 'Aktiv' : 'Kommande'}
+                                </span>
+                            </div>
+                            <p class="text-xs text-stonegray mt-1">${g.desc}</p>
+                        </div>
+                    `;
+                }).join('');
+            } else if (activeTab === 'research') {
+                container.innerHTML = Object.entries(TECHS).map(([key, tech]) => {
+                    const unlocked = !!state.techs[key];
+                    const affordable = canAfford(tech.cost);
+                    return `
+                        <div class="p-3 rounded-xl border ${unlocked ? 'bg-fjordteal/10 border-fjordteal/30' : 'bg-linen/70 border-sandline'}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slateink">${tech.name}</span>
+                                ${unlocked
+                                    ? '<span class="text-[11px] font-bold text-fjordteal">Utforskad</span>'
+                                    : `<button type="button" data-tech="${key}" class="unlock-tech-btn px-2.5 py-1 rounded-lg text-xs font-semibold ${affordable ? 'bg-fjordteal text-white hover:bg-fjordteal/90' : 'bg-sandline text-stonegray cursor-not-allowed'}">Forska</button>`
+                                }
+                            </div>
+                            <p class="text-xs text-stonegray mt-1">${tech.desc}</p>
+                            ${!unlocked ? `<div class="text-[11px] font-semibold text-slateink mt-1.5">Krav: ${formatCost(tech.cost)}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                container.querySelectorAll('.unlock-tech-btn').forEach((btn) => {
+                    btn.addEventListener('click', () => unlockTech(btn.dataset.tech));
+                });
+            } else if (activeTab === 'trade') {
+                container.innerHTML = state.ships.map((order) => {
+                    const ready = canAfford(order.req);
+                    return `
+                        <div class="p-3 rounded-xl bg-linen/70 border border-sandline">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slateink">${order.ship}</span>
+                                <span class="text-[11px] font-semibold text-stonegray tabular-nums">${order.timeLeft}s kvar</span>
+                            </div>
+                            <div class="text-xs text-stonegray mt-1.5">Efterfrågar: <strong class="text-slateink">${formatCost(order.req)}</strong></div>
+                            <div class="text-xs text-fjordteal font-semibold mt-0.5">Belöning: ${formatCost(order.reward)}</div>
+                            <button type="button" data-ship="${order.id}" class="ship-btn mt-2 w-full py-1.5 rounded-lg text-xs font-semibold ${ready ? 'bg-nordicblue hover:bg-nordicblue/90 text-white' : 'bg-sandline text-stonegray cursor-not-allowed'}">
+                                Skicka leverans
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+
+                container.querySelectorAll('.ship-btn').forEach((btn) => {
+                    btn.addEventListener('click', () => fulfillShip(Number(btn.dataset.ship)));
+                });
+            }
+        }
+
+        function renderAll() {
+            renderTopAndResources();
+            renderHand();
+            renderInspector();
+            renderRightPanel();
+            syncThreeBoard();
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadGame();
+            initThreeBoard();
+            renderAll();
+
+            // Avbryt valt kort om man klickar på bakgrunden utanför spelkort och canvas
+            document.body.addEventListener('click', (e) => {
+                if (selectedCardIndex === null) return;
+                if (e.target.closest('#card-hand') || e.target.closest('#three-canvas')) return;
+                selectedCardIndex = null;
+                setStatus('Kortval ångrat.');
+                renderAll();
+            });
+
+            document.querySelectorAll('.tab-btn').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    activeTab = btn.dataset.tab;
+                    renderRightPanel();
+                });
+            });
+
+            document.getElementById('cancel-tool-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectedCardIndex = null;
+                setStatus('Kortval ångrat.');
+                renderAll();
+            });
+
+            document.getElementById('reset-cam-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (threeCamera && orbitControls) {
+                    threeCamera.position.set(8.6, 9.2, 10.4);
+                    orbitControls.target.set(0, 0.2, 0.4);
+                    orbitControls.update();
+                }
+            });
+
+            document.getElementById('draw-hand-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (!canAfford({ coins: 5 })) {
+                    setStatus('Du behöver 5 Mynt för att byta ut korten på handen.');
+                    return;
+                }
+                payCost({ coins: 5 });
+                selectedCardIndex = null;
+                state.hand = Array.from({ length: 5 }, () => drawCardFromDeck(state.techs));
+                playTone(540, 0.12, 'triangle', 0.04);
+                setStatus('Drog en ny hand med 5 spelkort.');
+                saveGame();
+                renderAll();
+            });
+
+            document.getElementById('speed-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                speedMultiplier = speedMultiplier === 1 ? 2 : speedMultiplier === 2 ? 4 : 1;
+                e.currentTarget.textContent = `${speedMultiplier}x`;
+            });
+
+            document.getElementById('sound-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                soundEnabled = !soundEnabled;
+                e.currentTarget.textContent = `Ljud: ${soundEnabled ? 'På' : 'Av'}`;
+                if (soundEnabled) playTone(520, 0.08, 'sine', 0.04);
+            });
+
+            document.getElementById('new-day-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const bonusStars = state.goalIndex >= GOALS.length ? 1 : 0;
+                showModal(
+                    'Starta Ny Dag i Skärgården?',
+                    `Du behåller dina ${state.stars + bonusStars} Fyrvaktar-stjärnor (som ger permanent produktionsbonus) och utforskar en ny ö med färska resurser.`,
+                    [
+                        { label: 'Avbryt', primary: false },
+                        {
+                            label: 'Starta Ny Dag',
+                            primary: true,
+                            onClick: () => {
+                                state = createFreshState(state.stars + bonusStars, state.day + 1);
+                                selectedCardIndex = null;
+                                selectedTile = { r: CENTER_IDX, c: CENTER_IDX };
+                                saveGame();
+                                // Återskapa terrängfärger i 3D
+                                for (let r = 0; r < GRID_SIZE; r++) {
+                                    for (let c = 0; c < GRID_SIZE; c++) {
+                                        const mesh = tileMeshes[r]?.[c];
+                                        const tInfo = TERRAINS[state.grid[r][c].terrain];
+                                        if (mesh && tInfo) mesh.material.color.set(tInfo.color);
+                                    }
+                                }
+                                renderAll();
+                                setStatus(`Välkommen till Dag ${state.day}!`);
+                            }
+                        }
+                    ]
+                );
+            });
+
+            // Spelloop (1 tick per sekund * speedMultiplier)
+            let accMs = 0;
+            let lastLoop = performance.now();
+            setInterval(() => {
+                const now = performance.now();
+                accMs += (now - lastLoop) * speedMultiplier;
+                lastLoop = now;
+                let ticked = false;
+                while (accMs >= 1000) {
+                    accMs -= 1000;
+                    tickSecond();
+                    ticked = true;
+                }
+                if (ticked) {
+                    renderTopAndResources();
+                    if (activeTab === 'trade' || activeTab === 'goals') {
+                        renderRightPanel();
+                    }
+                    if (Math.floor(state.elapsedSeconds) % 10 === 0) {
+                        saveGame();
+                    }
+                }
+            }, 250);
+        });
+    </script>
+</body>
+</html>
