@@ -1,0 +1,86 @@
+<header class="topbar">
+  <div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span>F</span></div><div class="brand-copy">
+    <div class="title-line"><h1>Fyrvaktarens Ö</h1><span class="day-tag">Dygn {{ state().turnNumber }}</span></div><p>{{ status() }}</p>
+  </div></div>
+  <div class="top-actions"><div class="expedition-clock"><span>Spelfas</span><strong>{{ game.cycleLabel }}</strong></div>
+    <div class="action-counter" aria-label="Handlingar kvar"><strong>{{ player.actionsRemaining }}</strong><span>/ 3 HP</span></div>
+    <button class="new-day-button" type="button" (click)="endTurn()" [disabled]="state().phase !== 'player' || !!state().winner">Avsluta runda <span aria-hidden="true">→</span></button>
+  </div>
+</header>
+
+<nav class="cycle-strip" aria-label="Dygnscykel">
+  @for (step of cycleSteps; track step; let index = $index) {<div class="cycle-step" [class.cycle-current]="state().cycleStep === index + 1" [class.cycle-night]="index > 3"><span>{{ index < 4 ? '☼' : '☾' }}</span>{{ step }}</div>}
+  <div class="match-score"><span>Etapp</span><strong>{{ player.goalIndex }}/5</strong><i>mot</i><strong>{{ cpu.goalIndex }}/5</strong></div>
+</nav>
+
+<nav class="resource-strip" aria-label="Dina resurser"><div class="resource-list">
+  @for (resource of resourceRows; track resource[0]) {<div class="resource-item"><span class="resource-dot" [style.backgroundColor]="resource[1].color"></span><span class="resource-name">{{ resource[1].name }}</span><strong>{{ formatNumber(player.resources[resource[0]]) }}</strong></div>}
+</div></nav>
+
+<main class="workspace">
+  <section class="island-column" aria-label="Spelplan och kort">
+    <div class="island-heading"><div class="island-heading-copy"><span class="eyebrow">Gemensam ö · 100 rutor</span><h2>Expeditionen</h2></div>
+      <div class="island-statuses"><span class="weather-tag">Du · {{ player.goalIndex }} etapper</span><span class="lighthouse-tag">CPU · {{ cpu.goalIndex }} etapper</span></div></div>
+    <div class="scene-shell"><canvas #boardCanvas aria-label="Interaktiv 3D-karta över den gemensamma ön"></canvas>
+      <div class="scene-label"><span class="live-dot"></span>{{ game.isNight ? 'Natt · skydd krävs' : 'Dag · produktion aktiv' }}</div>
+      <button class="reset-view" type="button" title="Återställ kameravy" aria-label="Återställ kameravy" (click)="resetView()">⌖</button>
+      <div class="scene-coordinates">{{ selectedTile().row + 1 }} : {{ selectedTile().column + 1 }}</div>
+      @if (selectedCardType; as type) {<div class="placement-banner" [class.placement-blocked]="placementCount() === 0" role="status">
+        <span class="placement-beacon-dot" aria-hidden="true"></span><div class="placement-copy"><strong>{{ buildingDefinitions[type].name }}</strong><span><b>{{ placementCount() }} giltiga rutor</b> · {{ formatCost(buildingDefinitions[type].cost) }}</span></div>
+        <button class="placement-cancel" type="button" (click)="selectedCardIndex.set(null)">Avbryt</button></div>}
+      <div class="hand-overlay"><div class="hand-heading"><div><span class="eyebrow">3 handlingar per tur</span><h3>Din hand <small>{{ player.hand.length }} kort</small></h3></div>
+        <button class="text-action" type="button" (click)="redrawHand()" title="Byt hand för 5 Mynt" [disabled]="player.handRedrawUsed">Byt hand · 5 Mynt</button></div>
+        <div class="card-hand" aria-label="Spelkort på hand">@for (card of player.hand; track card.id; let index = $index) {
+          <button class="play-card" type="button" [attr.data-card-type]="card.buildingType" [class.card-selected]="selectedCardIndex() === index"
+            [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)" [style.--fan-tilt]="(index - 2) * 4 + 'deg'"
+            [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
+            [attr.aria-pressed]="selectedCardIndex() === index" [disabled]="player.actionsRemaining === 0 || state().phase !== 'player'" (click)="chooseCard(index)">
+            <span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span><span class="card-rank">{{ index + 1 }}</span>
+            <span class="card-icon" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span><span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
+            <span class="card-cost">{{ formatCost(buildingDefinitions[card.buildingType].cost) }}</span>
+          </button>}
+        </div>
+      </div>
+    </div>
+    <div class="scene-caption"><span><b>{{ selectedOwnerLabel }}</b> · {{ game.terrain(selectedTileData.terrain).name }} · {{ game.accessMessage(selectedTile().row, selectedTile().column) }}</span><span>10 × 10 <i>·</i> Väster: du <i>·</i> Öster: CPU</span></div>
+  </section>
+
+  <aside class="side-column" aria-label="Ruta och matchpaneler"><section class="inspector-panel">
+    <div class="panel-kicker">Ö-inspektör <span>{{ selectedTile().row + 1 }}.{{ selectedTile().column + 1 }}</span></div>
+    @if (selectedTileData.building; as building) {
+      <div class="building-title-row"><div><span class="terrain-caption">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }}</span><h2>{{ buildingDefinitions[building.type].name }}</h2>
+        <span class="level-caption">Nivå {{ building.level }} / {{ buildingDefinitions[building.type].maxLevel || 3 }}</span></div><span class="building-seal" aria-hidden="true">{{ building.type === 'lighthouse' ? '✦' : '⌂' }}</span></div>
+      <p class="panel-description">{{ buildingDefinitions[building.type].description }}</p><span class="level-caption">Nattstatus: {{ selectedLightStatus }}</span>
+      @if (buildingDefinitions[building.type].produces; as production) {<div class="production-line"><span>Per dagtur</span>@for (entry of (production | keyvalue); track entry.key) {<strong>+{{ entry.value }} {{ resourceName(entry.key) }}</strong>}</div>}
+      <div class="inspector-actions">@if (selectedTileData.owner === 'player' && canUpgrade) {<button class="primary-action" type="button" (click)="upgrade()" [disabled]="!affordable(upgradeCost) || player.actionsRemaining === 0">Uppgradera <span>{{ formatCost(upgradeCost) }}</span></button>}
+        @if (!canUpgrade) {<span class="max-level">Maxnivå uppnådd</span>}@if (selectedTileData.owner === 'player' && building.type !== 'lighthouse') {<button class="demolish-action" type="button" (click)="demolish()" [disabled]="player.actionsRemaining === 0">Riv</button>}</div>
+    } @else {<div class="empty-inspector"><span class="terrain-caption">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }}</span>
+      <h2>{{ selectedTileData.zone === 'center_contested' && selectedTileData.owner === null ? 'Omstridd mark' : 'Obebyggd mark' }}</h2><p>{{ game.accessMessage(selectedTile().row, selectedTile().column) }}</p><span class="level-caption">Nattstatus: {{ selectedLightStatus }}</span>
+      <span class="terrain-hint">{{ game.isNight ? 'Nattfas: bara ljusskyddade byggnader arbetar.' : 'Välj ett byggkort för att visa möjliga byggplatser.' }}</span></div>}
+  </section>
+
+  <section class="management-panel"><div class="tab-list" role="tablist" aria-label="Matchpaneler">
+    <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'goals'" [class.active-tab]="activeTab() === 'goals'" (click)="setTab('goals')">Etapper</button>
+    <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'research'" [class.active-tab]="activeTab() === 'research'" (click)="setTab('research')">Forskning</button>
+    <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'trade'" [class.active-tab]="activeTab() === 'trade'" (click)="setTab('trade')">Handel</button></div>
+    @if (activeTab() === 'goals') {<div class="tab-content">@for (goal of goals; track goal.title; let index = $index) {
+      <div class="goal-row" [class.goal-done]="index < player.goalIndex" [class.goal-current]="index === player.goalIndex"><span class="goal-marker">{{ index < player.goalIndex ? '✓' : '0' + (index + 1) }}</span>
+        <div><strong>{{ goal.title }}</strong><p>{{ goal.description }}</p></div><span class="goal-state">{{ index < player.goalIndex ? 'Klar' : index === player.goalIndex ? 'Aktiv' : 'Senare' }}</span></div>}
+      <div class="next-goal"><span>CPU:S FRAMSTEG</span><strong>{{ cpu.goalIndex }} / 5 etapper</strong><p>Tre handlingar varje CPU-tur.</p></div></div>}
+    @if (activeTab() === 'research') {<div class="tab-content research-list">@for (topic of researchRows; track topic[0]) {
+      <article class="research-row"><div class="research-copy"><strong>{{ topic[1].name }}</strong><p>{{ topic[1].description }}</p>@if (!player.techs[topic[0]]) {<small>{{ formatCost(topic[1].cost) }} · 1 HP</small>}</div>
+        @if (!player.techs[topic[0]]) {<button type="button" class="research-button" [disabled]="!affordable(topic[1].cost) || player.actionsRemaining === 0" (click)="research(topic[0])">Forska</button>}@else {<span class="researched-mark">Utforskad</span>}</article>}
+    </div>}
+    @if (activeTab() === 'trade') {<div class="tab-content trade-list">@for (ship of player.ships; track ship.id) {
+      <article class="ship-row"><div class="ship-heading"><strong>{{ ship.name }}</strong></div><p>Last: <b>{{ formatCost(ship.request) }}</b></p><p class="ship-reward">Belöning: {{ formatCost(ship.reward) }}</p>
+        <button class="ship-button" [disabled]="!affordable(ship.request) || player.actionsRemaining === 0" (click)="fulfillShip(ship.id)">Leverera · 1 HP</button></article>}
+      <div class="trade-bonus">{{ player.shipsFulfilled }} leveranser slutförda @if (hasHarbor) {<span>· hamnbonus aktiv</span>}</div></div>}
+  </section>
+  <div class="weather-note" [class.storm-note]="game.isNight"><span class="note-icon">{{ game.isNight ? '☾' : '✦' }}</span><p><strong>{{ game.isNight ? 'Natt · proviant krävs' : 'Dagsljus · produktion' }}</strong><br>
+    {{ game.isNight ? 'En portion bröd och ved försörjer nattskiftet. Oskyddade byggnader pausar.' : 'Byggnader producerar när rundan avslutas.' }}</p></div>
+  </aside>
+</main>
+
+@if (state().winner) {<div class="modal-backdrop"><section class="confirm-dialog" role="dialog" aria-modal="true"><span class="eyebrow">Expeditionen avslutad</span>
+  <h2>{{ state().winner === 'player' ? 'Du vann matchen' : 'CPU vann matchen' }}</h2><p>{{ state().winner === 'player' ? 'Du slutförde alla fem etapper först.' : 'CPU slutförde alla fem etapper först.' }}</p>
+  <div class="dialog-actions"><button class="new-day-button" type="button" (click)="newMatch()">Spela igen</button></div></section></div>}

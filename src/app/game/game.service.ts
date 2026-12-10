@@ -292,15 +292,13 @@ export class GameService {
     for (let row = 0; row < GRID_SIZE; row += 1) {
       const tiles: IslandTile[] = [];
       for (let column = 0; column < GRID_SIZE; column += 1) {
-        const distance = Math.hypot(row - CENTER_INDEX, column - CENTER_INDEX);
-        const edge = row === 0 || column === 0 || row === GRID_SIZE - 1 || column === GRID_SIZE - 1 || distance > 3.95;
-        const terrain: TerrainKey = edge ? 'coast' : this.randomTerrain();
+          const terrain: TerrainKey = this.randomTerrain();
         const tile: IslandTile = {
           row, column, terrain,
-          building: row === CENTER_INDEX && column === CENTER_INDEX ? { type: 'lighthouse', level: 1 } : null,
+            building: row === 5 && (column === 1 || column === 8) ? { type: 'lighthouse', level: 1 } : null,
         };
         tiles.push(tile);
-        if (!edge && terrain !== 'coast') candidates.push(tile);
+          if (column < 4 && terrain !== 'coast') candidates.push(tile);
       }
       grid.push(tiles);
     }

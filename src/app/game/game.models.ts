@@ -1,7 +1,7 @@
 export type ResourceKey = 'wood' | 'stone' | 'iron' | 'grain' | 'bread' | 'tools' | 'coins' | 'science';
 export type TerrainKey = 'coast' | 'meadow' | 'forest' | 'mountain' | 'iron_vein' | 'fertile';
-export type BuildingType = 'lighthouse' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower';
-export type TechKey = 'iron_smelting' | 'archiving' | 'deep_veins' | 'crystal_optics';
+export type BuildingType = 'lighthouse' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower' | 'pioneer_post';
+export type TechKey = 'iron_smelting' | 'archiving' | 'deep_veins' | 'crystal_optics' | 'border_expedition';
 
 export type ResourceAmounts = Partial<Record<ResourceKey, number>>;
 

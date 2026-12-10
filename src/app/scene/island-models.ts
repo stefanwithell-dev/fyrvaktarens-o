@@ -546,6 +546,16 @@ export function buildBuildingModel(
     return group;
   }
 
+  if (type === 'pioneer_post') {
+    const lantern = makeMat(0xffdf8b, 0.24, 0.05, { emissive: 0xe9a52d, emissiveIntensity: 1.1 });
+    place(group, new THREE.BoxGeometry(0.48, 0.1, 0.48), darkStone, 0, 0.05, 0);
+    place(group, new THREE.CylinderGeometry(0.13, 0.19, 0.78, 8), wood, 0, 0.48, 0);
+    place(group, new THREE.BoxGeometry(0.48, 0.07, 0.42), plank, 0, 0.88, 0);
+    place(group, new THREE.ConeGeometry(0.32, 0.2, 4), redRoof, 0, 1.02, 0);
+    place(group, new THREE.SphereGeometry(0.09, 8, 6), lantern, 0.22, 0.72, 0.12, false, false);
+    return group;
+  }
+
   // alchemy_tower
   const crystalMat = makeMat(0x5ff5e6, 0.16, 0.15, { emissive: 0x1fd9c8, emissiveIntensity: 1.35 });
   const potionViolet = makeMat(0xb96ff5, 0.2, 0.1, { emissive: 0x8939d1, emissiveIntensity: 1.0 });

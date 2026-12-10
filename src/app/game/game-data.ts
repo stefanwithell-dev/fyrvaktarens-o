@@ -1,7 +1,7 @@
 import { BuildingDefinition, GameGoal, ResourceKey, TechKey, TerrainKey, WeatherDefinition } from './game.models';
 
-export const GRID_SIZE = 9;
-export const CENTER_INDEX = 4;
+export const GRID_SIZE = 10;
+export const CENTER_INDEX = 4.5;
 export const DAY_DURATION_SECONDS = 3600;
 export const SAVE_KEY = 'fyrvaktarens_o_save_v3';
 
@@ -44,6 +44,7 @@ export const TECHS: Record<TechKey, { name: string; description: string; cost: P
   archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och ökar dess forskning.', cost: { science: 45, wood: 30, stone: 20 } },
   deep_veins: { name: 'Djupa Malmådror', description: 'Ökar produktionen i stenbrott och järngruvor.', cost: { science: 65, stone: 35, iron: 15 } },
   crystal_optics: { name: 'Kristalloptik', description: 'Låser upp Alkemistornet.', cost: { science: 95, iron: 25, tools: 12 } },
+  border_expedition: { name: 'Gränsexpedition', description: 'Låser upp Pionjärpost och vägen in i mittzonen.', cost: { science: 24, wood: 18, coins: 8 } },
 };
 
 export const WEATHERS: WeatherDefinition[] = [

@@ -9,16 +9,17 @@ describe('GameService', () => {
     game = new GameService();
   });
 
-  it('creates a 9 by 9 island with the lighthouse at its center', () => {
+  it('creates a 10 by 10 island with a lighthouse in each half', () => {
     const state = game.state();
 
-    expect(state.grid).toHaveLength(9);
-    expect(state.grid.every((row) => row.length === 9)).toBe(true);
-    expect(state.grid[4][4].building?.type).toBe('lighthouse');
+    expect(state.grid).toHaveLength(10);
+    expect(state.grid.every((row) => row.length === 10)).toBe(true);
+    expect(state.grid[5][1].building?.type).toBe('lighthouse');
+    expect(state.grid[5][8].building?.type).toBe('lighthouse');
   });
 
   it('rejects building on the occupied lighthouse tile with a clear reason', () => {
-    expect(game.buildAt(4, 4, 0)).toBe(false);
+    expect(game.buildAt(5, 1, 0)).toBe(false);
     expect(game.status()).toContain('redan bebyggd');
   });
 });

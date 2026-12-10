@@ -4,6 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CENTER_INDEX, GRID_SIZE, TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
+import { DuelGameState } from '../game/duel.models';
+type SceneState = GameState | DuelGameState;
 import {
   SceneModelAnimations,
   buildBuildingModel,
@@ -58,12 +60,20 @@ export class IslandSceneService {
 
   private hoveredTile: { row: number; column: number } | null = null;
   private lastGridSignature = '';
-  private latestState?: GameState;
+  private latestState?: SceneState;
   private latestCardType: BuildingType | null = null;
   private latestCanPlaceAt?: (row: number, column: number) => boolean;
   private latestMatchesTerrain?: (row: number, column: number) => boolean;
+  private hemisphereLight?: THREE.HemisphereLight;
+  private sunLight?: THREE.DirectionalLight;
+  private readonly targetBackground = new THREE.Color('#a6d1d2');
+  private readonly targetFog = new THREE.Color('#a6d1d2');
+  private readonly targetSky = new THREE.Color(0xe4f6f1);
+  private readonly targetGround = new THREE.Color(0x42594e);
+  private targetSunIntensity = 3;
+  private targetHemisphereIntensity = 1.9;
 
-  initialize(canvas: HTMLCanvasElement, state: GameState, onSelect: (row: number, column: number) => void): void {
+  initialize(canvas: HTMLCanvasElement, state: SceneState, onSelect: (row: number, column: number) => void): void {
     this.dispose();
     this.canvas = canvas;
     this.onSelect = onSelect;
@@ -73,7 +83,7 @@ export class IslandSceneService {
 
     const bounds = canvas.getBoundingClientRect();
     this.camera = new THREE.PerspectiveCamera(36, Math.max(bounds.width, 1) / Math.max(bounds.height, 1), 0.1, 100);
-    this.camera.position.set(8.6, 9.2, 10.4);
+    this.camera.position.set(12, 14, 16);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(Math.max(bounds.width, 1), Math.max(bounds.height, 1), false);
@@ -94,12 +104,14 @@ export class IslandSceneService {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.2, 0.2);
     this.controls.enableDamping = true;
-    this.controls.minDistance = 7;
-    this.controls.maxDistance = 18;
+    this.controls.minDistance = 11;
+    this.controls.maxDistance = 30;
     this.controls.maxPolarAngle = Math.PI * 0.48;
 
-    this.scene.add(new THREE.HemisphereLight(0xe4f6f1, 0x42594e, 1.9));
+    this.hemisphereLight = new THREE.HemisphereLight(0xe4f6f1, 0x42594e, 1.9);
+    this.scene.add(this.hemisphereLight);
     const sun = new THREE.DirectionalLight(0xffedc4, 3.0);
+    this.sunLight = sun;
     sun.position.set(-5, 12, 7);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -137,7 +149,7 @@ export class IslandSceneService {
   }
 
   sync(
-    state: GameState,
+    state: SceneState,
     selected: { row: number; column: number } | null,
     cardType: BuildingType | null,
     canPlaceAt?: (row: number, column: number) => boolean,
@@ -163,7 +175,7 @@ export class IslandSceneService {
   }
 
   updateHighlights(
-    state: GameState,
+    state: SceneState,
     selected: { row: number; column: number } | null,
     cardType: BuildingType | null,
     canPlaceAt?: (row: number, column: number) => boolean,
@@ -171,6 +183,7 @@ export class IslandSceneService {
   ): void {
     if (!this.scene) return;
     this.latestState = state;
+    this.updateCycleTheme(state);
     this.latestCardType = cardType;
     this.latestCanPlaceAt = canPlaceAt;
     this.latestMatchesTerrain = matchesTerrain;
@@ -207,7 +220,13 @@ export class IslandSceneService {
           material.emissiveIntensity = 0;
         }
       } else {
-        material.color.setHex(isSelected ? 0xf0c66c : TERRAINS[tile.terrain].color);
+        const owner = 'owner' in tile ? tile.owner : null;
+        const zone = 'zone' in tile ? tile.zone : null;
+        const ownerTint = owner === 'player' ? new THREE.Color(0x2d7657) : owner === 'cpu' ? new THREE.Color(0xb35e3e) : null;
+        baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color));
+        if (ownerTint) baseColor.lerp(ownerTint, 0.2);
+        else if (zone === 'center_contested') baseColor.lerp(new THREE.Color(0x5c7180), 0.34);
+        material.color.copy(isSelected ? new THREE.Color(0xf0c66c) : baseColor);
         material.emissive.setHex(isSelected ? 0x614c1c : 0x000000);
         material.emissiveIntensity = isSelected ? 0.22 : 0;
       }
@@ -217,7 +236,7 @@ export class IslandSceneService {
   }
 
   resetView(): void {
-    this.camera?.position.set(8.6, 9.2, 10.4);
+    this.camera?.position.set(12, 14, 16);
     this.controls?.target.set(0, 0.2, 0.2);
     this.controls?.update();
   }
@@ -293,6 +312,17 @@ export class IslandSceneService {
   }
 
   private animateSceneObjects(time: number, deltaSeconds: number): void {
+    if (this.scene?.background instanceof THREE.Color) this.scene.background.lerp(this.targetBackground, deltaSeconds * 1.8);
+    if (this.scene?.fog instanceof THREE.Fog) this.scene.fog.color.lerp(this.targetFog, deltaSeconds * 1.8);
+    if (this.hemisphereLight) {
+      this.hemisphereLight.color.lerp(this.targetSky, deltaSeconds * 1.8);
+      this.hemisphereLight.groundColor.lerp(this.targetGround, deltaSeconds * 1.8);
+      this.hemisphereLight.intensity += (this.targetHemisphereIntensity - this.hemisphereLight.intensity) * deltaSeconds * 1.8;
+    }
+    if (this.sunLight) {
+      this.sunLight.intensity += (this.targetSunIntensity - this.sunLight.intensity) * deltaSeconds * 1.8;
+      this.sunLight.color.lerp(this.targetSky, deltaSeconds * 1.8);
+    }
     const anim = this.modelAnimations;
     if (anim.lighthouseBeam) {
       anim.lighthouseBeam.rotation.y += deltaSeconds * 0.24;
@@ -317,6 +347,32 @@ export class IslandSceneService {
     }
     for (const ember of anim.emberGlows) {
       ember.material.emissiveIntensity = ember.baseIntensity + Math.sin(time * 0.007 + ember.phase) * 0.25;
+    }
+  }
+
+  private updateCycleTheme(state: SceneState): void {
+    const cycleStep = 'cycleStep' in state ? state.cycleStep : 1;
+    if (cycleStep >= 5) {
+      this.targetBackground.set('#142433');
+      this.targetFog.set('#142433');
+      this.targetSky.set('#71899a');
+      this.targetGround.set('#172633');
+      this.targetSunIntensity = 0.45;
+      this.targetHemisphereIntensity = 0.7;
+    } else if (cycleStep === 4) {
+      this.targetBackground.set('#c98c63');
+      this.targetFog.set('#c98c63');
+      this.targetSky.set('#f1bd86');
+      this.targetGround.set('#5b4b42');
+      this.targetSunIntensity = 1.5;
+      this.targetHemisphereIntensity = 1.15;
+    } else {
+      this.targetBackground.set('#a6d1d2');
+      this.targetFog.set('#a6d1d2');
+      this.targetSky.set('#e4f6f1');
+      this.targetGround.set('#42594e');
+      this.targetSunIntensity = 3;
+      this.targetHemisphereIntensity = 1.9;
     }
   }
 
@@ -351,10 +407,10 @@ export class IslandSceneService {
     }
   }
 
-  private createBoard(state: GameState): void {
+  private createBoard(state: SceneState): void {
     this.tileMeshes.length = 0;
     const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.55, 5.78, 0.32, 64),
+      new THREE.CylinderGeometry(7.5, 7.8, 0.32, 64),
       new THREE.MeshStandardMaterial({ color: 0x655f4c, roughness: 0.92 }),
     );
     base.position.y = -0.06;
@@ -373,6 +429,16 @@ export class IslandSceneService {
       this.tileMeshes.push(mesh);
       this.scene!.add(mesh);
     }
+    const borderMaterial = new THREE.MeshStandardMaterial({ color: 0xd9a742, emissive: 0x71551b, emissiveIntensity: 0.55 });
+    const centerMaterial = new THREE.MeshStandardMaterial({ color: 0x7d93a0, emissive: 0x263e50, emissiveIntensity: 0.35 });
+    for (const boundary of [-1.12, 1.12]) {
+      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.09, 11.3), borderMaterial);
+      marker.position.set(boundary, 0.29, 0);
+      this.scene!.add(marker);
+    }
+    const centerline = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.07, 11.25), centerMaterial);
+    centerline.position.set(0, 0.29, 0);
+    this.scene!.add(centerline);
   }
 
   private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false): void {
@@ -572,11 +638,12 @@ export class IslandSceneService {
     }
   }
 
-  private computeGridSignature(state: GameState): string {
-    return `${state.day}:${state.grid.map((row) => row.map((tile) => (tile.building ? `${tile.building.type}:${tile.building.level}` : tile.terrain)).join(',')).join(';')}`;
+  private computeGridSignature(state: SceneState): string {
+    const cycle = 'cycleStep' in state ? state.cycleStep : state.day;
+    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${tile.building.type}:${tile.building.level}` : tile.terrain}`).join(',')).join(';')}`;
   }
 
-  private rememberBuildingSignatures(state: GameState): void {
+  private rememberBuildingSignatures(state: SceneState): void {
     this.buildingSignatures.clear();
     for (const row of state.grid) for (const tile of row) {
       const signature = tile.building ? `${tile.building.type}:${tile.building.level}` : '';
