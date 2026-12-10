@@ -1,0 +1,6 @@
+{
+  "name": "Fyrvaktarens Ö",
+  "description": "Bygg och utveckla din ö i Fyrvaktarens skärgård.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

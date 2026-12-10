@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { BUILDINGS, CENTER_INDEX, DAY_DURATION_SECONDS, GOALS, GRID_SIZE, RESOURCES, SAVE_KEY, TECHS, TERRAINS, WEATHERS } from './game-data';
-import { BuildingType, GameCard, GameState, IslandTile, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
+import { BuildingType, GameCard, GameState, IslandTile, PlacementBonusEffect, PlacementEffectSummary, PlacementResourceRate, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
 
 const HAND_SIZE = 5;
 type ShipTemplate = Pick<ShipOrder, 'name' | 'request' | 'reward'>;
@@ -55,6 +55,88 @@ export class GameService {
 
   terrain(key: TerrainKey) {
     return TERRAINS[key];
+  }
+
+  describePlacementEffect(row: number, column: number, type: BuildingType, level = 1): PlacementEffectSummary {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    const definition = BUILDINGS[type];
+    const weather = WEATHERS[state.weatherIndex] ?? WEATHERS[0];
+    const lighthouseLevel = state.grid[CENTER_INDEX][CENTER_INDEX].building?.level ?? 1;
+    const stormPenalty = weather.id === 'storm' && lighthouseLevel < weather.lighthouseRequired ? 0.72 : 1;
+    const worldMultiplier = weather.productionMultiplier * stormPenalty * (1 + state.stars * 0.06);
+    const levelMultiplier = 1 + (level - 1) * 0.35;
+
+    let extraMultiplier = 1;
+    const bonuses: PlacementBonusEffect[] = [];
+    const synergyTiles: { row: number; column: number }[] = [];
+    const neighbors = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+    if (state.techs.deep_veins && ['quarry', 'iron_mine'].includes(type)) {
+      extraMultiplier *= 1.35;
+    }
+    if (state.techs.archiving && type === 'library') {
+      extraMultiplier *= 1.2;
+    }
+    if (type === 'iron_mine' && tile?.terrain === 'iron_vein') {
+      extraMultiplier *= definition.veinMultiplier ?? 1;
+      bonuses.push({ label: 'Järnåder ×1.75', tone: 'vein' });
+    }
+    if (type === 'quarry' && tile?.terrain === 'iron_vein') {
+      bonuses.push({ label: 'Järnåder-bonus', tone: 'vein' });
+    }
+    if (type === 'wheat_farm' || type === 'bakery') {
+      const windmillNeighbors = neighbors
+        .map(([dr, dc]) => state.grid[row + dr]?.[column + dc])
+        .filter((neighbor): neighbor is IslandTile => !!neighbor && neighbor.building?.type === 'windmill');
+      if (windmillNeighbors.length > 0) {
+        extraMultiplier *= 1.25;
+        bonuses.push({ label: 'Kvarnbonus +25%', tone: 'synergy' });
+        windmillNeighbors.forEach((n) => synergyTiles.push({ row: n.row, column: n.column }));
+      }
+    }
+    if (type === 'windmill') {
+      const boostedNeighbors = neighbors
+        .map(([dr, dc]) => state.grid[row + dr]?.[column + dc])
+        .filter((neighbor): neighbor is IslandTile => !!neighbor && (neighbor.building?.type === 'wheat_farm' || neighbor.building?.type === 'bakery'));
+      if (boostedNeighbors.length > 0) {
+        bonuses.push({ label: `+25% på ${boostedNeighbors.length} granne${boostedNeighbors.length > 1 ? 'r' : ''}`, tone: 'synergy' });
+        boostedNeighbors.forEach((n) => synergyTiles.push({ row: n.row, column: n.column }));
+      } else {
+        bonuses.push({ label: '+25% till åker & bageri intill', tone: 'synergy' });
+      }
+    }
+    if (type === 'harbor') {
+      bonuses.push({ label: '+30% skeppshandel', tone: 'trade' });
+    }
+
+    const totalProduces: Partial<Record<ResourceKey, number>> = {};
+    const totalMult = levelMultiplier * worldMultiplier * extraMultiplier;
+    for (const [key, amount] of Object.entries(definition.produces ?? {}) as [ResourceKey, number][]) {
+      totalProduces[key] = (totalProduces[key] ?? 0) + amount * totalMult;
+    }
+    if (type === 'quarry' && tile?.terrain === 'iron_vein') {
+      for (const [key, amount] of Object.entries(definition.veinBonus ?? {}) as [ResourceKey, number][]) {
+        totalProduces[key] = (totalProduces[key] ?? 0) + amount * totalMult;
+      }
+    }
+
+    const produces: PlacementResourceRate[] = (Object.entries(totalProduces) as [ResourceKey, number][]).map(([key, rate]) => ({
+      key,
+      name: RESOURCES[key].name,
+      color: RESOURCES[key].color,
+      rate,
+    }));
+
+    const consumes: PlacementResourceRate[] = (Object.entries(definition.consumes ?? {}) as [ResourceKey, number][]).map(([key, amount]) => ({
+      key,
+      name: RESOURCES[key].name,
+      color: RESOURCES[key].color,
+      rate: amount * levelMultiplier,
+    }));
+
+    const primaryColor = produces[0]?.color ?? '#d9a742';
+    return { produces, consumes, bonuses, synergyTiles, primaryColor };
   }
 
   tick(seconds = 1): void {

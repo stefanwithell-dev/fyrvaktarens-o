@@ -55,7 +55,7 @@ export const WEATHERS: WeatherDefinition[] = [
 export const GOALS: GameGoal[] = [
   { title: 'Etapp 1: Nybyggare vid kusten', description: 'Samla 55 Trä och baka 12 Bröd.', achieved: (s) => s.resources.wood >= 55 && s.resources.bread >= 12 },
   { title: 'Etapp 2: Järn och hantverk', description: 'Utvinn 20 Järnmalm och smid 8 Verktyg.', achieved: (s) => s.resources.iron >= 20 && s.resources.tools >= 8 },
-  { title: 'Etapp 3: Fyrens sken', description: 'Uppgradera fyren till nivå 3.', achieved: (s) => s.grid[CENTER_INDEX][CENTER_INDEX].building?.level! >= 3 },
+  { title: 'Etapp 3: Fyrens sken', description: 'Uppgradera fyren till nivå 3.', achieved: (s) => (s.grid[CENTER_INDEX][CENTER_INDEX].building?.level ?? 0) >= 3 },
   { title: 'Etapp 4: Skärgårdshandel', description: 'Bygg en hamn och slutför två leveranser.', achieved: (s) => s.grid.some((row) => row.some((tile) => tile.building?.type === 'harbor')) && s.shipsFulfilled >= 2 },
-  { title: 'Etapp 5: Alkemistens fyrtorn', description: 'Bygg ett alkemistorn och nå fyr nivå 4.', achieved: (s) => s.grid.some((row) => row.some((tile) => tile.building?.type === 'alchemy_tower')) && s.grid[CENTER_INDEX][CENTER_INDEX].building?.level! >= 4 },
+  { title: 'Etapp 5: Alkemistens fyrtorn', description: 'Bygg ett alkemistorn och nå fyr nivå 4.', achieved: (s) => s.grid.some((row) => row.some((tile) => tile.building?.type === 'alchemy_tower')) && (s.grid[CENTER_INDEX][CENTER_INDEX].building?.level ?? 0) >= 4 },
 ];

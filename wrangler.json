@@ -6,7 +6,7 @@
     "command": "npm run build"
   },
   "assets": {
-    "directory": "./dist/fyrvaktarens-angular/browser",
+    "directory": "./dist/app/browser",
     "not_found_handling": "single-page-application"
   }
 }

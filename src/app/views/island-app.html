@@ -24,16 +24,19 @@
 <nav class="resource-strip" aria-label="Öns resurser">
   <div class="resource-list">
     @for (resource of resourceRows; track resource) {
-      <div class="resource-item">
+      <div class="resource-item" [class.resource-boosted]="!!resourceDeltaBadges()[resource[0]]">
         <span class="resource-dot" [style.backgroundColor]="resource[1].color"></span>
         <span class="resource-name">{{ resource[1].name }}</span>
         <strong>{{ formatNumber(state().resources[resource[0]]) }}</strong>
+        @if (resourceDeltaBadges()[resource[0]]; as delta) {
+          <span class="resource-delta" [style.color]="resource[1].color">{{ delta }}</span>
+        }
       </div>
     }
   </div>
 </nav>
 
-<div class="toast-stack" aria-live="assertive" aria-relevant="additions removals">
+<div class="toast-stack" aria-live="assertive" aria-relevant="all">
   @for (toast of toasts(); track toast) {
     <article class="game-toast" [class.toast-error]="toast.kind === 'error'" [class.toast-success]="toast.kind === 'success'" [attr.role]="toast.kind === 'error' ? 'alert' : 'status'">
       <span class="toast-mark" aria-hidden="true">{{ toast.kind === 'error' ? '!' : '✓' }}</span>
@@ -56,11 +59,55 @@
       </div>
     </div>
 
-    <div class="scene-shell">
+    <div #sceneShell class="scene-shell">
       <canvas #boardCanvas aria-label="Interaktiv 3D-karta över ön"></canvas>
       <div class="scene-label"><span class="live-dot"></span> {{ game.weather.label }}</div>
       <button class="reset-view" type="button" title="Återställ kameravy" aria-label="Återställ kameravy" (click)="resetView()">⌖</button>
       <div class="scene-coordinates">{{ selectedTile().row + 1 }} : {{ selectedTile().column + 1 }}</div>
+      @if (placementSummary(); as info) {
+        <div class="placement-banner" [class.placement-blocked]="info.buildableCount === 0" role="status" aria-live="polite">
+          <span class="placement-beacon-dot" aria-hidden="true"></span>
+          <div class="placement-copy">
+            <strong>{{ info.buildingName }}</strong>
+            <span>
+              Terräng: {{ info.terrainsLabel }} ·
+              @if (info.buildableCount > 0) {
+                <b>{{ info.buildableCount }} lediga rutor markerade</b>
+              } @else if (info.missingTech) {
+                <b>Kräver forskning</b> ({{ info.terrainCount }} matchande rutor)
+              } @else if (!info.canAfford) {
+                <b>Saknar resurser ({{ info.costText }})</b> · {{ info.terrainCount }} matchande rutor
+              } @else {
+                <b>Inga lediga rutor kvar</b>
+              }
+            </span>
+          </div>
+          <button class="placement-cancel" type="button" (click)="clearCardSelection()">Avbryt</button>
+        </div>
+      }
+      @if (placementEffects().length > 0) {
+        <div class="effect-float-layer" aria-hidden="true">
+          @for (popup of placementEffects(); track popup.id) {
+            <div class="effect-popup" [style.left.px]="popup.x" [style.top.px]="popup.y">
+              <div class="effect-popup-title">{{ popup.title }}</div>
+              <div class="effect-popup-list">
+                @for (item of popup.items; track item.label; let idx = $index) {
+                  <span
+                    class="effect-chip"
+                    [class.effect-gain]="item.kind === 'gain'"
+                    [class.effect-cost]="item.kind === 'cost'"
+                    [class.effect-bonus]="item.kind === 'bonus'"
+                    [style.--chip-delay]="idx * 70 + 'ms'"
+                    [style.--chip-accent]="item.color">
+                    <i class="effect-chip-dot" [style.backgroundColor]="item.color"></i>
+                    {{ item.label }}
+                  </span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
       <div class="hand-overlay">
         <div class="hand-heading">
           <div>
@@ -79,7 +126,7 @@
               [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
               [attr.aria-pressed]="selectedCardIndex() === index"
               (click)="chooseCard(index)">
-              <span class="card-terrain">{{ game.terrain(buildingDefinitions[card.buildingType].terrains[0]).name }}</span>
+              <span class="card-terrain" [title]="buildingDefinitions[card.buildingType].terrains.join(', ')">{{ cardTerrainsBadge(card.buildingType) }}</span>
               <span class="card-rank">{{ index + 1 }}</span>
               <span class="card-icon" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
               <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
@@ -210,8 +257,8 @@
 </main>
 
 @if (showNewDayDialog()) {
-  <div class="modal-backdrop" (click)="showNewDayDialog.set(false)">
-    <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-day-title" (click)="$event.stopPropagation()">
+  <div class="modal-backdrop" tabindex="-1" (click)="showNewDayDialog.set(false)" (keydown.escape)="showNewDayDialog.set(false)">
+    <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="new-day-title" (click)="$event.stopPropagation()" (keydown.escape)="showNewDayDialog.set(false)">
       <span class="eyebrow">En ny expedition väntar</span>
       <h2 id="new-day-title">Starta dag {{ state().day + 1 }}?</h2>
       <p>Du behåller dina {{ state().stars }} fyrvaktarstjärnor och utforskar en ny ö med färska resurser.</p>

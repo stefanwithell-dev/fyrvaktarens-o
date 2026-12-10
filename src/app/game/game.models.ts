@@ -70,3 +70,24 @@ export interface WeatherDefinition {
   productionMultiplier: number;
   lighthouseRequired: number;
 }
+
+export interface PlacementResourceRate {
+  key: ResourceKey;
+  name: string;
+  color: string;
+  rate: number;
+}
+
+export interface PlacementBonusEffect {
+  label: string;
+  tone: 'synergy' | 'trade' | 'vein';
+}
+
+export interface PlacementEffectSummary {
+  produces: PlacementResourceRate[];
+  consumes: PlacementResourceRate[];
+  bonuses: PlacementBonusEffect[];
+  synergyTiles: { row: number; column: number }[];
+  primaryColor: string;
+}
+

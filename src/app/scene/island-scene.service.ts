@@ -1,8 +1,33 @@
 import { Injectable } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { BUILDINGS, CENTER_INDEX, GRID_SIZE, TERRAINS } from '../game/game-data';
-import { BuildingType, GameState, IslandTile, TerrainKey } from '../game/game.models';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { CENTER_INDEX, GRID_SIZE, TERRAINS } from '../game/game-data';
+import { BuildingType, GameState, IslandTile } from '../game/game.models';
+import {
+  SceneModelAnimations,
+  buildBuildingModel,
+  buildTerrainProps,
+  createModelAnimations,
+} from './island-models';
+
+interface PlacementBeacon {
+  mesh: THREE.Mesh;
+  baseY: number;
+  phase: number;
+}
+
+interface PlacementPad {
+  mesh: THREE.Mesh;
+  phase: number;
+}
+
+interface EffectBurst {
+  ring: THREE.Mesh;
+  motes: { mesh: THREE.Mesh; angle: number; radius: number; baseY: number; speed: number }[];
+  startedAt: number;
+  duration: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class IslandSceneService {
@@ -11,22 +36,32 @@ export class IslandSceneService {
   private renderer?: THREE.WebGLRenderer;
   private controls?: OrbitControls;
   private canvas?: HTMLCanvasElement;
+  private envTexture?: THREE.Texture;
   private readonly tileMeshes: THREE.Mesh[] = [];
   private readonly buildingLayer = new THREE.Group();
   private readonly placementLayer = new THREE.Group();
-  private readonly placementMarkers: THREE.LineLoop[] = [];
+  private readonly hoverLayer = new THREE.Group();
+  private readonly effectLayer = new THREE.Group();
+  private readonly placementPads: PlacementPad[] = [];
+  private readonly placementBeacons: PlacementBeacon[] = [];
   private readonly buildingSignatures = new Map<number, string>();
   private readonly entranceAnimations: { group: THREE.Group; baseY: number; scale: number; startedAt: number }[] = [];
-  private readonly windmillRotors: THREE.Group[] = [];
-  private readonly cropStalks: { mesh: THREE.Mesh; phase: number }[] = [];
+  private readonly effectBursts: EffectBurst[] = [];
   private readonly waveRings: { mesh: THREE.Mesh; phase: number }[] = [];
+  private modelAnimations: SceneModelAnimations = createModelAnimations();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private resizeObserver?: ResizeObserver;
   private onSelect?: (row: number, column: number) => void;
   private lastPointer = { x: 0, y: 0 };
-  private lighthouseBeam?: THREE.Group;
   private previousFrameTime = 0;
+
+  private hoveredTile: { row: number; column: number } | null = null;
+  private lastGridSignature = '';
+  private latestState?: GameState;
+  private latestCardType: BuildingType | null = null;
+  private latestCanPlaceAt?: (row: number, column: number) => boolean;
+  private latestMatchesTerrain?: (row: number, column: number) => boolean;
 
   initialize(canvas: HTMLCanvasElement, state: GameState, onSelect: (row: number, column: number) => void): void {
     this.dispose();
@@ -46,7 +81,15 @@ export class IslandSceneService {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.12;
+
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envTexture = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+    this.scene.environment = this.envTexture;
+    this.scene.environmentIntensity = 0.45;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.2, 0.2);
@@ -55,27 +98,31 @@ export class IslandSceneService {
     this.controls.maxDistance = 18;
     this.controls.maxPolarAngle = Math.PI * 0.48;
 
-    this.scene.add(new THREE.HemisphereLight(0xe4f6f1, 0x42594e, 2.2));
-    const sun = new THREE.DirectionalLight(0xffedc4, 3.2);
+    this.scene.add(new THREE.HemisphereLight(0xe4f6f1, 0x42594e, 1.9));
+    const sun = new THREE.DirectionalLight(0xffedc4, 3.0);
     sun.position.set(-5, 12, 7);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
+
     this.addWater();
     this.createBoard(state);
     this.rememberBuildingSignatures(state);
     this.scene.add(this.buildingLayer);
     this.scene.add(this.placementLayer);
+    this.scene.add(this.hoverLayer);
+    this.scene.add(this.effectLayer);
     this.sync(state, null, null);
     this.previousFrameTime = 0;
     this.renderer.setAnimationLoop((time) => {
       const deltaSeconds = this.previousFrameTime ? Math.min((time - this.previousFrameTime) / 1000, 0.05) : 0;
       this.previousFrameTime = time;
       this.controls?.update();
-      if (this.lighthouseBeam) this.lighthouseBeam.rotation.y += deltaSeconds * 0.22;
-      this.windmillRotors.forEach((rotor) => { rotor.rotation.z += deltaSeconds * 0.75; });
-      this.cropStalks.forEach(({ mesh, phase }) => { mesh.rotation.z = Math.sin(time * 0.0015 + phase) * 0.07; });
+      this.animateSceneObjects(time, deltaSeconds);
       this.updateEntranceAnimations(time);
+      this.updateEffectBursts(time);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
       this.renderer?.render(this.scene!, this.camera!);
@@ -85,6 +132,8 @@ export class IslandSceneService {
     this.resizeObserver.observe(canvas.parentElement ?? canvas);
     canvas.addEventListener('pointerdown', this.handlePointerDown);
     canvas.addEventListener('pointerup', this.handlePointerUp);
+    canvas.addEventListener('pointermove', this.handlePointerMove);
+    canvas.addEventListener('pointerleave', this.handlePointerLeave);
   }
 
   sync(
@@ -92,20 +141,13 @@ export class IslandSceneService {
     selected: { row: number; column: number } | null,
     cardType: BuildingType | null,
     canPlaceAt?: (row: number, column: number) => boolean,
+    matchesTerrain?: (row: number, column: number) => boolean,
   ): void {
     if (!this.scene) return;
-    this.clearPlacementMarkers();
-    state.grid.forEach((row) => row.forEach((tile) => {
-      const mesh = this.tileMeshes[tile.row * GRID_SIZE + tile.column];
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      const canPlace = !!cardType && !!canPlaceAt?.(tile.row, tile.column);
-      const isSelected = selected?.row === tile.row && selected.column === tile.column;
-      const color = isSelected ? 0xf0c66c : canPlace ? 0xd8bd79 : TERRAINS[tile.terrain].color;
-      material.color.setHex(color);
-      material.emissive.setHex(canPlace ? 0x705124 : 0x000000);
-      material.emissiveIntensity = canPlace ? 0.3 : 0;
-      if (canPlace) this.addPlacementMarker(tile, mesh);
-    }));
+    this.updateHighlights(state, selected, cardType, canPlaceAt, matchesTerrain);
+    const gridSignature = this.computeGridSignature(state);
+    if (gridSignature === this.lastGridSignature) return;
+    this.lastGridSignature = gridSignature;
     this.clearBuildings();
     for (const row of state.grid) for (const tile of row) {
       if (tile.building) {
@@ -113,10 +155,65 @@ export class IslandSceneService {
         const signature = `${tile.building.type}:${tile.building.level}`;
         const animate = this.buildingSignatures.get(key) !== signature;
         this.addBuilding(tile, tile.building.type, tile.building.level, animate);
+      } else {
+        this.addTerrainDetails(tile);
       }
-      else if (tile.terrain === 'forest') this.addForest(tile);
     }
     this.rememberBuildingSignatures(state);
+  }
+
+  updateHighlights(
+    state: GameState,
+    selected: { row: number; column: number } | null,
+    cardType: BuildingType | null,
+    canPlaceAt?: (row: number, column: number) => boolean,
+    matchesTerrain?: (row: number, column: number) => boolean,
+  ): void {
+    if (!this.scene) return;
+    this.latestState = state;
+    this.latestCardType = cardType;
+    this.latestCanPlaceAt = canPlaceAt;
+    this.latestMatchesTerrain = matchesTerrain;
+
+    this.clearPlacementMarkers();
+    const dimColor = new THREE.Color(0x4b6366);
+    const validTint = new THREE.Color(0xf6e086);
+
+    state.grid.forEach((row) => row.forEach((tile) => {
+      const mesh = this.tileMeshes[tile.row * GRID_SIZE + tile.column];
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      const canPlace = !!cardType && !!canPlaceAt?.(tile.row, tile.column);
+      const terrainMatch = !!cardType && !canPlace && !!matchesTerrain?.(tile.row, tile.column);
+      const isSelected = selected?.row === tile.row && selected.column === tile.column;
+      const baseColor = new THREE.Color(TERRAINS[tile.terrain].color);
+
+      if (cardType) {
+        if (canPlace) {
+          baseColor.lerp(validTint, 0.58);
+          material.color.copy(baseColor);
+          material.emissive.setHex(0xb8861e);
+          material.emissiveIntensity = 0.42;
+          this.addPlacementMarker(tile, mesh, true);
+        } else if (terrainMatch) {
+          baseColor.lerp(dimColor, 0.16);
+          material.color.copy(baseColor);
+          material.emissive.setHex(0x6b4b22);
+          material.emissiveIntensity = 0.14;
+          this.addPlacementMarker(tile, mesh, false);
+        } else {
+          baseColor.lerp(dimColor, 0.48);
+          material.color.copy(baseColor);
+          material.emissive.setHex(0x000000);
+          material.emissiveIntensity = 0;
+        }
+      } else {
+        material.color.setHex(isSelected ? 0xf0c66c : TERRAINS[tile.terrain].color);
+        material.emissive.setHex(isSelected ? 0x614c1c : 0x000000);
+        material.emissiveIntensity = isSelected ? 0.22 : 0;
+      }
+    }));
+
+    this.updateHoverMarker();
   }
 
   resetView(): void {
@@ -137,15 +234,35 @@ export class IslandSceneService {
     };
   }
 
+  triggerPlacementEffect(
+    row: number,
+    column: number,
+    colorHex: string,
+    synergyTiles: { row: number; column: number }[] = [],
+  ): void {
+    if (!this.scene) return;
+    this.spawnBurstOnTile(row, column, colorHex, true);
+    for (const neighbor of synergyTiles) {
+      this.spawnBurstOnTile(neighbor.row, neighbor.column, '#e2b13c', false);
+    }
+  }
+
   dispose(): void {
     this.resizeObserver?.disconnect();
     if (this.canvas) {
       this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
       this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+      this.canvas.removeEventListener('pointermove', this.handlePointerMove);
+      this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
+      this.canvas.style.cursor = '';
     }
     this.renderer?.setAnimationLoop(null);
     this.controls?.dispose();
     this.clearPlacementMarkers();
+    this.clearHoverMarker();
+    this.clearEffectBursts();
+    this.envTexture?.dispose();
+    this.envTexture = undefined;
     this.scene?.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
@@ -155,18 +272,52 @@ export class IslandSceneService {
     });
     this.renderer?.dispose();
     this.tileMeshes.length = 0;
-    this.placementMarkers.length = 0;
+    this.placementPads.length = 0;
+    this.placementBeacons.length = 0;
     this.buildingSignatures.clear();
     this.entranceAnimations.length = 0;
-    this.windmillRotors.length = 0;
-    this.cropStalks.length = 0;
+    this.effectBursts.length = 0;
     this.waveRings.length = 0;
+    this.modelAnimations = createModelAnimations();
+    this.hoveredTile = null;
+    this.lastGridSignature = '';
+    this.latestState = undefined;
+    this.latestCardType = null;
+    this.latestCanPlaceAt = undefined;
+    this.latestMatchesTerrain = undefined;
     this.scene = undefined;
     this.renderer = undefined;
     this.camera = undefined;
     this.controls = undefined;
     this.canvas = undefined;
-    this.lighthouseBeam = undefined;
+  }
+
+  private animateSceneObjects(time: number, deltaSeconds: number): void {
+    const anim = this.modelAnimations;
+    if (anim.lighthouseBeam) {
+      anim.lighthouseBeam.rotation.y += deltaSeconds * 0.24;
+    }
+    for (const rotor of anim.windmillRotors) {
+      rotor.rotation.z += deltaSeconds * 0.85;
+    }
+    for (const { mesh, phase } of anim.cropStalks) {
+      mesh.rotation.z = Math.sin(time * 0.0018 + phase) * 0.08;
+    }
+    for (const boat of anim.harborBoats) {
+      boat.group.position.y = boat.baseY + Math.sin(time * 0.0024 + boat.phase) * 0.018;
+      boat.group.rotation.z = Math.sin(time * 0.002 + boat.phase) * 0.04;
+    }
+    for (const ring of anim.alchemyRings) {
+      ring.rotation.y += deltaSeconds * 0.6;
+      ring.rotation.x += deltaSeconds * 0.28;
+    }
+    for (const crystal of anim.alchemyCrystals) {
+      crystal.mesh.position.y = crystal.baseY + Math.sin(time * 0.003 + crystal.phase) * 0.035;
+      crystal.mesh.rotation.y += deltaSeconds * 0.9;
+    }
+    for (const ember of anim.emberGlows) {
+      ember.material.emissiveIntensity = ember.baseIntensity + Math.sin(time * 0.007 + ember.phase) * 0.25;
+    }
   }
 
   private addWater(): void {
@@ -225,116 +376,8 @@ export class IslandSceneService {
   }
 
   private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false): void {
-    const group = new THREE.Group();
+    const group = buildBuildingModel(tile, type, level, this.modelAnimations);
     const baseY = TERRAINS[tile.terrain].height + 0.1;
-    const mat = (color: number, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
-    const wood = mat(0x875a37);
-    const stone = mat(0x89949a);
-    const roof = mat(0x873f36);
-    const position = (mesh: THREE.Mesh, x: number, y: number, z: number) => {
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      group.add(mesh);
-    };
-
-    if (type === 'lighthouse') {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 1.05 + level * 0.06, 12), mat(0xf1e8d2));
-      position(tower, 0, 0.62, 0);
-      for (let stripe = 0; stripe < 3; stripe += 1) {
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.23 - stripe * 0.025, 0.25 - stripe * 0.025, 0.14, 12), mat(0xb94338));
-        position(band, 0, 0.3 + stripe * 0.27, 0);
-      }
-      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 12), new THREE.MeshStandardMaterial({ color: 0xffdf83, emissive: 0xe7a83d, emissiveIntensity: 1.3 }));
-      position(lantern, 0, 1.23 + level * 0.06, 0);
-      const beam = new THREE.Group();
-      const beamLength = 4.8;
-      const beamGeometry = new THREE.ConeGeometry(0.84, beamLength, 32, 1, true);
-      beamGeometry.translate(0, -beamLength / 2, 0);
-      beamGeometry.rotateX(-Math.PI / 2 + 0.12);
-      const beamMaterial = new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        uniforms: {
-          beamColor: { value: new THREE.Color(0xffe6a1) },
-          beamOpacity: { value: 0.34 },
-          beamLength: { value: beamLength },
-          beamRadius: { value: 0.84 },
-          beamAxis: { value: new THREE.Vector3(0, -Math.sin(0.12), Math.cos(0.12)) },
-        },
-        vertexShader: `
-          varying vec3 vBeamPosition;
-          void main() {
-            vBeamPosition = position;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: `
-          uniform vec3 beamColor;
-          uniform float beamOpacity;
-          uniform float beamLength;
-          uniform float beamRadius;
-          uniform vec3 beamAxis;
-          varying vec3 vBeamPosition;
-          void main() {
-            float distanceAlongBeam = dot(vBeamPosition, beamAxis);
-            float radiusAtDepth = max(beamRadius * distanceAlongBeam / beamLength, 0.001);
-            vec3 radialOffset = vBeamPosition - beamAxis * distanceAlongBeam;
-            float edgePosition = length(radialOffset) / radiusAtDepth;
-            float edgeFade = 1.0 - smoothstep(0.68, 1.0, edgePosition);
-            float startFade = smoothstep(0.0, 0.18, distanceAlongBeam);
-            float endFade = 1.0 - smoothstep(beamLength * 0.86, beamLength, distanceAlongBeam);
-            float alpha = beamOpacity * edgeFade * startFade * endFade;
-            gl_FragColor = vec4(beamColor, alpha);
-          }
-        `,
-      });
-      const cone = new THREE.Mesh(beamGeometry, beamMaterial);
-      beam.position.y = 1.23 + level * 0.06;
-      beam.add(cone);
-      group.add(beam);
-      const beaconLight = new THREE.PointLight(0xffd579, 2.4, 6, 2);
-      beaconLight.position.y = 1.23 + level * 0.06;
-      group.add(beaconLight);
-      this.lighthouseBeam = beam;
-    } else if (type === 'windmill') {
-      position(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.23, 0.7, 8), stone), 0, 0.38, 0);
-      const sails = new THREE.Group();
-      for (let index = 0; index < 4; index += 1) {
-        const angle = index * Math.PI / 2;
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.045), mat(0xf0ead8));
-        blade.position.set(Math.sin(angle) * 0.32, Math.cos(angle) * 0.32, 0);
-        blade.rotation.z = -angle;
-        sails.add(blade);
-      }
-      const hub = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), mat(0xd8c391, 0.38));
-      hub.position.z = 0.04;
-      sails.add(hub);
-      sails.position.set(0, 0.66, 0.14);
-      group.add(sails);
-      this.windmillRotors.push(sails);
-    } else {
-      const width = type === 'harbor' ? 0.75 : 0.56;
-      position(new THREE.Mesh(new THREE.BoxGeometry(width, 0.42, 0.52), type === 'quarry' || type === 'alchemy_tower' ? stone : wood), 0, 0.25, 0);
-      if (type === 'woodcutter') {
-        position(new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.32, 4), mat(0x47754f)), 0, 0.61, 0);
-      } else if (type === 'wheat_farm') {
-        for (let index = 0; index < 5; index += 1) {
-          const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.36, 5), mat(0xd9ae43));
-          position(stalk, -0.2 + index * 0.1, 0.4, -0.07 + (index % 2) * 0.14);
-          this.cropStalks.push({ mesh: stalk, phase: index * 0.82 });
-        }
-      } else if (type === 'iron_mine') {
-        position(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.06), mat(0x332f2c)), 0, 0.36, 0.27);
-      } else if (type === 'harbor') {
-        position(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 0.08), wood), 0.25, 0.55, 0);
-      } else if (type === 'alchemy_tower') {
-        position(new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.44, 6), mat(0x4a8790)), 0, 0.7, 0);
-      } else {
-        position(new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.3, 4), roof), 0, 0.6, 0);
-      }
-    }
     const scale = 1 + (level - 1) * 0.08;
     group.scale.setScalar(animate ? scale * 0.08 : scale);
     group.position.set((tile.column - CENTER_INDEX) * 1.12, baseY - (animate ? 0.42 : 0), (tile.row - CENTER_INDEX) * 1.12);
@@ -342,19 +385,14 @@ export class IslandSceneService {
     if (animate) this.entranceAnimations.push({ group, baseY, scale, startedAt: performance.now() });
   }
 
-  private addForest(tile: IslandTile): void {
-    const group = new THREE.Group();
-    const green = new THREE.MeshStandardMaterial({ color: 0x235b43, roughness: 0.9 });
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.25, 6), new THREE.MeshStandardMaterial({ color: 0x755338 }));
-    trunk.position.y = 0.2;
-    group.add(trunk);
-    for (let level = 0; level < 2; level += 1) {
-      const leaves = new THREE.Mesh(new THREE.ConeGeometry(0.19 - level * 0.035, 0.42, 7), green);
-      leaves.position.y = 0.43 + level * 0.2;
-      leaves.castShadow = true;
-      group.add(leaves);
-    }
-    group.position.set((tile.column - CENTER_INDEX) * 1.12 - 0.2, TERRAINS[tile.terrain].height + 0.1, (tile.row - CENTER_INDEX) * 1.12 - 0.18);
+  private addTerrainDetails(tile: IslandTile): void {
+    const group = buildTerrainProps(tile);
+    if (!group) return;
+    group.position.set(
+      (tile.column - CENTER_INDEX) * 1.12,
+      TERRAINS[tile.terrain].height + 0.1,
+      (tile.row - CENTER_INDEX) * 1.12,
+    );
     this.buildingLayer.add(group);
   }
 
@@ -366,47 +404,176 @@ export class IslandSceneService {
       materials.forEach((material) => material.dispose());
     });
     this.buildingLayer.clear();
-    this.lighthouseBeam = undefined;
     this.entranceAnimations.length = 0;
-    this.windmillRotors.length = 0;
-    this.cropStalks.length = 0;
+    this.modelAnimations = createModelAnimations();
   }
 
-  private addPlacementMarker(tile: IslandTile, tileMesh: THREE.Mesh): void {
-    const points = [
-      new THREE.Vector3(-0.49, 0, -0.49),
-      new THREE.Vector3(0.49, 0, -0.49),
-      new THREE.Vector3(0.49, 0, 0.49),
-      new THREE.Vector3(-0.49, 0, 0.49),
-    ];
-    const marker = new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.9, depthTest: true }),
-    );
-    marker.position.set(
-      tileMesh.position.x,
-      tileMesh.position.y + TERRAINS[tile.terrain].height / 2 + 0.012,
-      tileMesh.position.z,
-    );
-    marker.userData['phase'] = (tile.row * GRID_SIZE + tile.column) * 0.17;
-    this.placementLayer.add(marker);
-    this.placementMarkers.push(marker);
+  private addPlacementMarker(tile: IslandTile, tileMesh: THREE.Mesh, affordableNow: boolean): void {
+    const topY = tileMesh.position.y + TERRAINS[tile.terrain].height / 2;
+    const phase = (tile.row * GRID_SIZE + tile.column) * 0.22;
+
+    if (affordableNow) {
+      const pad = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 0.95),
+        new THREE.MeshBasicMaterial({
+          color: 0xfff1a6,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(tileMesh.position.x, topY + 0.015, tileMesh.position.z);
+      this.placementLayer.add(pad);
+      this.placementPads.push({ mesh: pad, phase });
+
+      const frame = this.createTileFrame(0.99, 0.055, 0.026, 0xfff6cf, 0xffd564, 0.85);
+      frame.position.set(tileMesh.position.x, topY + 0.024, tileMesh.position.z);
+      this.placementLayer.add(frame);
+
+      const heightOffset = tile.terrain === 'forest'
+        ? 0.98
+        : tile.terrain === 'mountain' || tile.terrain === 'iron_vein'
+          ? 0.72
+          : 0.36;
+      const beaconBaseY = topY + heightOffset;
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.115, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff2a8,
+          emissive: 0xf4b63f,
+          emissiveIntensity: 0.9,
+          roughness: 0.25,
+          transparent: true,
+          opacity: 0.94,
+        }),
+      );
+      beacon.position.set(tileMesh.position.x, beaconBaseY, tileMesh.position.z);
+      this.placementLayer.add(beacon);
+      this.placementBeacons.push({ mesh: beacon, baseY: beaconBaseY, phase });
+    } else {
+      const mutedFrame = this.createTileFrame(0.98, 0.036, 0.018, 0xe8ab5c, 0xa86c25, 0.45, 0.55);
+      mutedFrame.position.set(tileMesh.position.x, topY + 0.018, tileMesh.position.z);
+      this.placementLayer.add(mutedFrame);
+    }
+  }
+
+  private createTileFrame(
+    size: number,
+    thickness: number,
+    height: number,
+    color: number,
+    emissive: number,
+    emissiveIntensity: number,
+    opacity = 1,
+  ): THREE.Group {
+    const group = new THREE.Group();
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity,
+      roughness: 0.3,
+      transparent: opacity < 1,
+      opacity,
+    });
+    const half = size / 2 - thickness / 2;
+    const horizontalGeo = new THREE.BoxGeometry(size, height, thickness);
+    const verticalGeo = new THREE.BoxGeometry(thickness, height, size - thickness * 2);
+
+    const north = new THREE.Mesh(horizontalGeo, material);
+    north.position.z = -half;
+    const south = new THREE.Mesh(horizontalGeo, material);
+    south.position.z = half;
+    const west = new THREE.Mesh(verticalGeo, material);
+    west.position.x = -half;
+    const east = new THREE.Mesh(verticalGeo, material);
+    east.position.x = half;
+
+    group.add(north, south, west, east);
+    return group;
   }
 
   private clearPlacementMarkers(): void {
-    this.placementMarkers.forEach((marker) => {
-      marker.geometry.dispose();
-      (marker.material as THREE.Material).dispose();
+    this.placementLayer.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
     });
     this.placementLayer.clear();
-    this.placementMarkers.length = 0;
+    this.placementPads.length = 0;
+    this.placementBeacons.length = 0;
+  }
+
+  private clearHoverMarker(): void {
+    this.hoverLayer.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    });
+    this.hoverLayer.clear();
+  }
+
+  private updateHoverMarker(): void {
+    this.clearHoverMarker();
+    if (!this.canvas || !this.latestCardType || !this.hoveredTile || !this.latestState) {
+      if (this.canvas) this.canvas.style.cursor = '';
+      return;
+    }
+
+    const { row, column } = this.hoveredTile;
+    const tile = this.latestState.grid[row]?.[column];
+    const tileMesh = this.tileMeshes[row * GRID_SIZE + column];
+    if (!tile || !tileMesh) {
+      this.canvas.style.cursor = '';
+      return;
+    }
+
+    const canPlace = !!this.latestCanPlaceAt?.(row, column);
+    this.canvas.style.cursor = canPlace ? 'pointer' : 'not-allowed';
+
+    const topY = tileMesh.position.y + TERRAINS[tile.terrain].height / 2;
+    if (canPlace) {
+      const hoverPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.02, 1.02),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      hoverPad.rotation.x = -Math.PI / 2;
+      hoverPad.position.set(tileMesh.position.x, topY + 0.022, tileMesh.position.z);
+      this.hoverLayer.add(hoverPad);
+
+      const hoverFrame = this.createTileFrame(1.06, 0.075, 0.042, 0xffffff, 0xffec9c, 1.15);
+      hoverFrame.position.set(tileMesh.position.x, topY + 0.042, tileMesh.position.z);
+      this.hoverLayer.add(hoverFrame);
+    } else {
+      const invalidFrame = this.createTileFrame(1.03, 0.06, 0.03, 0xeb6e5b, 0x992e22, 0.75, 0.9);
+      invalidFrame.position.set(tileMesh.position.x, topY + 0.032, tileMesh.position.z);
+      this.hoverLayer.add(invalidFrame);
+    }
   }
 
   private updatePlacementMarkers(time: number): void {
-    for (const marker of this.placementMarkers) {
-      const material = marker.material as THREE.LineBasicMaterial;
-      material.opacity = 0.58 + (Math.sin(time * 0.004 + marker.userData['phase']) + 1) * 0.18;
+    for (const pad of this.placementPads) {
+      const material = pad.mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = 0.24 + (Math.sin(time * 0.0045 + pad.phase) + 1) * 0.11;
     }
+    for (const beacon of this.placementBeacons) {
+      const wave = Math.sin(time * 0.0045 + beacon.phase);
+      beacon.mesh.position.y = beacon.baseY + wave * 0.07;
+      beacon.mesh.rotation.y = time * 0.0018 + beacon.phase;
+    }
+  }
+
+  private computeGridSignature(state: GameState): string {
+    return `${state.day}:${state.grid.map((row) => row.map((tile) => (tile.building ? `${tile.building.type}:${tile.building.level}` : tile.terrain)).join(',')).join(';')}`;
   }
 
   private rememberBuildingSignatures(state: GameState): void {
@@ -435,6 +602,109 @@ export class IslandSceneService {
     }
   }
 
+  private spawnBurstOnTile(row: number, column: number, colorHex: string, includeMotes: boolean): void {
+    const tile = this.latestState?.grid[row]?.[column];
+    const tileMesh = this.tileMeshes[row * GRID_SIZE + column];
+    if (!tile || !tileMesh) return;
+
+    const topY = tileMesh.position.y + TERRAINS[tile.terrain].height / 2;
+    const color = new THREE.Color(colorHex);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.28, 32),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(tileMesh.position.x, topY + 0.035, tileMesh.position.z);
+    this.effectLayer.add(ring);
+
+    const motes: EffectBurst['motes'] = [];
+    if (includeMotes) {
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        const mote = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.055, 0),
+          new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.85,
+            transparent: true,
+            opacity: 0.95,
+            roughness: 0.2,
+          }),
+        );
+        const baseY = topY + 0.24 + (i % 2) * 0.1;
+        mote.position.set(tileMesh.position.x, baseY, tileMesh.position.z);
+        this.effectLayer.add(mote);
+        motes.push({
+          mesh: mote,
+          angle,
+          radius: 0.22 + (i % 3) * 0.09,
+          baseY,
+          speed: 0.72 + (i % 3) * 0.18,
+        });
+      }
+    }
+
+    this.effectBursts.push({
+      ring,
+      motes,
+      startedAt: performance.now(),
+      duration: includeMotes ? 960 : 780,
+    });
+  }
+
+  private updateEffectBursts(time: number): void {
+    for (let index = this.effectBursts.length - 1; index >= 0; index -= 1) {
+      const burst = this.effectBursts[index];
+      const progress = Math.min(1, (time - burst.startedAt) / burst.duration);
+      const eased = 1 - (1 - progress) ** 3;
+
+      burst.ring.scale.setScalar(0.6 + eased * 2.25);
+      (burst.ring.material as THREE.MeshBasicMaterial).opacity = (1 - progress) * 0.85;
+
+      for (const mote of burst.motes) {
+        const offsetAngle = mote.angle + progress * 1.4;
+        const spread = mote.radius * (0.4 + eased * 1.15);
+        mote.mesh.position.x = burst.ring.position.x + Math.cos(offsetAngle) * spread;
+        mote.mesh.position.z = burst.ring.position.z + Math.sin(offsetAngle) * spread;
+        mote.mesh.position.y = mote.baseY + eased * mote.speed;
+        mote.mesh.rotation.y = progress * 4.2;
+        mote.mesh.scale.setScalar(Math.max(0.01, 1 - progress * 0.65));
+        (mote.mesh.material as THREE.MeshStandardMaterial).opacity = Math.max(0, 1 - progress ** 1.6);
+      }
+
+      if (progress === 1) {
+        this.disposeBurst(burst);
+        this.effectBursts.splice(index, 1);
+      }
+    }
+  }
+
+  private disposeBurst(burst: EffectBurst): void {
+    this.effectLayer.remove(burst.ring);
+    burst.ring.geometry.dispose();
+    (burst.ring.material as THREE.Material).dispose();
+    for (const mote of burst.motes) {
+      this.effectLayer.remove(mote.mesh);
+      mote.mesh.geometry.dispose();
+      (mote.mesh.material as THREE.Material).dispose();
+    }
+  }
+
+  private clearEffectBursts(): void {
+    while (this.effectBursts.length > 0) {
+      const burst = this.effectBursts.pop();
+      if (burst) this.disposeBurst(burst);
+    }
+    this.effectLayer.clear();
+  }
+
   private updateWaveRings(time: number): void {
     for (const { mesh, phase } of this.waveRings) {
       const progress = (time / 4800 + phase) % 1;
@@ -452,16 +722,46 @@ export class IslandSceneService {
     this.renderer.setSize(width, height, false);
   }
 
+  private pickTile(clientX: number, clientY: number): { row: number; column: number } | null {
+    if (!this.canvas || !this.camera) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = this.raycaster.intersectObjects(this.tileMeshes, false)[0];
+    if (!hit) return null;
+    return {
+      row: hit.object.userData['row'] as number,
+      column: hit.object.userData['column'] as number,
+    };
+  }
+
   private handlePointerDown = (event: PointerEvent): void => {
     this.lastPointer = { x: event.clientX, y: event.clientY };
   };
 
+  private handlePointerMove = (event: PointerEvent): void => {
+    if (!this.latestCardType) {
+      if (this.hoveredTile) {
+        this.hoveredTile = null;
+        this.updateHoverMarker();
+      }
+      return;
+    }
+    const next = this.pickTile(event.clientX, event.clientY);
+    if (next?.row === this.hoveredTile?.row && next?.column === this.hoveredTile?.column) return;
+    this.hoveredTile = next;
+    this.updateHoverMarker();
+  };
+
+  private handlePointerLeave = (): void => {
+    if (!this.hoveredTile) return;
+    this.hoveredTile = null;
+    this.updateHoverMarker();
+  };
+
   private handlePointerUp = (event: PointerEvent): void => {
     if (!this.canvas || !this.camera || Math.hypot(event.clientX - this.lastPointer.x, event.clientY - this.lastPointer.y) > 5) return;
-    const rect = this.canvas.getBoundingClientRect();
-    this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hit = this.raycaster.intersectObjects(this.tileMeshes, false)[0];
-    if (hit) this.onSelect?.(hit.object.userData['row'] as number, hit.object.userData['column'] as number);
+    const hit = this.pickTile(event.clientX, event.clientY);
+    if (hit) this.onSelect?.(hit.row, hit.column);
   };
 }

@@ -1,23 +1,20 @@
-# Fyrvaktarens Ö
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-Spelet är en Angular-applikation med TypeScript och Three.js. Projektroten innehåller Angular-konfigurationen och källkoden.
+# Run and deploy your AI Studio app
 
-## Starta
+This contains everything you need to run your app locally.
 
-```powershell
-npm install
-npm start
-```
+View your app in AI Studio: https://ai.studio/apps/39ffbc7e-987b-42c0-b010-81bf66c151d3
 
-Öppna `http://localhost:4200/`.
+## Run Locally
 
-## Struktur
+**Prerequisites:**  Node.js
 
-- `src/app/game/game.models.ts`: typer för spelvärlden.
-- `src/app/game/game-data.ts`: resurser, terräng, byggnader, forskning, väder och mål.
-- `src/app/game/game.service.ts`: speltillstånd, produktion, sparning och spelregler.
-- `src/app/scene/island-scene.service.ts`: Three.js-scenen och interaktion med spelplanen.
-- `src/app/app.component.ts`: Angular-händelser och vylogik.
-- `src/app/views/island-app.html` och `src/app/styles/island-app.css`: separat vy och komponentstil.
 
-Speltillstånd sparas lokalt i webbläsaren. Bygg produktionsversionen med `npm run build`.
+1. Install dependencies:
+   `npm install`
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+3. Run the app:
+   `npm run dev`
