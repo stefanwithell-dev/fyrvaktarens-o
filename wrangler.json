@@ -2,6 +2,9 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "fyrvaktarens-o",
   "compatibility_date": "2026-12-09",
+  "build": {
+    "command": "npm run build"
+  },
   "assets": {
     "directory": "./dist/fyrvaktarens-angular/browser",
     "not_found_handling": "single-page-application"

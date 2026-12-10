@@ -6,8 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "preview:cloudflare": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "preview:cloudflare": "wrangler dev",
+    "deploy": "wrangler deploy",
     "test": "ng test"
   },
   "private": true,
