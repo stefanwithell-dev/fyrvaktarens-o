@@ -2,23 +2,30 @@ import * as THREE from 'three';
 import { BuildingType, IslandTile } from '../game/game.models';
 
 export interface SceneModelAnimations {
-  lighthouseBeam?: THREE.Group;
+  lighthouseBeams: THREE.Group[];
   windmillRotors: THREE.Group[];
   cropStalks: { mesh: THREE.Mesh; phase: number }[];
   harborBoats: { group: THREE.Group; baseY: number; phase: number }[];
   alchemyRings: THREE.Group[];
   alchemyCrystals: { mesh: THREE.Mesh; baseY: number; phase: number }[];
   emberGlows: { material: THREE.MeshStandardMaterial; baseIntensity: number; phase: number }[];
+  nightEmissives: { material: THREE.MeshStandardMaterial; dayIntensity: number; nightIntensity: number }[];
+  nightLights: { light: THREE.PointLight; nightIntensity: number }[];
+  smokePuffs: { mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number; phase: number; speed: number }[];
 }
 
 export function createModelAnimations(): SceneModelAnimations {
   return {
+    lighthouseBeams: [],
     windmillRotors: [],
     cropStalks: [],
     harborBoats: [],
     alchemyRings: [],
     alchemyCrystals: [],
     emberGlows: [],
+    nightEmissives: [],
+    nightLights: [],
+    smokePuffs: [],
   };
 }
 
@@ -249,7 +256,98 @@ export function buildBuildingModel(
     const beaconLight = new THREE.PointLight(0xffd579, 2.4, 6, 2);
     beaconLight.position.y = lanternY;
     group.add(beaconLight);
-    animations.lighthouseBeam = beam;
+    animations.lighthouseBeams.push(beam);
+    return group;
+  }
+
+  if (type === 'cottage') {
+    const windowMat = makeMat(0xffe79c, 0.25, 0.05, { emissive: 0xffa834, emissiveIntensity: 0.1 });
+    animations.nightEmissives.push({ material: windowMat, dayIntensity: 0.1, nightIntensity: 2.35 });
+
+    // Stone foundation
+    place(group, new THREE.BoxGeometry(0.8, 0.08, 0.74), darkStone, 0, 0.04, 0);
+    // Warm timber-and-plaster walls
+    place(group, new THREE.BoxGeometry(0.56, 0.34, 0.46), plaster, -0.05, 0.25, 0.02);
+    // Timber corner beams
+    [-0.31, 0.21].forEach((bx) => {
+      [-0.19, 0.23].forEach((bz) => {
+        place(group, new THREE.BoxGeometry(0.045, 0.35, 0.045), darkWood, bx, 0.25, bz);
+      });
+    });
+
+    // Steep pitched cottage roof
+    const roof = place(group, new THREE.ConeGeometry(0.45, 0.3, 4), redRoof, -0.05, 0.56, 0.02);
+    roof.rotation.y = Math.PI / 4;
+
+    // Front wooden door & small porch step
+    place(group, new THREE.BoxGeometry(0.12, 0.22, 0.04), darkWood, -0.05, 0.18, 0.255);
+    place(group, new THREE.BoxGeometry(0.22, 0.04, 0.12), stone, -0.05, 0.09, 0.31);
+
+    // Porch lantern beside door
+    const lanternMat = makeMat(0xffdf8c, 0.2, 0.0, { emissive: 0xffa02e, emissiveIntensity: 0.15 });
+    animations.nightEmissives.push({ material: lanternMat, dayIntensity: 0.15, nightIntensity: 2.5 });
+    place(group, new THREE.SphereGeometry(0.036, 8, 6), lanternMat, 0.07, 0.25, 0.28, false, false);
+
+    // Glowing cottage windows (front, left, right, back)
+    const addWindow = (wx: number, wy: number, wz: number, rotY = 0) => {
+      const winGroup = new THREE.Group();
+      winGroup.position.set(wx, wy, wz);
+      winGroup.rotation.y = rotY;
+      place(winGroup, new THREE.BoxGeometry(0.13, 0.13, 0.025), darkWood, 0, 0, 0);
+      place(winGroup, new THREE.BoxGeometry(0.095, 0.095, 0.032), windowMat, 0, 0, 0.004, false, false);
+      group.add(winGroup);
+    };
+    addWindow(-0.2, 0.24, 0.252);
+    addWindow(0.11, 0.24, 0.252);
+    addWindow(-0.332, 0.24, 0.02, -Math.PI / 2);
+    addWindow(0.232, 0.24, 0.02, Math.PI / 2);
+    addWindow(-0.05, 0.24, -0.212, Math.PI);
+
+    // Firewood pile on the side
+    const logMat = makeMat(0x74492b, 0.9, 0.02);
+    [0.11, 0.17].forEach((ly, rowIdx) => {
+      for (let i = 0; i < 3 - rowIdx; i += 1) {
+        const log = place(group, new THREE.CylinderGeometry(0.028, 0.028, 0.18, 6), logMat, 0.28 + i * 0.055 + rowIdx * 0.026, ly, 0.12);
+        log.rotation.x = Math.PI / 2;
+      }
+    });
+
+    // Tall stone chimney rising above the roof
+    const chimneyX = 0.1;
+    const chimneyZ = -0.1;
+    place(group, new THREE.BoxGeometry(0.12, 0.48, 0.12), stone, chimneyX, 0.5, chimneyZ);
+    place(group, new THREE.BoxGeometry(0.15, 0.04, 0.15), darkStone, chimneyX, 0.74, chimneyZ);
+
+    // Warm night light spilling out of the cottage
+    const warmLight = new THREE.PointLight(0xffad42, 0, 3.8, 1.8);
+    warmLight.position.set(-0.05, 0.38, 0.34);
+    group.add(warmLight);
+    animations.nightLights.push({ light: warmLight, nightIntensity: 2.4 });
+
+    // Curling chimney smoke puffs (visible and rising at night/dusk)
+    for (let i = 0; i < 10; i += 1) {
+      const puffMat = new THREE.MeshStandardMaterial({
+        color: 0xe6edf4,
+        emissive: 0x7b8b9c,
+        emissiveIntensity: 0.22,
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), puffMat);
+      puff.position.set(chimneyX, 0.78, chimneyZ);
+      puff.visible = false;
+      group.add(puff);
+      animations.smokePuffs.push({
+        mesh: puff,
+        baseX: chimneyX,
+        baseY: 0.78,
+        baseZ: chimneyZ,
+        phase: i / 10,
+        speed: 0.26,
+      });
+    }
     return group;
   }
 
@@ -546,13 +644,38 @@ export function buildBuildingModel(
     return group;
   }
 
-  if (type === 'pioneer_post') {
-    const lantern = makeMat(0xffdf8b, 0.24, 0.05, { emissive: 0xe9a52d, emissiveIntensity: 1.1 });
-    place(group, new THREE.BoxGeometry(0.48, 0.1, 0.48), darkStone, 0, 0.05, 0);
-    place(group, new THREE.CylinderGeometry(0.13, 0.19, 0.78, 8), wood, 0, 0.48, 0);
-    place(group, new THREE.BoxGeometry(0.48, 0.07, 0.42), plank, 0, 0.88, 0);
-    place(group, new THREE.ConeGeometry(0.32, 0.2, 4), redRoof, 0, 1.02, 0);
-    place(group, new THREE.SphereGeometry(0.09, 8, 6), lantern, 0.22, 0.72, 0.12, false, false);
+  if (type === 'bridge') {
+    const isEastHalf = tile.column === 5;
+    const dir = isEastHalf ? -1 : 1;
+    const tileOwner = 'owner' in tile ? tile.owner : null;
+    const ownerColor = tileOwner === 'cpu' ? 0xc45835 : 0x2d8a6d;
+    const bannerMat = makeMat(ownerColor, 0.65, 0.08);
+    const lanternMat = makeMat(0xffe194, 0.2, 0.0, { emissive: 0xffa830, emissiveIntensity: 0.2 });
+    animations.nightEmissives.push({ material: lanternMat, dayIntensity: 0.2, nightIntensity: 2.2 });
+
+    // Stone piers standing in the canal
+    place(group, new THREE.BoxGeometry(0.24, 0.3, 0.68), darkStone, -0.34 * dir, 0.14, 0);
+    place(group, new THREE.BoxGeometry(0.18, 0.34, 0.66), stone, 0.45 * dir, 0.16, 0);
+
+    // Timber bridge deck spanning seamlessly to the center line
+    place(group, new THREE.BoxGeometry(1.14, 0.08, 0.64), plank, 0, 0.31, 0);
+    // Plank cross-ribs for tactile detail
+    for (let i = -2; i <= 2; i += 1) {
+      place(group, new THREE.BoxGeometry(0.12, 0.02, 0.6), wood, i * 0.22, 0.355, 0);
+    }
+
+    // Side railings & posts
+    [-0.29, 0.29].forEach((rz) => {
+      place(group, new THREE.BoxGeometry(1.14, 0.04, 0.045), darkWood, 0, 0.47, rz);
+      [-0.45, 0, 0.45].forEach((rx) => {
+        place(group, new THREE.BoxGeometry(0.05, 0.16, 0.05), darkWood, rx, 0.41, rz);
+      });
+    });
+
+    // Shore lantern post + owner banner
+    place(group, new THREE.CylinderGeometry(0.022, 0.026, 0.36, 6), darkWood, -0.44 * dir, 0.54, 0.29);
+    place(group, new THREE.SphereGeometry(0.045, 8, 6), lanternMat, -0.44 * dir, 0.72, 0.29, false, false);
+    place(group, new THREE.BoxGeometry(0.02, 0.14, 0.1), bannerMat, -0.44 * dir, 0.58, 0.23, false, false);
     return group;
   }
 

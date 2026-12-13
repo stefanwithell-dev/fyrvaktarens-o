@@ -318,6 +318,7 @@ export class App implements AfterViewInit, OnDestroy {
   cardSymbol(type: BuildingType): string {
     const symbols: Record<BuildingType, string> = {
       lighthouse: '✦',
+      cottage: '⌂',
       woodcutter: '⌁',
       quarry: '◇',
       iron_mine: '◈',
@@ -325,10 +326,10 @@ export class App implements AfterViewInit, OnDestroy {
       windmill: '✣',
       bakery: '◉',
       smithy: '⚒',
-      harbor: '⌂',
+      harbor: '⚓',
       library: '▤',
       alchemy_tower: '✧',
-      pioneer_post: '⚑',
+      bridge: '⋈',
     };
     return symbols[type];
   }

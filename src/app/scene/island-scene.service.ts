@@ -72,6 +72,8 @@ export class IslandSceneService {
   private readonly targetGround = new THREE.Color(0x42594e);
   private targetSunIntensity = 3;
   private targetHemisphereIntensity = 1.9;
+  private targetNightFactor = 0;
+  private currentNightFactor = 0;
 
   initialize(canvas: HTMLCanvasElement, state: SceneState, onSelect: (row: number, column: number) => void): void {
     this.dispose();
@@ -224,8 +226,12 @@ export class IslandSceneService {
         const zone = 'zone' in tile ? tile.zone : null;
         const ownerTint = owner === 'player' ? new THREE.Color(0x2d7657) : owner === 'cpu' ? new THREE.Color(0xb35e3e) : null;
         baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color));
-        if (ownerTint) baseColor.lerp(ownerTint, 0.2);
-        else if (zone === 'center_contested') baseColor.lerp(new THREE.Color(0x5c7180), 0.34);
+        if (tile.terrain === 'canal') {
+          material.roughness = 0.22;
+          material.metalness = 0.16;
+        }
+        if (ownerTint && tile.terrain !== 'canal') baseColor.lerp(ownerTint, 0.2);
+        else if (zone === 'canal' && !ownerTint) baseColor.lerp(new THREE.Color(0x1f6b7d), 0.22);
         material.color.copy(isSelected ? new THREE.Color(0xf0c66c) : baseColor);
         material.emissive.setHex(isSelected ? 0x614c1c : 0x000000);
         material.emissiveIntensity = isSelected ? 0.22 : 0;
@@ -324,8 +330,33 @@ export class IslandSceneService {
       this.sunLight.color.lerp(this.targetSky, deltaSeconds * 1.8);
     }
     const anim = this.modelAnimations;
-    if (anim.lighthouseBeam) {
-      anim.lighthouseBeam.rotation.y += deltaSeconds * 0.24;
+    this.currentNightFactor += (this.targetNightFactor - this.currentNightFactor) * Math.min(1, deltaSeconds * 2.4);
+    for (const beam of anim.lighthouseBeams) {
+      beam.rotation.y += deltaSeconds * 0.24;
+    }
+    for (const entry of anim.nightEmissives) {
+      entry.material.emissiveIntensity = entry.dayIntensity + (entry.nightIntensity - entry.dayIntensity) * this.currentNightFactor;
+    }
+    for (const entry of anim.nightLights) {
+      entry.light.intensity = entry.nightIntensity * this.currentNightFactor;
+    }
+    for (const puff of anim.smokePuffs) {
+      if (this.currentNightFactor < 0.05) {
+        puff.mesh.visible = false;
+        continue;
+      }
+      puff.mesh.visible = true;
+      const t = (time * 0.00028 + puff.phase) % 1;
+      const curl = Math.sin(t * Math.PI * 3 + puff.phase * 8);
+      const drift = Math.cos(t * Math.PI * 2.2 + puff.phase * 5);
+      puff.mesh.position.set(
+        puff.baseX + curl * (0.04 + t * 0.16),
+        puff.baseY + t * 0.96,
+        puff.baseZ + drift * (0.03 + t * 0.11) - t * 0.08,
+      );
+      puff.mesh.scale.setScalar(0.55 + t * 1.15);
+      const puffMat = puff.mesh.material as THREE.MeshStandardMaterial;
+      puffMat.opacity = Math.sin(t * Math.PI) * 0.62 * this.currentNightFactor;
     }
     for (const rotor of anim.windmillRotors) {
       rotor.rotation.z += deltaSeconds * 0.85;
@@ -359,6 +390,7 @@ export class IslandSceneService {
       this.targetGround.set('#172633');
       this.targetSunIntensity = 0.45;
       this.targetHemisphereIntensity = 0.7;
+      this.targetNightFactor = 1;
     } else if (cycleStep === 4) {
       this.targetBackground.set('#c98c63');
       this.targetFog.set('#c98c63');
@@ -366,6 +398,7 @@ export class IslandSceneService {
       this.targetGround.set('#5b4b42');
       this.targetSunIntensity = 1.5;
       this.targetHemisphereIntensity = 1.15;
+      this.targetNightFactor = 0.4;
     } else {
       this.targetBackground.set('#a6d1d2');
       this.targetFog.set('#a6d1d2');
@@ -373,6 +406,7 @@ export class IslandSceneService {
       this.targetGround.set('#42594e');
       this.targetSunIntensity = 3;
       this.targetHemisphereIntensity = 1.9;
+      this.targetNightFactor = 0;
     }
   }
 
@@ -429,16 +463,20 @@ export class IslandSceneService {
       this.tileMeshes.push(mesh);
       this.scene!.add(mesh);
     }
-    const borderMaterial = new THREE.MeshStandardMaterial({ color: 0xd9a742, emissive: 0x71551b, emissiveIntensity: 0.55 });
-    const centerMaterial = new THREE.MeshStandardMaterial({ color: 0x7d93a0, emissive: 0x263e50, emissiveIntensity: 0.35 });
+    const canalQuayMaterial = new THREE.MeshStandardMaterial({ color: 0x76828a, roughness: 0.88 });
+    const canalCapMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa4aa, roughness: 0.8 });
     for (const boundary of [-1.12, 1.12]) {
-      const marker = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.09, 11.3), borderMaterial);
-      marker.position.set(boundary, 0.29, 0);
-      this.scene!.add(marker);
+      const quayWall = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 11.2), canalQuayMaterial);
+      quayWall.position.set(boundary, 0.21, 0);
+      quayWall.castShadow = true;
+      quayWall.receiveShadow = true;
+      this.scene!.add(quayWall);
+
+      const capstone = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 11.24), canalCapMaterial);
+      capstone.position.set(boundary, 0.32, 0);
+      capstone.receiveShadow = true;
+      this.scene!.add(capstone);
     }
-    const centerline = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.07, 11.25), centerMaterial);
-    centerline.position.set(0, 0.29, 0);
-    this.scene!.add(centerline);
   }
 
   private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false): void {

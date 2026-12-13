@@ -23,6 +23,7 @@ export const TERRAINS: Record<TerrainKey, { name: string; color: number; height:
   mountain: { name: 'Berg', color: 0x788696, height: 0.36 },
   iron_vein: { name: 'Järnåder', color: 0x9a7954, height: 0.38 },
   fertile: { name: 'Bördig jord', color: 0xd4a753, height: 0.21 },
+  canal: { name: 'Kanal', color: 0x2a7f91, height: 0.06 },
 };
 
 export const BUILDINGS: Record<string, BuildingDefinition> = {
@@ -44,7 +45,7 @@ export const TECHS: Record<TechKey, { name: string; description: string; cost: P
   archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och ökar dess forskning.', cost: { science: 45, wood: 30, stone: 20 } },
   deep_veins: { name: 'Djupa Malmådror', description: 'Ökar produktionen i stenbrott och järngruvor.', cost: { science: 65, stone: 35, iron: 15 } },
   crystal_optics: { name: 'Kristalloptik', description: 'Låser upp Alkemistornet.', cost: { science: 95, iron: 25, tools: 12 } },
-  border_expedition: { name: 'Gränsexpedition', description: 'Låser upp Pionjärpost och vägen in i mittzonen.', cost: { science: 24, wood: 18, coins: 8 } },
+  border_expedition: { name: 'Brobygge', description: 'Låser upp Bro och vägen över kanalen.', cost: { science: 24, wood: 18, coins: 8 } },
 };
 
 export const WEATHERS: WeatherDefinition[] = [

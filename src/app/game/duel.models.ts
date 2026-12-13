@@ -1,7 +1,7 @@
 import { BuildingType, GameCard, IslandTile, ResourceKey, ShipOrder, TechKey } from './game.models';
 
 export type DuelPlayerId = 'player' | 'cpu';
-export type DuelTileZone = 'player_half' | 'center_contested' | 'cpu_half';
+export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half';
 export type DuelCycleStep = 1 | 2 | 3 | 4 | 5 | 6;
 export type DuelResources = Record<ResourceKey, number>;
 
@@ -19,7 +19,6 @@ export interface DuelPlayer {
   shipsFulfilled: number;
   goalIndex: number;
   actionsRemaining: number;
-  handRedrawUsed: boolean;
 }
 
 export interface DuelGameState {

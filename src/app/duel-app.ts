@@ -27,6 +27,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly selectedTile = signal({ row: 5, column: 1 });
   readonly selectedCardIndex = signal<number | null>(null);
   readonly activeTab = signal<PanelTab>('goals');
+  readonly showDiscardDialog = signal(false);
+  readonly discardSelection = signal<number[]>([]);
   readonly buildingDefinitions = DUEL_BUILDINGS;
   readonly resourceRows = Object.entries(RESOURCES) as [ResourceKey, { name: string; color: string }][];
   readonly researchRows = Object.entries(DUEL_TECHS) as [TechKey, (typeof DUEL_TECHS)[TechKey]][];
@@ -69,7 +71,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return this.game.isProtectedAt(this.selectedTile().row, this.selectedTile().column) ? 'Skyddad' : 'Oskyddad';
   }
   get hasHarbor() { return this.state().grid.flat().some((tile) => tile.owner === 'player' && tile.building?.type === 'harbor'); }
-  get selectedOwnerLabel() { return this.selectedTileData.owner === 'cpu' ? 'CPU' : this.selectedTileData.owner === 'player' ? 'Du' : 'Omstridd'; }
+  get selectedOwnerLabel() {
+    if (this.selectedTileData.owner === 'cpu') return 'CPU';
+    if (this.selectedTileData.owner === 'player') return 'Du';
+    if (this.selectedTileData.zone === 'canal') return 'Kanal';
+    return this.selectedTileData.zone === 'cpu_half' ? 'Östra stranden' : 'Västra stranden';
+  }
 
   ngAfterViewInit(): void {
     if (isPlatformBrowser(this.platformId)) this.scene.initialize(this.boardCanvas.nativeElement, this.state(), (row, column) => this.chooseTile(row, column));
@@ -98,10 +105,44 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
   research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
-  redrawHand(): void { this.game.redrawHand(); this.selectedCardIndex.set(null); this.refreshScene(); }
-  endTurn(): void { this.selectedCardIndex.set(null); this.game.endTurn(); this.refreshScene(); }
+  openEndTurnDialog(): void {
+    if (this.state().phase !== 'player' || this.state().winner) return;
+    this.selectedCardIndex.set(null);
+    this.discardSelection.set([]);
+    this.showDiscardDialog.set(true);
+  }
+
+  toggleDiscardCard(index: number): void {
+    const current = this.discardSelection();
+    if (current.includes(index)) {
+      this.discardSelection.set(current.filter((item) => item !== index));
+    } else if (current.length < 2) {
+      this.discardSelection.set([...current, index]);
+    }
+  }
+
+  cancelEndTurnDialog(): void {
+    this.showDiscardDialog.set(false);
+    this.discardSelection.set([]);
+  }
+
+  confirmEndTurn(): void {
+    const indices = this.discardSelection();
+    this.showDiscardDialog.set(false);
+    this.discardSelection.set([]);
+    this.game.endTurn(indices);
+    this.refreshScene();
+  }
+
   resetView(): void { this.scene.resetView(); }
-  newMatch(): void { this.game.startNewMatch(); this.selectedTile.set({ row: 5, column: 1 }); this.selectedCardIndex.set(null); this.refreshScene(); }
+  newMatch(): void {
+    this.game.startNewMatch();
+    this.selectedTile.set({ row: 5, column: 1 });
+    this.selectedCardIndex.set(null);
+    this.showDiscardDialog.set(false);
+    this.discardSelection.set([]);
+    this.refreshScene();
+  }
 
   formatCost(cost: Partial<Record<ResourceKey, number>>): string { return this.game.formatCost(cost); }
   affordable(cost: Partial<Record<ResourceKey, number>>): boolean { return this.game.canAfford(cost); }
@@ -114,8 +155,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   cardSymbol(type: BuildingType): string {
     const symbols: Record<BuildingType, string> = {
-      lighthouse: '✦', woodcutter: '⌁', quarry: '◇', iron_mine: '◈', wheat_farm: '♧', windmill: '✣',
-      bakery: '◉', smithy: '⚒', harbor: '⌂', library: '▤', alchemy_tower: '✧', pioneer_post: '⚑',
+      lighthouse: '✦', cottage: '⌂', woodcutter: '⌁', quarry: '◇', iron_mine: '◈', wheat_farm: '♧', windmill: '✣',
+      bakery: '◉', smithy: '⚒', harbor: '⚓', library: '▤', alchemy_tower: '✧', bridge: '⋈',
     };
     return symbols[type];
   }
