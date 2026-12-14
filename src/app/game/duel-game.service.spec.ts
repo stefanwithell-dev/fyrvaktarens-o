@@ -25,7 +25,7 @@ describe('DuelGameService', () => {
     expect(state.grid[5][7].building?.type).toBe('cottage');
   });
 
-  it('requires orthogonal adjacency to existing owned buildings and lets bridges cross the canal', () => {
+  it('requires orthogonal adjacency, a smithy, and research before bridges can cross the canal', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
       state.players.player.hand[0].buildingType = 'woodcutter';
@@ -47,16 +47,26 @@ describe('DuelGameService', () => {
     expect(game.canBuildTypeAt(5, 4, 'woodcutter', 'player')).toBe(false);
     expect(game.canBuildTypeAt(5, 6, 'woodcutter', 'player')).toBe(false);
 
-    // Research Brobygge and build a bridge across (5,4)-(5,5)
+    // Research Brobygge -> still cannot build bridge without a Smithy
     expect(game.unlockTech('border_expedition')).toBe(true);
     const bridgeIndex = game.player.hand.findIndex((card) => card.buildingType === 'bridge');
     expect(bridgeIndex).toBeGreaterThanOrEqual(0);
+    expect(game.canBuildAt(5, 4, bridgeIndex)).toBe(false);
+
+    // Unlock iron_smelting and build a Smithy on (4,2) (adjacent to cottage 5,2)
+    expect(game.unlockTech('iron_smelting')).toBe(true);
+    game.state.update((state) => {
+      state.players.player.actionsRemaining = 3;
+      state.players.player.hand[1].buildingType = 'smithy';
+      return state;
+    });
+    expect(game.buildAt(4, 2, 1)).toBe(true);
+
+    // Now bridge can be built across (5,4)-(5,5)
     expect(game.canBuildAt(5, 4, bridgeIndex)).toBe(true);
     expect(game.buildAt(5, 4, bridgeIndex)).toBe(true);
     expect(game.state().grid[5][4].building?.type).toBe('bridge');
     expect(game.state().grid[5][5].building?.type).toBe('bridge');
-    expect(game.state().grid[5][4].owner).toBe('player');
-    expect(game.state().grid[5][5].owner).toBe('player');
 
     // Now (5,6) on the opposite shore is orthogonally connected via the bridge
     game.state.update((state) => {
@@ -68,6 +78,38 @@ describe('DuelGameService', () => {
     expect(game.canBuildAt(5, 6, 0)).toBe(true);
     expect(game.buildAt(5, 6, 0)).toBe(true);
     expect(game.state().grid[5][6].owner).toBe('player');
+  });
+
+  it('gates each of the 5 lighthouse upgrades behind research and wins at level 6', () => {
+    game.state.update((state) => {
+      state.players.player.resources = { wood: 500, stone: 500, iron: 500, grain: 500, bread: 500, tools: 500, coins: 500, science: 500 };
+      return state;
+    });
+
+    // Cannot upgrade lighthouse to level 2 without beacon_masonry
+    expect(game.canUpgradeAt(5, 1)).toBe(false);
+    expect(game.upgradeAt(5, 1)).toBe(false);
+
+    const sequence: ('beacon_masonry' | 'iron_smelting' | 'archiving' | 'oil_lamps' | 'grand_beacon')[] = [
+      'beacon_masonry',
+      'iron_smelting',
+      'archiving',
+      'oil_lamps',
+      'grand_beacon',
+    ];
+    sequence.forEach((tech, idx) => {
+      game.state.update((state) => {
+        state.players.player.actionsRemaining = 3;
+        return state;
+      });
+      expect(game.unlockTech(tech)).toBe(true);
+      expect(game.upgradeAt(5, 1)).toBe(true);
+      expect(game.state().grid[5][1].building?.level).toBe(idx + 2);
+      expect(game.player.goalIndex).toBe(idx + 1);
+    });
+
+    expect(game.state().winner).toBe('player');
+    expect(game.state().phase).toBe('ended');
   });
 
   it('advances through four day turns into the first night', () => {

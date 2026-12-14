@@ -52,8 +52,9 @@
         <span class="level-caption">Nivå {{ building.level }} / {{ buildingDefinitions[building.type].maxLevel || 3 }}</span></div><span class="building-seal" aria-hidden="true">{{ building.type === 'lighthouse' ? '✦' : '⌂' }}</span></div>
       <p class="panel-description">{{ buildingDefinitions[building.type].description }}</p><span class="level-caption">Nattstatus: {{ selectedLightStatus }}</span>
       @if (buildingDefinitions[building.type].produces; as production) {<div class="production-line"><span>Per dagtur</span>@for (entry of (production | keyvalue); track entry.key) {<strong>+{{ entry.value }} {{ resourceName(entry.key) }}</strong>}</div>}
-      <div class="inspector-actions">@if (selectedTileData.owner === 'player' && canUpgrade) {<button class="primary-action" type="button" (click)="upgrade()" [disabled]="!affordable(upgradeCost) || player.actionsRemaining === 0">Uppgradera <span>{{ formatCost(upgradeCost) }}</span></button>}
+      <div class="inspector-actions">@if (selectedTileData.owner === 'player' && canUpgrade) {<button class="primary-action" type="button" (click)="upgrade()" [disabled]="!game.canUpgradeAt(selectedTile().row, selectedTile().column)">Uppgradera <span>{{ formatCost(upgradeCost) }}</span></button>}
         @if (!canUpgrade) {<span class="max-level">Maxnivå uppnådd</span>}@if (selectedTileData.owner === 'player' && building.type !== 'lighthouse' && building.type !== 'cottage') {<button class="demolish-action" type="button" (click)="demolish()" [disabled]="player.actionsRemaining === 0">Riv</button>}</div>
+      @if (selectedTileData.owner === 'player' && upgradeTechRequirement; as req) {@if (!req.unlocked) {<span class="terrain-hint">Kräver forskning: <b>{{ req.name }}</b> innan nästa nivå.</span>}}
     } @else {<div class="empty-inspector"><span class="terrain-caption">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }}</span>
       <h2>{{ selectedTileData.zone === 'canal' ? 'Vattenkanal' : 'Obebyggd mark' }}</h2><p>{{ game.accessMessage(selectedTile().row, selectedTile().column) }}</p><span class="level-caption">Nattstatus: {{ selectedLightStatus }}</span>
       <span class="terrain-hint">{{ game.isNight ? 'Nattfas: bara ljusskyddade byggnader arbetar.' : 'Välj ett byggkort för att visa möjliga byggplatser.' }}</span></div>}
@@ -112,5 +113,5 @@
 </div>}
 
 @if (state().winner) {<div class="modal-backdrop"><section class="confirm-dialog" role="dialog" aria-modal="true"><span class="eyebrow">Expeditionen avslutad</span>
-  <h2>{{ state().winner === 'player' ? 'Du vann matchen' : 'CPU vann matchen' }}</h2><p>{{ state().winner === 'player' ? 'Du slutförde alla fem etapper först.' : 'CPU slutförde alla fem etapper först.' }}</p>
+  <h2>{{ state().winner === 'player' ? 'Du vann matchen' : 'CPU vann matchen' }}</h2><p>{{ state().winner === 'player' ? 'Du uppgraderade ditt fyrtorn 5 gånger till nivå 6 först.' : 'CPU uppgraderade sitt fyrtorn 5 gånger först.' }}</p>
   <div class="dialog-actions"><button class="new-day-button" type="button" (click)="newMatch()">Spela igen</button></div></section></div>}

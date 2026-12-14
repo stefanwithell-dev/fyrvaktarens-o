@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { RESOURCES, TERRAINS } from './game-data';
-import { DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS } from './duel-data';
+import { DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS, LIGHTHOUSE_UPGRADE_TECHS } from './duel-data';
 import { DuelCycleStep, DuelGameState, DuelPlayer, DuelPlayerId, DuelResources, DuelTile } from './duel.models';
 import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
 
@@ -88,13 +88,21 @@ export class DuelGameService {
       : { wood: 12 * building.level, stone: 8 * building.level };
   }
 
+  requiredTechForUpgradeAt(row: number, column: number): TechKey | null {
+    const building = this.state().grid[row]?.[column]?.building;
+    if (!building || building.type !== 'lighthouse') return null;
+    return LIGHTHOUSE_UPGRADE_TECHS[building.level + 1] ?? null;
+  }
+
   canUpgradeAt(row: number, column: number): boolean {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     const building = tile?.building;
-    return state.phase === 'player' && state.players.player.actionsRemaining > 0 && tile?.owner === 'player' && !!building
-      && building.level < (DUEL_BUILDINGS[building.type].maxLevel ?? 3)
-      && this.hasFunds(state.players.player, this.upgradeCostAt(row, column));
+    if (state.phase !== 'player' || state.players.player.actionsRemaining < 1 || tile?.owner !== 'player' || !building) return false;
+    if (building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) return false;
+    const reqTech = this.requiredTechForUpgradeAt(row, column);
+    if (reqTech && !state.players.player.techs[reqTech]) return false;
+    return this.hasFunds(state.players.player, this.upgradeCostAt(row, column));
   }
 
   upgradeAt(row: number, column: number): boolean {
@@ -104,6 +112,10 @@ export class DuelGameService {
     if (state.phase !== 'player' || state.players.player.actionsRemaining < 1) return this.fail('Inga handlingar kvar den här rundan.');
     if (!tile || !building || tile.owner !== 'player') return this.fail('Du kan bara uppgradera egna byggnader.');
     if (building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) return this.fail('Maxnivå uppnådd.');
+    const reqTech = this.requiredTechForUpgradeAt(row, column);
+    if (reqTech && !state.players.player.techs[reqTech]) {
+      return this.fail(`Forska ${DUEL_TECHS[reqTech].name} innan du uppgraderar fyrtornet till nivå ${building.level + 1}.`);
+    }
     const cost = this.upgradeCostAt(row, column);
     if (!this.hasFunds(state.players.player, cost)) return this.fail(`Behöver ${this.formatCost(cost)} för att uppgradera.`);
     this.pay(state.players.player, cost);
@@ -170,8 +182,9 @@ export class DuelGameService {
     if (!this.hasFunds(player, ship.request)) return void this.fail(`Saknar varor till ${ship.name}.`);
     this.pay(player, ship.request);
     const hasHarbor = state.grid.flat().some((tile) => tile.owner === 'player' && tile.building?.type === 'harbor');
+    const navBonus = player.techs.coastal_navigation ? 1.2 : 1;
     for (const [key, amount] of Object.entries(ship.reward) as [ResourceKey, number][]) {
-      player.resources[key] += Math.round(amount * (hasHarbor ? 1.3 : 1));
+      player.resources[key] += Math.round(amount * (hasHarbor ? 1.3 : 1) * navBonus);
     }
     player.shipsFulfilled += 1;
     player.ships[index] = this.createShipOrder();
@@ -344,6 +357,10 @@ export class DuelGameService {
     });
   }
 
+  private hasBuiltBuilding(state: DuelGameState, owner: DuelPlayerId, type: BuildingType): boolean {
+    return state.grid.flat().some((tile) => tile.owner === owner && tile.building?.type === type);
+  }
+
   private canBuildTypeIn(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): boolean {
     const player = state.players[owner];
     const definition = DUEL_BUILDINGS[type];
@@ -352,6 +369,7 @@ export class DuelGameService {
     if (definition.requiresTech && !player.techs[definition.requiresTech]) return false;
     if (type === 'bridge') {
       if (tile.terrain !== 'canal') return false;
+      if (!this.hasBuiltBuilding(state, owner, 'smithy')) return false;
       const west = state.grid[tile.row]?.[4];
       const east = state.grid[tile.row]?.[5];
       if (!west || !east || west.building || east.building) return false;
@@ -389,6 +407,7 @@ export class DuelGameService {
     if (definition.requiresTech && !state.players[owner].techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
     if (type === 'bridge') {
       if (tile.terrain !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
+      if (!this.hasBuiltBuilding(state, owner, 'smithy')) return 'Du måste först bygga en Smedja innan du kan bygga en Kanalbro.';
       const west = state.grid[tile.row]?.[4];
       const east = state.grid[tile.row]?.[5];
       if (west?.building || east?.building) return 'Kanalen är redan upptagen på den raden.';
@@ -419,11 +438,12 @@ export class DuelGameService {
       const definition = DUEL_BUILDINGS[building.type];
       const levelMultiplier = 1 + (building.level - 1) * 0.35;
       const focusMultiplier = night && ['library', 'smithy', 'bakery', 'cottage'].includes(building.type) ? 1.25 : 1;
+      const veinMultiplier = player.techs.deep_veins && ['quarry', 'iron_mine'].includes(building.type) ? 1.35 : 1;
       const consumption = this.scale(definition.consumes ?? {}, levelMultiplier);
       if (!this.hasFunds(player, consumption)) continue;
       this.pay(player, consumption);
       for (const [key, amount] of Object.entries(definition.produces ?? {}) as [ResourceKey, number][]) {
-        player.resources[key] += amount * levelMultiplier * focusMultiplier;
+        player.resources[key] += amount * levelMultiplier * focusMultiplier * veinMultiplier;
       }
     }
   }
@@ -431,7 +451,8 @@ export class DuelGameService {
   private isProtected(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): boolean {
     const lighthouse = state.grid.flat().find((candidate) => candidate.owner === owner && candidate.building?.type === 'lighthouse');
     if (lighthouse?.building) {
-      const radius = Math.min(4, lighthouse.building.level);
+      const bonusRadius = state.players[owner].techs.oil_lamps ? 1 : 0;
+      const radius = Math.min(5, lighthouse.building.level + bonusRadius);
       if (Math.abs(lighthouse.row - tile.row) <= radius && Math.abs(lighthouse.column - tile.column) <= radius) return true;
     }
     return state.grid.flat().some((source) => source.owner === owner
@@ -441,12 +462,39 @@ export class DuelGameService {
 
   private takeCpuAction(state: DuelGameState): boolean {
     const cpu = state.players.cpu;
-    const hasBuilding = (type: BuildingType) => state.grid.flat().some((tile) => tile.owner === 'cpu' && tile.building?.type === type);
+    const hasBuilding = (type: BuildingType) => this.hasBuiltBuilding(state, 'cpu', type);
     const findSite = (type: BuildingType, preferLeft = false) => {
       const sites = state.grid.flat().filter((tile) => this.canBuildTypeIn(state, tile, type, 'cpu'));
       if (!sites.length) return undefined;
       return preferLeft ? sites.sort((a, b) => a.column - b.column)[0] : sites[0];
     };
+    const tryResearch = (key: TechKey) => {
+      if (cpu.techs[key] || !this.hasFunds(cpu, DUEL_TECHS[key].cost)) return false;
+      this.pay(cpu, DUEL_TECHS[key].cost);
+      cpu.techs[key] = true;
+      if (key === 'border_expedition' && !cpu.hand.some((card) => card.buildingType === 'bridge')) {
+        cpu.hand[0] = { id: this.createId(), buildingType: 'bridge' };
+      }
+      cpu.actionsRemaining -= 1;
+      return true;
+    };
+
+    const lighthouse = state.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse');
+    if (lighthouse?.building && lighthouse.building.level < 6) {
+      const nextLevel = lighthouse.building.level + 1;
+      const reqTech = LIGHTHOUSE_UPGRADE_TECHS[nextLevel];
+      if (reqTech && !cpu.techs[reqTech] && tryResearch(reqTech)) return true;
+      if (!reqTech || cpu.techs[reqTech]) {
+        const cost = { wood: 18 * lighthouse.building.level, stone: 14 * lighthouse.building.level, coins: 10 * lighthouse.building.level };
+        if (this.hasFunds(cpu, cost)) {
+          this.pay(cpu, cost);
+          lighthouse.building.level += 1;
+          cpu.actionsRemaining -= 1;
+          return true;
+        }
+      }
+    }
+
     if (!hasBuilding('woodcutter')) {
       const site = findSite('woodcutter', true);
       if (site && this.buildFor(state, site, 'woodcutter', 'cpu')) return true;
@@ -455,33 +503,24 @@ export class DuelGameService {
       const site = findSite('quarry', true);
       if (site && this.buildFor(state, site, 'quarry', 'cpu')) return true;
     }
-    if (!cpu.techs.border_expedition && this.hasFunds(cpu, DUEL_TECHS.border_expedition.cost)) {
-      this.pay(cpu, DUEL_TECHS.border_expedition.cost);
-      cpu.techs.border_expedition = true;
-      cpu.hand[0] = { id: this.createId(), buildingType: 'bridge' };
-      cpu.actionsRemaining -= 1;
-      return true;
+    if (cpu.techs.iron_smelting && !hasBuilding('smithy')) {
+      const site = findSite('smithy', true);
+      if (site && this.buildFor(state, site, 'smithy', 'cpu')) return true;
     }
-    if (cpu.techs.border_expedition && !hasBuilding('bridge')) {
+    if (hasBuilding('smithy') && tryResearch('border_expedition')) return true;
+    if (cpu.techs.border_expedition && hasBuilding('smithy') && !hasBuilding('bridge')) {
       const bridgeSite = [5, 4, 6, 3, 7, 2, 8, 1, 9, 0]
         .map((row) => state.grid[row][5])
         .find((tile) => this.canBuildTypeIn(state, tile, 'bridge', 'cpu'));
       if (bridgeSite && this.buildFor(state, bridgeSite, 'bridge', 'cpu')) return true;
     }
     const preferCross = hasBuilding('bridge');
-    for (const type of ['wheat_farm', 'woodcutter', 'quarry', 'windmill', 'bakery', 'harbor'] as BuildingType[]) {
+    for (const type of ['library', 'iron_mine', 'wheat_farm', 'woodcutter', 'quarry', 'windmill', 'bakery', 'harbor'] as BuildingType[]) {
       const site = findSite(type, preferCross || !hasBuilding('bridge'));
       if (site && this.buildFor(state, site, type, 'cpu')) return true;
     }
-    const lighthouse = state.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse');
-    if (lighthouse?.building && lighthouse.building.level < 2) {
-      const cost = { wood: 18 * lighthouse.building.level, stone: 14 * lighthouse.building.level, coins: 10 * lighthouse.building.level };
-      if (this.hasFunds(cpu, cost)) {
-        this.pay(cpu, cost);
-        lighthouse.building.level += 1;
-        cpu.actionsRemaining -= 1;
-        return true;
-      }
+    for (const tech of ['beacon_masonry', 'iron_smelting', 'archiving', 'oil_lamps', 'grand_beacon', 'deep_veins', 'coastal_navigation'] as TechKey[]) {
+      if (tryResearch(tech)) return true;
     }
     return false;
   }
@@ -489,21 +528,13 @@ export class DuelGameService {
   private checkGoals(state: DuelGameState, owner: DuelPlayerId): void {
     const player = state.players[owner];
     const owned = state.grid.flat().filter((tile) => tile.owner === owner && !!tile.building);
-    const otherZone = owner === 'player' ? 'cpu_half' : 'player_half';
-    const builtDistinctCount = owned.filter(
-      (tile) => tile.building!.type !== 'lighthouse'
-        && tile.building!.type !== 'cottage'
-        && !(tile.building!.type === 'bridge' && tile.column === 5),
-    ).length;
-    const otherSideCount = owned.filter((tile) => tile.zone === otherZone).length;
     const lighthouseLevel = owned.find((tile) => tile.building?.type === 'lighthouse')?.building?.level ?? 1;
-    const hasBridge = owned.some((tile) => tile.building?.type === 'bridge');
     const goalsMet = [
-      builtDistinctCount >= 2,
-      !!player.techs.border_expedition && hasBridge,
-      otherSideCount >= 1,
-      lighthouseLevel >= 2 && otherSideCount >= 2,
-      otherSideCount >= 4 && builtDistinctCount >= 7,
+      lighthouseLevel >= 2,
+      lighthouseLevel >= 3,
+      lighthouseLevel >= 4,
+      lighthouseLevel >= 5,
+      lighthouseLevel >= 6,
     ];
     while (goalsMet[player.goalIndex]) {
       player.goalIndex += 1;

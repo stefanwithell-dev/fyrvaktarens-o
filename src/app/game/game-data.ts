@@ -41,11 +41,15 @@ export const BUILDINGS: Record<string, BuildingDefinition> = {
 };
 
 export const TECHS: Record<TechKey, { name: string; description: string; cost: Partial<Record<ResourceKey, number>> }> = {
-  iron_smelting: { name: 'Järnsmide', description: 'Låser upp Järngruva och Smedja.', cost: { science: 25, wood: 25 } },
-  archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och ökar dess forskning.', cost: { science: 45, wood: 30, stone: 20 } },
+  beacon_masonry: { name: 'Fyrmurning', description: 'Låser upp Fyrtorn nivå 2.', cost: { science: 14, wood: 12 } },
+  iron_smelting: { name: 'Järnsmide', description: 'Låser upp Järngruva, Smedja och Fyrtorn nivå 3.', cost: { science: 25, wood: 25 } },
+  border_expedition: { name: 'Brobygge', description: 'Låser upp Kanalbro (kräver Smedja).', cost: { science: 24, wood: 18, coins: 8 } },
+  coastal_navigation: { name: 'Kustnavigation', description: 'Ger +20% belöning från handelsskepp.', cost: { science: 26, wood: 14, coins: 10 } },
+  archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och Fyrtorn nivå 4.', cost: { science: 45, wood: 30, stone: 20 } },
   deep_veins: { name: 'Djupa Malmådror', description: 'Ökar produktionen i stenbrott och järngruvor.', cost: { science: 65, stone: 35, iron: 15 } },
+  oil_lamps: { name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie och låser upp Fyrtorn nivå 5.', cost: { science: 55, iron: 14, tools: 6 } },
   crystal_optics: { name: 'Kristalloptik', description: 'Låser upp Alkemistornet.', cost: { science: 95, iron: 25, tools: 12 } },
-  border_expedition: { name: 'Brobygge', description: 'Låser upp Bro och vägen över kanalen.', cost: { science: 24, wood: 18, coins: 8 } },
+  grand_beacon: { name: 'Mästerfyr', description: 'Låser upp den sista uppgraderingen till Fyrtorn nivå 6.', cost: { science: 80, iron: 18, tools: 10 } },
 };
 
 export const WEATHERS: WeatherDefinition[] = [

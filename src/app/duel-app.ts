@@ -62,6 +62,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return building ? DUEL_BUILDINGS[building.type] : null;
   }
   get upgradeCost() { const { row, column } = this.selectedTile(); return this.game.upgradeCostAt(row, column); }
+  get upgradeTechRequirement() {
+    const { row, column } = this.selectedTile();
+    const key = this.game.requiredTechForUpgradeAt(row, column);
+    if (!key) return null;
+    return { key, name: DUEL_TECHS[key].name, unlocked: !!this.player.techs[key] };
+  }
   get canUpgrade() {
     const building = this.selectedTileData.building;
     return !!building && building.level < (DUEL_BUILDINGS[building.type].maxLevel ?? 3);

@@ -11,7 +11,7 @@ export interface SceneModelAnimations {
   emberGlows: { material: THREE.MeshStandardMaterial; baseIntensity: number; phase: number }[];
   nightEmissives: { material: THREE.MeshStandardMaterial; dayIntensity: number; nightIntensity: number }[];
   nightLights: { light: THREE.PointLight; nightIntensity: number }[];
-  smokePuffs: { mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number; phase: number; speed: number }[];
+  smokePuffs: { sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number; spread: number; height: number; maxOpacity: number; nightOnly: boolean }[];
 }
 
 export function createModelAnimations(): SceneModelAnimations {
@@ -27,6 +27,81 @@ export function createModelAnimations(): SceneModelAnimations {
     nightLights: [],
     smokePuffs: [],
   };
+}
+
+let cachedSmokeTexture: THREE.Texture | null = null;
+
+function getSmokeTexture(): THREE.Texture | null {
+  if (cachedSmokeTexture) return cachedSmokeTexture;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const puffs = [
+    { x: 64, y: 64, r: 54, a: 0.45 },
+    { x: 52, y: 58, r: 38, a: 0.35 },
+    { x: 76, y: 68, r: 36, a: 0.3 },
+    { x: 62, y: 48, r: 32, a: 0.25 },
+  ];
+  for (const puff of puffs) {
+    const grad = ctx.createRadialGradient(puff.x, puff.y, 2, puff.x, puff.y, puff.r);
+    grad.addColorStop(0, `rgba(240, 245, 250, ${puff.a})`);
+    grad.addColorStop(0.45, `rgba(225, 234, 244, ${puff.a * 0.55})`);
+    grad.addColorStop(1, 'rgba(225, 234, 244, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  cachedSmokeTexture = texture;
+  return texture;
+}
+
+function addChimneySmoke(
+  group: THREE.Group,
+  animations: SceneModelAnimations,
+  x: number,
+  y: number,
+  z: number,
+  count = 14,
+  height = 0.95,
+  spread = 0.14,
+  maxOpacity = 0.55,
+  nightOnly = true,
+): void {
+  const smokeTex = getSmokeTexture();
+  for (let i = 0; i < count; i += 1) {
+    const mat = new THREE.SpriteMaterial({
+      map: smokeTex ?? undefined,
+      color: 0xeaf0f6,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      rotation: (i * 1.1) % (Math.PI * 2),
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(0.14, 0.16, 1);
+    sprite.visible = false;
+    group.add(sprite);
+    animations.smokePuffs.push({
+      sprite,
+      baseX: x,
+      baseY: y,
+      baseZ: z,
+      phase: i / count,
+      spread,
+      height,
+      maxOpacity,
+      nightOnly,
+    });
+  }
 }
 
 function makeMat(
@@ -261,93 +336,127 @@ export function buildBuildingModel(
   }
 
   if (type === 'cottage') {
+    const faluRed = makeMat(0x9b2c22, 0.86, 0.02);
+    const whiteTrim = makeMat(0xf7f4eb, 0.72, 0.02);
+    const tileRoof = makeMat(0xb94a29, 0.74, 0.06);
+    const tileRidge = makeMat(0x92351b, 0.78, 0.05);
+    const brickChimney = makeMat(0x8c4234, 0.88, 0.03);
     const windowMat = makeMat(0xffe79c, 0.25, 0.05, { emissive: 0xffa834, emissiveIntensity: 0.1 });
-    animations.nightEmissives.push({ material: windowMat, dayIntensity: 0.1, nightIntensity: 2.35 });
+    animations.nightEmissives.push({ material: windowMat, dayIntensity: 0.1, nightIntensity: 2.5 });
 
-    // Stone foundation
-    place(group, new THREE.BoxGeometry(0.8, 0.08, 0.74), darkStone, 0, 0.04, 0);
-    // Warm timber-and-plaster walls
-    place(group, new THREE.BoxGeometry(0.56, 0.34, 0.46), plaster, -0.05, 0.25, 0.02);
-    // Timber corner beams
-    [-0.31, 0.21].forEach((bx) => {
-      [-0.19, 0.23].forEach((bz) => {
-        place(group, new THREE.BoxGeometry(0.045, 0.35, 0.045), darkWood, bx, 0.25, bz);
+    // Granite stone foundation
+    place(group, new THREE.BoxGeometry(0.84, 0.09, 0.76), darkStone, 0, 0.045, 0);
+
+    // Main Falu-red cottage walls
+    const cx = -0.04;
+    const cz = 0.02;
+    const w = 0.58;
+    const h = 0.32;
+    const d = 0.46;
+    place(group, new THREE.BoxGeometry(w, h, d), faluRed, cx, 0.09 + h / 2, cz);
+
+    // White corners ("vita knutar") on all four corners
+    [-w / 2, w / 2].forEach((ox) => {
+      [-d / 2, d / 2].forEach((oz) => {
+        place(group, new THREE.BoxGeometry(0.055, h + 0.01, 0.055), whiteTrim, cx + ox, 0.09 + h / 2, cz + oz);
       });
     });
 
-    // Steep pitched cottage roof
-    const roof = place(group, new THREE.ConeGeometry(0.45, 0.3, 4), redRoof, -0.05, 0.56, 0.02);
-    roof.rotation.y = Math.PI / 4;
+    // Falu-red triangular gable ends (extruded) + white gable bargeboards
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-d / 2 - 0.01, 0);
+    gableShape.lineTo(d / 2 + 0.01, 0);
+    gableShape.lineTo(0, 0.23);
+    gableShape.closePath();
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: w, bevelEnabled: false });
+    gableGeo.rotateY(Math.PI / 2);
+    const gableMesh = new THREE.Mesh(gableGeo, faluRed);
+    gableMesh.position.set(cx - w / 2, 0.41, cz);
+    gableMesh.castShadow = true;
+    gableMesh.receiveShadow = true;
+    group.add(gableMesh);
 
-    // Front wooden door & small porch step
-    place(group, new THREE.BoxGeometry(0.12, 0.22, 0.04), darkWood, -0.05, 0.18, 0.255);
-    place(group, new THREE.BoxGeometry(0.22, 0.04, 0.12), stone, -0.05, 0.09, 0.31);
+    // Pitched clay-tile gabled roof ("tegeltak") with tile ridge rows
+    const slopeAngle = Math.atan2(0.23, d / 2);
+    const slopeLen = Math.hypot(d / 2 + 0.05, 0.25);
+    const roofWidth = w + 0.1;
+    [-1, 1].forEach((side) => {
+      const slopeGroup = new THREE.Group();
+      slopeGroup.position.set(cx, 0.525, cz + side * (d / 4 + 0.01));
+      slopeGroup.rotation.x = side * slopeAngle;
+      place(slopeGroup, new THREE.BoxGeometry(roofWidth, 0.036, slopeLen), tileRoof, 0, 0, 0);
+      // Horizontal clay-tile ribs on each slope
+      for (let r = -1; r <= 1; r += 1) {
+        place(slopeGroup, new THREE.BoxGeometry(roofWidth + 0.005, 0.018, 0.045), tileRidge, 0, 0.022, r * 0.09);
+      }
+      // White bargeboards ("vindskivor") along left/right gable edges
+      [-roofWidth / 2 + 0.015, roofWidth / 2 - 0.015].forEach((bx) => {
+        place(slopeGroup, new THREE.BoxGeometry(0.035, 0.05, slopeLen + 0.02), whiteTrim, bx, 0.004, 0);
+      });
+      group.add(slopeGroup);
+    });
+    // Clay roof ridge cap
+    place(group, new THREE.BoxGeometry(roofWidth + 0.02, 0.045, 0.065), tileRidge, cx, 0.645, cz);
 
-    // Porch lantern beside door
+    // Small Swedish front porch ("farstukvist") with white posts & tiled overhang
+    place(group, new THREE.BoxGeometry(0.2, 0.04, 0.14), stone, cx, 0.09, cz + d / 2 + 0.07);
+    place(group, new THREE.BoxGeometry(0.11, 0.22, 0.035), darkWood, cx, 0.2, cz + d / 2 + 0.005);
+    place(group, new THREE.BoxGeometry(0.14, 0.24, 0.02), whiteTrim, cx, 0.2, cz + d / 2 - 0.002);
+    [-0.085, 0.085].forEach((px) => {
+      place(group, new THREE.BoxGeometry(0.026, 0.24, 0.026), whiteTrim, cx + px, 0.22, cz + d / 2 + 0.11);
+    });
+    const porchRoof = place(group, new THREE.BoxGeometry(0.24, 0.03, 0.18), tileRoof, cx, 0.35, cz + d / 2 + 0.06);
+    porchRoof.rotation.x = 0.25;
+
+    // Warm porch lantern
     const lanternMat = makeMat(0xffdf8c, 0.2, 0.0, { emissive: 0xffa02e, emissiveIntensity: 0.15 });
     animations.nightEmissives.push({ material: lanternMat, dayIntensity: 0.15, nightIntensity: 2.5 });
-    place(group, new THREE.SphereGeometry(0.036, 8, 6), lanternMat, 0.07, 0.25, 0.28, false, false);
+    place(group, new THREE.SphereGeometry(0.03, 8, 6), lanternMat, cx + 0.09, 0.28, cz + d / 2 + 0.05, false, false);
 
-    // Glowing cottage windows (front, left, right, back)
-    const addWindow = (wx: number, wy: number, wz: number, rotY = 0) => {
+    // White-framed glowing windows (front, sides, back, plus attic gable window)
+    const addWindow = (wx: number, wy: number, wz: number, rotY = 0, scale = 1) => {
       const winGroup = new THREE.Group();
       winGroup.position.set(wx, wy, wz);
       winGroup.rotation.y = rotY;
-      place(winGroup, new THREE.BoxGeometry(0.13, 0.13, 0.025), darkWood, 0, 0, 0);
-      place(winGroup, new THREE.BoxGeometry(0.095, 0.095, 0.032), windowMat, 0, 0, 0.004, false, false);
+      winGroup.scale.setScalar(scale);
+      place(winGroup, new THREE.BoxGeometry(0.13, 0.13, 0.024), whiteTrim, 0, 0, 0);
+      place(winGroup, new THREE.BoxGeometry(0.092, 0.092, 0.032), windowMat, 0, 0, 0.004, false, false);
+      // White window muntin cross ("spröjs")
+      place(winGroup, new THREE.BoxGeometry(0.095, 0.012, 0.036), whiteTrim, 0, 0, 0.005);
+      place(winGroup, new THREE.BoxGeometry(0.012, 0.095, 0.036), whiteTrim, 0, 0, 0.005);
       group.add(winGroup);
     };
-    addWindow(-0.2, 0.24, 0.252);
-    addWindow(0.11, 0.24, 0.252);
-    addWindow(-0.332, 0.24, 0.02, -Math.PI / 2);
-    addWindow(0.232, 0.24, 0.02, Math.PI / 2);
-    addWindow(-0.05, 0.24, -0.212, Math.PI);
+    addWindow(cx - 0.18, 0.25, cz + d / 2 + 0.005);
+    addWindow(cx + 0.18, 0.25, cz + d / 2 + 0.005);
+    addWindow(cx - w / 2 - 0.005, 0.25, cz, -Math.PI / 2);
+    addWindow(cx + w / 2 + 0.005, 0.25, cz, Math.PI / 2);
+    addWindow(cx - w / 2 - 0.005, 0.49, cz, -Math.PI / 2, 0.65);
+    addWindow(cx + w / 2 + 0.005, 0.49, cz, Math.PI / 2, 0.65);
+    addWindow(cx, 0.25, cz - d / 2 - 0.005, Math.PI);
 
-    // Firewood pile on the side
+    // Firewood pile beside the cottage
     const logMat = makeMat(0x74492b, 0.9, 0.02);
-    [0.11, 0.17].forEach((ly, rowIdx) => {
+    [0.11, 0.165].forEach((ly, rowIdx) => {
       for (let i = 0; i < 3 - rowIdx; i += 1) {
-        const log = place(group, new THREE.CylinderGeometry(0.028, 0.028, 0.18, 6), logMat, 0.28 + i * 0.055 + rowIdx * 0.026, ly, 0.12);
+        const log = place(group, new THREE.CylinderGeometry(0.026, 0.026, 0.17, 6), logMat, 0.31 + i * 0.05 + rowIdx * 0.025, ly, 0.1);
         log.rotation.x = Math.PI / 2;
       }
     });
 
-    // Tall stone chimney rising above the roof
-    const chimneyX = 0.1;
-    const chimneyZ = -0.1;
-    place(group, new THREE.BoxGeometry(0.12, 0.48, 0.12), stone, chimneyX, 0.5, chimneyZ);
-    place(group, new THREE.BoxGeometry(0.15, 0.04, 0.15), darkStone, chimneyX, 0.74, chimneyZ);
+    // Brick chimney rising through the tiled roof
+    const chimneyX = cx + 0.12;
+    const chimneyZ = cz - 0.07;
+    place(group, new THREE.BoxGeometry(0.11, 0.46, 0.11), brickChimney, chimneyX, 0.54, chimneyZ);
+    place(group, new THREE.BoxGeometry(0.14, 0.038, 0.14), darkStone, chimneyX, 0.77, chimneyZ);
 
     // Warm night light spilling out of the cottage
-    const warmLight = new THREE.PointLight(0xffad42, 0, 3.8, 1.8);
-    warmLight.position.set(-0.05, 0.38, 0.34);
+    const warmLight = new THREE.PointLight(0xffad42, 0, 4.0, 1.8);
+    warmLight.position.set(cx, 0.38, cz + 0.36);
     group.add(warmLight);
-    animations.nightLights.push({ light: warmLight, nightIntensity: 2.4 });
+    animations.nightLights.push({ light: warmLight, nightIntensity: 2.6 });
 
-    // Curling chimney smoke puffs (visible and rising at night/dusk)
-    for (let i = 0; i < 10; i += 1) {
-      const puffMat = new THREE.MeshStandardMaterial({
-        color: 0xe6edf4,
-        emissive: 0x7b8b9c,
-        emissiveIntensity: 0.22,
-        roughness: 0.95,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), puffMat);
-      puff.position.set(chimneyX, 0.78, chimneyZ);
-      puff.visible = false;
-      group.add(puff);
-      animations.smokePuffs.push({
-        mesh: puff,
-        baseX: chimneyX,
-        baseY: 0.78,
-        baseZ: chimneyZ,
-        phase: i / 10,
-        speed: 0.26,
-      });
-    }
+    // Soft wispy chimney smoke (never balls!)
+    addChimneySmoke(group, animations, chimneyX, 0.81, chimneyZ, 14, 0.98, 0.15, 0.56, true);
     return group;
   }
 
@@ -357,6 +466,7 @@ export function buildBuildingModel(
     const cabinRoof = place(group, new THREE.ConeGeometry(0.37, 0.24, 4), makeMat(0x3a6445, 0.8), -0.14, 0.42, -0.14);
     cabinRoof.rotation.y = Math.PI / 4;
     place(group, new THREE.BoxGeometry(0.1, 0.22, 0.1), darkStone, -0.26, 0.44, -0.24);
+    addChimneySmoke(group, animations, -0.26, 0.57, -0.24, 10, 0.72, 0.11, 0.34, false);
     place(group, new THREE.BoxGeometry(0.11, 0.18, 0.04), darkWood, -0.14, 0.09, 0.065);
 
     // Stacked cut timber log pile (6 logs) on front-right
@@ -530,6 +640,7 @@ export function buildBuildingModel(
     place(group, new THREE.BoxGeometry(0.1, 0.09, 0.04), hearthGlow, 0.24, 0.09, 0.15, false, false);
     animations.emberGlows.push({ material: hearthGlow, baseIntensity: 1.45, phase: tile.row * 1.3 });
     place(group, new THREE.CylinderGeometry(0.055, 0.07, 0.38, 8), brick, 0.22, 0.42, -0.12);
+    addChimneySmoke(group, animations, 0.22, 0.63, -0.12, 12, 0.85, 0.13, 0.44, false);
 
     // Outdoor wooden display table with fresh golden bread loaves
     place(group, new THREE.BoxGeometry(0.36, 0.04, 0.16), plank, -0.1, 0.14, 0.29);
@@ -548,6 +659,7 @@ export function buildBuildingModel(
     // Stone hearth + tall stone chimney at back
     place(group, new THREE.BoxGeometry(0.46, 0.34, 0.34), darkStone, -0.12, 0.17, -0.2);
     place(group, new THREE.BoxGeometry(0.18, 0.44, 0.18), stone, -0.16, 0.52, -0.24);
+    addChimneySmoke(group, animations, -0.16, 0.76, -0.24, 12, 0.9, 0.14, 0.46, false);
     // Glowing open forge firebox facing front
     place(group, new THREE.BoxGeometry(0.22, 0.14, 0.06), coalsMat, -0.12, 0.16, -0.02, false, false);
     animations.emberGlows.push({ material: coalsMat, baseIntensity: 1.6, phase: tile.column * 1.7 });

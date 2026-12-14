@@ -50,6 +50,8 @@ export class IslandSceneService {
   private readonly entranceAnimations: { group: THREE.Group; baseY: number; scale: number; startedAt: number }[] = [];
   private readonly effectBursts: EffectBurst[] = [];
   private readonly waveRings: { mesh: THREE.Mesh; phase: number }[] = [];
+  private readonly waterTiles: { mesh: THREE.Mesh; baseX: number; baseZ: number; baseY: number }[] = [];
+  private shoreFoamGroup?: THREE.Group;
   private modelAnimations: SceneModelAnimations = createModelAnimations();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -293,6 +295,8 @@ export class IslandSceneService {
         object.geometry.dispose();
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         materials.forEach((material) => material.dispose());
+      } else if (object instanceof THREE.Sprite) {
+        object.material.dispose();
       }
     });
     this.renderer?.dispose();
@@ -303,6 +307,8 @@ export class IslandSceneService {
     this.entranceAnimations.length = 0;
     this.effectBursts.length = 0;
     this.waveRings.length = 0;
+    this.waterTiles.length = 0;
+    this.shoreFoamGroup = undefined;
     this.modelAnimations = createModelAnimations();
     this.hoveredTile = null;
     this.lastGridSignature = '';
@@ -341,22 +347,34 @@ export class IslandSceneService {
       entry.light.intensity = entry.nightIntensity * this.currentNightFactor;
     }
     for (const puff of anim.smokePuffs) {
-      if (this.currentNightFactor < 0.05) {
-        puff.mesh.visible = false;
+      const activeFactor = puff.nightOnly ? this.currentNightFactor : Math.max(0.28, this.currentNightFactor);
+      if (activeFactor < 0.05) {
+        puff.sprite.visible = false;
         continue;
       }
-      puff.mesh.visible = true;
-      const t = (time * 0.00028 + puff.phase) % 1;
-      const curl = Math.sin(t * Math.PI * 3 + puff.phase * 8);
-      const drift = Math.cos(t * Math.PI * 2.2 + puff.phase * 5);
-      puff.mesh.position.set(
-        puff.baseX + curl * (0.04 + t * 0.16),
-        puff.baseY + t * 0.96,
-        puff.baseZ + drift * (0.03 + t * 0.11) - t * 0.08,
+      puff.sprite.visible = true;
+      const t = (time * 0.00024 + puff.phase) % 1;
+      const curl = Math.sin(t * Math.PI * 2.6 + puff.phase * 7.5);
+      const drift = Math.cos(t * Math.PI * 2.0 + puff.phase * 5.2);
+      puff.sprite.position.set(
+        puff.baseX + curl * (0.03 + t * puff.spread),
+        puff.baseY + t * puff.height,
+        puff.baseZ + drift * (0.02 + t * puff.spread * 0.75) - t * 0.06,
       );
-      puff.mesh.scale.setScalar(0.55 + t * 1.15);
-      const puffMat = puff.mesh.material as THREE.MeshStandardMaterial;
-      puffMat.opacity = Math.sin(t * Math.PI) * 0.62 * this.currentNightFactor;
+      const size = 0.14 + t * 0.42;
+      puff.sprite.scale.set(size * (1 + Math.sin(t * 4) * 0.12), size * (1.18 + t * 0.25), 1);
+      puff.sprite.material.rotation += deltaSeconds * (0.35 + (puff.phase % 0.4));
+      puff.sprite.material.opacity = Math.sin(t * Math.PI) * puff.maxOpacity * activeFactor;
+    }
+    for (const tile of this.waterTiles) {
+      const wave = Math.sin(tile.baseX * 0.62 + tile.baseZ * 0.48 + time * 0.0022)
+        + Math.cos(tile.baseZ * 0.55 - time * 0.0017) * 0.6;
+      tile.mesh.position.y = tile.baseY + wave * 0.035;
+      tile.mesh.rotation.x = Math.cos(tile.baseZ * 0.55 - time * 0.0017) * 0.038;
+      tile.mesh.rotation.z = -Math.cos(tile.baseX * 0.62 + time * 0.0022) * 0.038;
+    }
+    if (this.shoreFoamGroup) {
+      this.shoreFoamGroup.position.y = 0.145 + Math.sin(time * 0.0024) * 0.015;
     }
     for (const rotor of anim.windmillRotors) {
       rotor.rotation.z += deltaSeconds * 0.85;
@@ -413,29 +431,40 @@ export class IslandSceneService {
   private addWater(): void {
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      new THREE.MeshStandardMaterial({ color: 0x398f9e, roughness: 0.34, metalness: 0.12 }),
+      new THREE.MeshStandardMaterial({ color: 0x2b8295, roughness: 0.28, metalness: 0.14 }),
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.y = -0.22;
+    water.position.y = -0.14;
     water.receiveShadow = true;
     this.scene!.add(water);
 
-    const shoreFoam = new THREE.Mesh(
-      new THREE.RingGeometry(5.08, 5.16, 96),
-      new THREE.MeshBasicMaterial({ color: 0xd8e9d8, transparent: true, opacity: 0.58, side: THREE.DoubleSide }),
-    );
-    shoreFoam.rotation.x = -Math.PI / 2;
-    shoreFoam.position.y = 0.102;
-    this.scene!.add(shoreFoam);
+    const foamGroup = new THREE.Group();
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xd9efe8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+    const sideLen = 11.34;
+    const foamHalf = 5.65;
+    const northFoam = new THREE.Mesh(new THREE.PlaneGeometry(sideLen, 0.12), foamMat);
+    northFoam.rotation.x = -Math.PI / 2;
+    northFoam.position.set(0, 0, -foamHalf);
+    const southFoam = northFoam.clone();
+    southFoam.position.set(0, 0, foamHalf);
+    const westFoam = new THREE.Mesh(new THREE.PlaneGeometry(0.12, sideLen), foamMat);
+    westFoam.rotation.x = -Math.PI / 2;
+    westFoam.position.set(-foamHalf, 0, 0);
+    const eastFoam = westFoam.clone();
+    eastFoam.position.set(foamHalf, 0, 0);
+    foamGroup.add(northFoam, southFoam, westFoam, eastFoam);
+    foamGroup.position.y = 0.145;
+    this.scene!.add(foamGroup);
+    this.shoreFoamGroup = foamGroup;
 
     for (let index = 0; index < 3; index += 1) {
       const ripple = new THREE.Mesh(
-        new THREE.RingGeometry(5.78, 5.82, 96),
+        new THREE.RingGeometry(8.05, 8.12, 96),
         new THREE.MeshBasicMaterial({ color: 0xb9e0d7, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }),
       );
       ripple.rotation.x = -Math.PI / 2;
-      ripple.position.y = -0.205 + index * 0.001;
-      ripple.scale.setScalar(0.96 + index * 0.045);
+      ripple.position.y = -0.125 + index * 0.001;
+      ripple.scale.setScalar(0.96 + index * 0.055);
       this.scene!.add(ripple);
       this.waveRings.push({ mesh: ripple, phase: index / 3 });
     }
@@ -443,13 +472,35 @@ export class IslandSceneService {
 
   private createBoard(state: SceneState): void {
     this.tileMeshes.length = 0;
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.5, 7.8, 0.32, 64),
-      new THREE.MeshStandardMaterial({ color: 0x655f4c, roughness: 0.92 }),
+    this.waterTiles.length = 0;
+
+    // Island base strictly tucked underneath the 10x10 grid so water surrounds it cleanly
+    const islandBed = new THREE.Mesh(
+      new THREE.BoxGeometry(11.16, 0.28, 11.16),
+      new THREE.MeshStandardMaterial({ color: 0x5c645a, roughness: 0.92 }),
     );
-    base.position.y = -0.06;
-    base.receiveShadow = true;
-    this.scene!.add(base);
+    islandBed.position.y = -0.04;
+    islandBed.receiveShadow = true;
+    this.scene!.add(islandBed);
+
+    // Animated water tiles surrounding the 10x10 island in a circular apron
+    const waterTileGeo = new THREE.BoxGeometry(1.04, 0.07, 1.04);
+    const waterTileMatA = new THREE.MeshStandardMaterial({ color: 0x2a7f91, roughness: 0.22, metalness: 0.16 });
+    const waterTileMatB = new THREE.MeshStandardMaterial({ color: 0x31899c, roughness: 0.22, metalness: 0.16 });
+    for (let row = -2; row <= GRID_SIZE + 1; row += 1) {
+      for (let col = -2; col <= GRID_SIZE + 1; col += 1) {
+        if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) continue;
+        if (Math.hypot(col - CENTER_INDEX, row - CENTER_INDEX) > 7.15) continue;
+        const baseX = (col - CENTER_INDEX) * 1.12;
+        const baseZ = (row - CENTER_INDEX) * 1.12;
+        const baseY = 0.08;
+        const mesh = new THREE.Mesh(waterTileGeo, (row + col) % 2 === 0 ? waterTileMatA : waterTileMatB);
+        mesh.position.set(baseX, baseY, baseZ);
+        mesh.receiveShadow = true;
+        this.scene!.add(mesh);
+        this.waterTiles.push({ mesh, baseX, baseZ, baseY });
+      }
+    }
     for (const row of state.grid) for (const tile of row) {
       const height = TERRAINS[tile.terrain].height;
       const mesh = new THREE.Mesh(
@@ -502,10 +553,13 @@ export class IslandSceneService {
 
   private clearBuildings(): void {
     this.buildingLayer.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.geometry.dispose();
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      materials.forEach((material) => material.dispose());
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach((material) => material.dispose());
+      } else if (object instanceof THREE.Sprite) {
+        object.material.dispose();
+      }
     });
     this.buildingLayer.clear();
     this.entranceAnimations.length = 0;
