@@ -1,14 +1,29 @@
 import { Injectable, signal } from '@angular/core';
 import { RESOURCES, TERRAINS } from './game-data';
-import { DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS, LIGHTHOUSE_UPGRADE_TECHS } from './duel-data';
-import { DuelCycleStep, DuelGameState, DuelPlayer, DuelPlayerId, DuelResources, DuelTile } from './duel.models';
+import {
+  DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
+  GOAL_REWARD, LIGHTHOUSE_UPGRADE_COSTS, LIGHTHOUSE_UPGRADE_TECHS, STORM_START_DAY,
+} from './duel-data';
+import {
+  DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+} from './duel.models';
 import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
 
 const GRID_SIZE = 10;
 const HAND_SIZE = 5;
+const BASE_ACTIONS = 3;
 const STARTING_RESOURCES: DuelResources = {
   wood: 45, stone: 25, iron: 5, grain: 12, bread: 6, tools: 2, coins: 20, science: 12,
 };
+/** Buildings that never need night upkeep, never get storm damage and cannot be demolished. */
+const FIXTURES: BuildingType[] = ['lighthouse', 'cottage', 'bridge'];
+/** Research that hands over the building card it unlocks, so key buildings never hang on card luck. */
+const TECH_CARDS: Partial<Record<TechKey, BuildingType>> = {
+  border_expedition: 'bridge', iron_smelting: 'smithy', archiving: 'library', crystal_optics: 'alchemy_tower',
+};
+const RESOURCE_KEYS = Object.keys(STARTING_RESOURCES) as ResourceKey[];
+
+interface AiMove { score: number; label: string; run: () => void }
 
 @Injectable({ providedIn: 'root' })
 export class DuelGameService {
@@ -18,6 +33,8 @@ export class DuelGameService {
   get cycleLabel(): string { return DUEL_CYCLE_LABELS[this.state().cycleStep - 1]; }
   get isNight(): boolean { return this.state().cycleStep >= 5; }
   get player(): DuelPlayer { return this.state().players.player; }
+  /** True when storms can damage unlit buildings at the coming/current Natt 2. */
+  get stormsActive(): boolean { return this.state().turnNumber >= STORM_START_DAY; }
 
   terrain(key: TerrainKey) { return TERRAINS[key]; }
 
@@ -28,12 +45,81 @@ export class DuelGameService {
 
   formatCost(cost: ResourceAmounts): string {
     const entries = Object.entries(cost) as [ResourceKey, number][];
-    return entries.length ? entries.map(([key, amount]) => `${amount} ${RESOURCES[key].name}`).join(' · ') : 'Gratis';
+    return entries.length ? entries.map(([key, amount]) => `${Math.ceil(amount)} ${RESOURCES[key].name}`).join(' · ') : 'Gratis';
   }
 
   canAfford(cost: ResourceAmounts, owner: DuelPlayerId = 'player'): boolean {
     return this.hasFunds(this.state().players[owner], cost);
   }
+
+  /** Night upkeep in bread and wood for one night round, grows with the number of buildings. */
+  nightUpkeep(owner: DuelPlayerId = 'player', state: DuelGameState = this.state()): ResourceAmounts {
+    const count = this.workerCount(state, owner);
+    return { bread: 1 + Math.floor(count / 4), wood: 1 + Math.floor(count / 5) };
+  }
+
+  /** Exact change of every resource when the player ends the turn now (production, upkeep, consumption). */
+  forecast(owner: DuelPlayerId = 'player'): DuelResources {
+    const copy = structuredClone(this.state());
+    const before = { ...copy.players[owner].resources };
+    this.collectProduction(copy, owner, false);
+    const after = copy.players[owner].resources;
+    return Object.fromEntries(RESOURCE_KEYS.map((key) => [key, after[key] - before[key]])) as DuelResources;
+  }
+
+  /** Own buildings that will be unlit when night falls (or are unlit now). */
+  unlitBuildings(owner: DuelPlayerId = 'player'): DuelTile[] {
+    const state = this.state();
+    return state.grid.flat().filter((tile) => tile.owner === owner && tile.building
+      && !FIXTURES.includes(tile.building.type) && !this.isProtected(state, tile, owner));
+  }
+
+  damagedBuildings(owner: DuelPlayerId = 'player'): DuelTile[] {
+    return this.state().grid.flat().filter((tile) => tile.owner === owner && !!tile.building?.damaged);
+  }
+
+  /** What the player still needs for the next lighthouse level. */
+  nextStep(owner: DuelPlayerId = 'player'): DuelNextStep | null {
+    const state = this.state();
+    const player = state.players[owner];
+    const level = this.lighthouseLevel(state, owner);
+    if (level >= 6) return null;
+    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1] ?? null;
+    const toRequirements = (cost: ResourceAmounts): DuelRequirement[] => (Object.entries(cost) as [ResourceKey, number][])
+      .map(([key, need]) => ({ key, need, have: player.resources[key] }));
+    return {
+      level: level + 1,
+      tech,
+      techDone: !tech || !!player.techs[tech],
+      techCost: tech ? toRequirements(DUEL_TECHS[tech].cost) : [],
+      upgradeCost: toRequirements(LIGHTHOUSE_UPGRADE_COSTS[level + 1]),
+    };
+  }
+
+  /** What a building yields in one day round, with every bonus applied. */
+  buildingOutput(row: number, column: number): ResourceAmounts {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    if (!tile?.building || !tile.owner || (tile.building.type === 'bridge' && tile.column === 5)) return {};
+    const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner === 'cpu' ? DIFFICULTIES[state.difficulty].production : 1);
+    return Object.fromEntries((Object.entries(DUEL_BUILDINGS[tile.building.type].produces ?? {}) as [ResourceKey, number][])
+      .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
+  }
+
+  /** Number of tiles where the player could build this card type now (ignores cost). */
+  siteCount(type: BuildingType): number {
+    const state = this.state();
+    const definition = DUEL_BUILDINGS[type];
+    if (definition.requiresTech && !state.players.player.techs[definition.requiresTech]) return 0;
+    if (type === 'bridge') {
+      if (!this.hasBuiltBuilding(state, 'player', 'smithy')) return 0;
+      return state.grid.filter((row) => !row[4].building && !row[5].building && this.isAdjacentToBuilt(state, row[4].row, 4, 'player')).length;
+    }
+    return state.grid.flat().filter((tile) => !tile.building && definition.terrains.includes(tile.terrain)
+      && this.isAdjacentToBuilt(state, tile.row, tile.column, 'player')).length;
+  }
+
+  lighthouseLevelOf(owner: DuelPlayerId): number { return this.lighthouseLevel(this.state(), owner); }
 
   canBuildAt(row: number, column: number, cardIndex: number): boolean {
     const state = this.state();
@@ -58,7 +144,7 @@ export class DuelGameService {
       if (tile.owner === 'player') return 'Din kanalbro över till andra sidan.';
       return 'Vattenkanal mellan halvorna. Forska Brobygge och bygg en bro från strandkanten.';
     }
-    if (tile.building && tile.owner === 'player') return 'Din byggnad.';
+    if (tile.building && tile.owner === 'player') return tile.building.damaged ? 'Din byggnad är stormskadad.' : 'Din byggnad.';
     if (!this.isAdjacentToBuilt(state, row, column, 'player')) {
       return 'Måste ansluta rakt (upp, ner, vänster, höger) till fyrtorn, stuga eller din byggnad.';
     }
@@ -82,10 +168,7 @@ export class DuelGameService {
 
   upgradeCostAt(row: number, column: number): ResourceAmounts {
     const building = this.state().grid[row]?.[column]?.building;
-    if (!building) return {};
-    return building.type === 'lighthouse'
-      ? { wood: 18 * building.level, stone: 14 * building.level, coins: 10 * building.level }
-      : { wood: 12 * building.level, stone: 8 * building.level };
+    return building ? this.upgradeCostFor(building.type, building.level) : {};
   }
 
   requiredTechForUpgradeAt(row: number, column: number): TechKey | null {
@@ -118,11 +201,28 @@ export class DuelGameService {
     }
     const cost = this.upgradeCostAt(row, column);
     if (!this.hasFunds(state.players.player, cost)) return this.fail(`Behöver ${this.formatCost(cost)} för att uppgradera.`);
-    this.pay(state.players.player, cost);
-    building.level += 1;
-    state.players.player.actionsRemaining -= 1;
+    this.upgradeFor(state, tile, 'player');
     this.checkGoals(state, 'player');
     this.status.set(`${DUEL_BUILDINGS[building.type].name} uppgraderades till nivå ${building.level}.`);
+    this.publish(state);
+    return true;
+  }
+
+  repairCostAt(row: number, column: number): ResourceAmounts {
+    const building = this.state().grid[row]?.[column]?.building;
+    return building ? this.repairCostFor(building.type) : {};
+  }
+
+  /** Repairs a storm-damaged building. Costs resources but no action. */
+  repairAt(row: number, column: number): boolean {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    if (state.phase !== 'player' || !tile?.building?.damaged || tile.owner !== 'player') return false;
+    const cost = this.repairCostFor(tile.building.type);
+    if (!this.hasFunds(state.players.player, cost)) return this.fail(`Reparationen kräver ${this.formatCost(cost)}.`);
+    this.pay(state.players.player, cost);
+    tile.building.damaged = false;
+    this.status.set(`${DUEL_BUILDINGS[tile.building.type].name} är reparerad.`);
     this.publish(state);
     return true;
   }
@@ -160,14 +260,10 @@ export class DuelGameService {
     if (player.techs[key]) return false;
     const cost = DUEL_TECHS[key].cost;
     if (!this.hasFunds(player, cost)) return this.fail(`Otillräckliga resurser: ${this.formatCost(cost)}.`);
-    this.pay(player, cost);
-    player.techs[key] = true;
-    player.actionsRemaining -= 1;
-    if (key === 'border_expedition' && !player.hand.some((card) => card.buildingType === 'bridge')) {
-      player.hand[0] = { id: this.createId(), buildingType: 'bridge' };
-    }
+    this.researchFor(state, key, 'player');
     this.checkGoals(state, 'player');
-    this.status.set(key === 'border_expedition' ? 'Brobygge utforskad. Kanalbro tillagd i handen.' : `${DUEL_TECHS[key].name} är nu utforskad.`);
+    const card = TECH_CARDS[key];
+    this.status.set(card ? `${DUEL_TECHS[key].name} utforskad. ${DUEL_BUILDINGS[card].name} lades i handen.` : `${DUEL_TECHS[key].name} är nu utforskad.`);
     this.publish(state);
     return true;
   }
@@ -176,21 +272,17 @@ export class DuelGameService {
     const state = this.state();
     const player = state.players.player;
     if (state.phase !== 'player' || player.actionsRemaining < 1) return void this.fail('Inga handlingar kvar den här rundan.');
-    const index = player.ships.findIndex((ship) => ship.id === id);
-    if (index < 0) return;
-    const ship = player.ships[index];
+    const ship = player.ships.find((candidate) => candidate.id === id);
+    if (!ship) return;
     if (!this.hasFunds(player, ship.request)) return void this.fail(`Saknar varor till ${ship.name}.`);
-    this.pay(player, ship.request);
-    const hasHarbor = state.grid.flat().some((tile) => tile.owner === 'player' && tile.building?.type === 'harbor');
-    const navBonus = player.techs.coastal_navigation ? 1.2 : 1;
-    for (const [key, amount] of Object.entries(ship.reward) as [ResourceKey, number][]) {
-      player.resources[key] += Math.round(amount * (hasHarbor ? 1.3 : 1) * navBonus);
-    }
-    player.shipsFulfilled += 1;
-    player.ships[index] = this.createShipOrder();
-    player.actionsRemaining -= 1;
+    this.shipFor(state, ship.id, 'player');
     this.status.set(`Leveransen till ${ship.name} är klar.`);
     this.publish(state);
+  }
+
+  /** Reward the player would get from a ship right now, including harbour and navigation bonuses. */
+  shipReward(ship: ShipOrder, owner: DuelPlayerId = 'player'): ResourceAmounts {
+    return this.shipRewardIn(this.state(), ship, owner);
   }
 
   endTurn(discardIndices: number[] = []): boolean {
@@ -206,32 +298,24 @@ export class DuelGameService {
       player.hand = player.hand.filter((_, index) => !discardSet.has(index));
     }
     state.phase = 'cpu';
-    this.collectProduction(state, 'player');
+    state.roundReport = this.collectProduction(state, 'player', true);
     this.checkGoals(state, 'player');
-    if (!state.winner) {
-      state.players.cpu.actionsRemaining = 3;
-      for (let action = 0; action < 3 && state.players.cpu.actionsRemaining > 0; action += 1) {
-        if (!this.takeCpuAction(state)) state.players.cpu.actionsRemaining = 0;
-        this.checkGoals(state, 'cpu');
-        if (state.winner) break;
-      }
-      this.collectProduction(state, 'cpu');
-      this.checkGoals(state, 'cpu');
-    }
+    state.cpuLog = [];
+    if (!state.winner) this.runCpuTurn(state);
     if (!state.winner) {
       state.cycleStep = (state.cycleStep % 6 + 1) as DuelCycleStep;
       if (state.cycleStep === 1) state.turnNumber += 1;
       while (player.hand.length < HAND_SIZE) player.hand.push(this.drawCard(player.techs));
       while (state.players.cpu.hand.length < HAND_SIZE) state.players.cpu.hand.push(this.drawCard(state.players.cpu.techs));
-      player.actionsRemaining = 3;
-      state.players.cpu.actionsRemaining = 3;
+      player.actionsRemaining = BASE_ACTIONS;
+      state.players.cpu.actionsRemaining = BASE_ACTIONS;
       state.phase = 'player';
       const drawNote = uniqueIndices.length > 0 ? ` ${uniqueIndices.length} nya kort dragna.` : '';
-      this.status.set(
-        state.cycleStep === 5
-          ? `Natten faller. Stugans ljus tänds — skydda byggnader och säkra proviant.${drawNote}`
-          : `CPU:s tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}`,
-      );
+      let message = `CPU:s tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}`;
+      if (state.cycleStep === 4) message = `Skymning. Natten kräver ${this.formatCost(this.nightUpkeep('player', state))} per runda.${drawNote}`;
+      if (state.cycleStep === 5) message = `Natten faller. Bara upplysta byggnader arbetar.${drawNote}`;
+      if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
+      this.status.set(message);
     } else {
       state.phase = 'ended';
       this.status.set(state.winner === 'player' ? 'Du vann expeditionen!' : 'CPU slutförde expeditionen först.');
@@ -241,9 +325,9 @@ export class DuelGameService {
     return true;
   }
 
-  startNewMatch(): void {
-    this.state.set(this.createFreshState());
-    this.status.set('Ny expedition. Bygg vidare från ditt fyrtorn och din stuga.');
+  startNewMatch(difficulty: DuelDifficulty = this.state().difficulty): void {
+    this.state.set(this.createFreshState(difficulty));
+    this.status.set(`Ny expedition på nivå ${DIFFICULTIES[difficulty].label}. Bygg vidare från ditt fyrtorn och din stuga.`);
     this.persist();
   }
 
@@ -252,19 +336,20 @@ export class DuelGameService {
       const saved = localStorage.getItem(DUEL_SAVE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as DuelGameState;
-        if (parsed.grid?.length === GRID_SIZE && parsed.players?.player?.hand?.length && parsed.players?.cpu) return parsed;
+        if (parsed.grid?.length === GRID_SIZE && parsed.players?.player?.hand?.length && parsed.players?.cpu && parsed.difficulty) return parsed;
       }
     } catch {
       // A damaged or unavailable save starts a fresh match.
     }
-    return this.createFreshState();
+    return this.createFreshState('normal');
   }
 
-  private createFreshState(): DuelGameState {
+  private createFreshState(difficulty: DuelDifficulty): DuelGameState {
     return {
-      cycleStep: 1, turnNumber: 1, phase: 'player', winner: null,
+      cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty,
       players: { player: this.createPlayer(), cpu: this.createPlayer() },
       grid: this.generateGrid(), lastMove: 'Expeditionen har börjat.',
+      cpuLog: [], cpuTempo: '', roundReport: [],
     };
   }
 
@@ -273,8 +358,8 @@ export class DuelGameService {
     return {
       resources: { ...STARTING_RESOURCES }, techs,
       hand: Array.from({ length: HAND_SIZE }, () => this.drawCard(techs)),
-      ships: [this.createShipOrder(), this.createShipOrder()], shipsFulfilled: 0,
-      goalIndex: 0, actionsRemaining: 3,
+      ships: [this.createShipOrder(0), this.createShipOrder(0)], shipsFulfilled: 0,
+      goalIndex: 0, actionsRemaining: BASE_ACTIONS,
     };
   }
 
@@ -335,16 +420,20 @@ export class DuelGameService {
 
   private drawCard(techs: Partial<Record<TechKey, boolean>>): GameCard {
     const pool: BuildingType[] = ['woodcutter', 'quarry', 'wheat_farm', 'windmill', 'bakery', 'harbor'];
-    if (techs.iron_smelting) pool.push('iron_mine', 'smithy');
+    if (techs.iron_smelting) pool.push('iron_mine', 'smithy', 'iron_mine');
     if (techs.archiving) pool.push('library');
     if (techs.crystal_optics) pool.push('alchemy_tower');
     if (techs.border_expedition) pool.push('bridge');
     return { id: this.createId(), buildingType: pool[Math.floor(Math.random() * pool.length)] };
   }
 
-  private createShipOrder(): ShipOrder {
+  /** Ship orders grow with the owner's stage so trade stays worth an action all game. */
+  private createShipOrder(goalIndex: number): ShipOrder {
     const order = DUEL_SHIP_ORDERS[Math.floor(Math.random() * DUEL_SHIP_ORDERS.length)];
-    return { ...order, request: { ...order.request }, reward: { ...order.reward }, id: Math.floor(Math.random() * 1_000_000_000), secondsLeft: 0 };
+    const scale = 1 + goalIndex * 0.3;
+    const scaled = (amounts: ResourceAmounts) => Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][])
+      .map(([key, amount]) => [key, Math.round(amount * scale)])) as ResourceAmounts;
+    return { ...order, request: scaled(order.request), reward: scaled(order.reward), id: Math.floor(Math.random() * 1_000_000_000), secondsLeft: 0 };
   }
 
   private createId(): string { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
@@ -359,6 +448,25 @@ export class DuelGameService {
 
   private hasBuiltBuilding(state: DuelGameState, owner: DuelPlayerId, type: BuildingType): boolean {
     return state.grid.flat().some((tile) => tile.owner === owner && tile.building?.type === type);
+  }
+
+  private workerCount(state: DuelGameState, owner: DuelPlayerId): number {
+    return state.grid.flat().filter((tile) => tile.owner === owner && tile.building && !FIXTURES.includes(tile.building.type)).length;
+  }
+
+  private lighthouseLevel(state: DuelGameState, owner: DuelPlayerId): number {
+    return state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'lighthouse')?.building?.level ?? 1;
+  }
+
+  private upgradeCostFor(type: BuildingType, level: number): ResourceAmounts {
+    if (type === 'lighthouse') return { ...(LIGHTHOUSE_UPGRADE_COSTS[level + 1] ?? {}) };
+    return level >= 2 ? { wood: 12 * level, stone: 8 * level, tools: level } : { wood: 12, stone: 8 };
+  }
+
+  private repairCostFor(type: BuildingType): ResourceAmounts {
+    const cost: ResourceAmounts = {};
+    for (const [key, amount] of Object.entries(DUEL_BUILDINGS[type].cost) as [ResourceKey, number][]) cost[key] = Math.ceil(amount * 0.3);
+    return Object.keys(cost).length ? cost : { wood: 4 };
   }
 
   private canBuildTypeIn(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): boolean {
@@ -401,6 +509,43 @@ export class DuelGameService {
     return true;
   }
 
+  private upgradeFor(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): void {
+    const building = tile.building!;
+    this.pay(state.players[owner], this.upgradeCostFor(building.type, building.level));
+    building.level += 1;
+    building.damaged = false;
+    state.players[owner].actionsRemaining -= 1;
+  }
+
+  private researchFor(state: DuelGameState, key: TechKey, owner: DuelPlayerId): void {
+    const player = state.players[owner];
+    this.pay(player, DUEL_TECHS[key].cost);
+    player.techs[key] = true;
+    player.actionsRemaining -= 1;
+    const unlockedCard = TECH_CARDS[key];
+    if (unlockedCard && !player.hand.some((card) => card.buildingType === unlockedCard)) {
+      player.hand.push({ id: this.createId(), buildingType: unlockedCard });
+    }
+  }
+
+  private shipFor(state: DuelGameState, id: number, owner: DuelPlayerId): void {
+    const player = state.players[owner];
+    const index = player.ships.findIndex((ship) => ship.id === id);
+    const ship = player.ships[index];
+    const reward = this.shipRewardIn(state, ship, owner);
+    this.pay(player, ship.request);
+    for (const [key, amount] of Object.entries(reward) as [ResourceKey, number][]) player.resources[key] += amount;
+    player.shipsFulfilled += 1;
+    player.ships[index] = this.createShipOrder(player.goalIndex);
+    player.actionsRemaining -= 1;
+  }
+
+  private shipRewardIn(state: DuelGameState, ship: ShipOrder, owner: DuelPlayerId): ResourceAmounts {
+    const multiplier = (this.hasBuiltBuilding(state, owner, 'harbor') ? 1.3 : 1) * (state.players[owner].techs.coastal_navigation ? 1.2 : 1);
+    return Object.fromEntries((Object.entries(ship.reward) as [ResourceKey, number][])
+      .map(([key, amount]) => [key, Math.round(amount * multiplier)])) as ResourceAmounts;
+  }
+
   private buildFailure(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): string {
     const definition = DUEL_BUILDINGS[type];
     if (tile.building) return 'Rutan är redan bebyggd.';
@@ -421,31 +566,79 @@ export class DuelGameService {
     return `Otillräckliga resurser: ${this.formatCost(definition.cost)}.`;
   }
 
-  private collectProduction(state: DuelGameState, owner: DuelPlayerId): void {
+  /**
+   * Runs one round of production for an owner. At night every building needs upkeep, unlit
+   * buildings rest, and from dygn 3 the Natt 2 storm damages unlit buildings. Returns a report.
+   */
+  private collectProduction(state: DuelGameState, owner: DuelPlayerId, applyStorm: boolean): string[] {
     const player = state.players[owner];
     const night = state.cycleStep >= 5;
+    const report: string[] = [];
     let supplied = true;
     if (night) {
-      supplied = this.hasFunds(player, { bread: 1, wood: 1 });
-      if (supplied) this.pay(player, { bread: 1, wood: 1 });
+      const upkeep = this.nightUpkeep(owner, state);
+      supplied = this.hasFunds(player, upkeep);
+      if (supplied) {
+        this.pay(player, upkeep);
+        report.push(`Nattproviant: −${this.formatCost(upkeep)}.`);
+      } else {
+        report.push(`Proviant saknades (${this.formatCost(upkeep)}). Hela nattskiftet stod still.`);
+      }
     }
+    const productionBoost = owner === 'cpu' ? DIFFICULTIES[state.difficulty].production : 1;
+    let resting = 0;
+    let damagedNow = 0;
+    const stalled = new Set<string>();
     for (const tile of state.grid.flat()) {
       const building = tile.building;
       if (!building || tile.owner !== owner) continue;
       if (building.type === 'bridge' && tile.column === 5) continue;
-      const protectedAtNight = this.isProtected(state, tile, owner);
-      if (night && (!protectedAtNight || !supplied)) continue;
+      const lit = this.isProtected(state, tile, owner);
+      if (night && (!lit || !supplied)) {
+        if (!FIXTURES.includes(building.type)) resting += 1;
+        if (applyStorm && state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !lit && !FIXTURES.includes(building.type) && !building.damaged) {
+          building.damaged = true;
+          damagedNow += 1;
+        }
+        continue;
+      }
       const definition = DUEL_BUILDINGS[building.type];
       const levelMultiplier = 1 + (building.level - 1) * 0.35;
-      const focusMultiplier = night && ['library', 'smithy', 'bakery', 'cottage'].includes(building.type) ? 1.25 : 1;
-      const veinMultiplier = player.techs.deep_veins && ['quarry', 'iron_mine'].includes(building.type) ? 1.35 : 1;
       const consumption = this.scale(definition.consumes ?? {}, levelMultiplier);
-      if (!this.hasFunds(player, consumption)) continue;
+      if (!this.hasFunds(player, consumption)) {
+        stalled.add(definition.name);
+        continue;
+      }
       this.pay(player, consumption);
+      const multiplier = this.outputMultiplier(state, tile, owner, night) * productionBoost;
       for (const [key, amount] of Object.entries(definition.produces ?? {}) as [ResourceKey, number][]) {
-        player.resources[key] += amount * levelMultiplier * focusMultiplier * veinMultiplier;
+        player.resources[key] += Math.round(amount * multiplier * 10) / 10;
       }
     }
+    if (stalled.size) report.push(`Råvaror saknades: ${Array.from(stalled).join(', ')} stod still.`);
+    if (night && resting > 0) report.push(`${resting} byggnader vilade i mörkret.`);
+    if (damagedNow > 0) report.push(`Stormen skadade ${damagedNow} oupplysta byggnader (−50 % tills de repareras).`);
+    return report;
+  }
+
+  /** Level, research, terrain, windmill, night focus and damage multipliers for one building. */
+  private outputMultiplier(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId, night: boolean): number {
+    const building = tile.building!;
+    const type = building.type;
+    const level = 1 + (building.level - 1) * 0.35;
+    const focus = night && ['library', 'smithy', 'bakery', 'cottage'].includes(type) ? 1.25 : 1;
+    const veins = state.players[owner].techs.deep_veins && ['quarry', 'iron_mine'].includes(type) ? 1.35 : 1;
+    const terrain = ['quarry', 'iron_mine'].includes(type) && tile.terrain === 'iron_vein' ? 1.3 : 1;
+    const windmill = ['wheat_farm', 'bakery'].includes(type) && this.hasNeighbor(state, tile, owner, 'windmill') ? 1.25 : 1;
+    const damage = building.damaged ? 0.5 : 1;
+    return level * focus * veins * terrain * windmill * damage;
+  }
+
+  private hasNeighbor(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId, type: BuildingType): boolean {
+    return [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dr, dc]) => {
+      const neighbor = state.grid[tile.row + dr]?.[tile.column + dc];
+      return neighbor?.owner === owner && neighbor.building?.type === type;
+    });
   }
 
   private isProtected(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): boolean {
@@ -460,85 +653,222 @@ export class DuelGameService {
       && Math.abs(source.row - tile.row) <= 1 && Math.abs(source.column - tile.column) <= 1);
   }
 
-  private takeCpuAction(state: DuelGameState): boolean {
+  // ---------------------------------------------------------------------------
+  // CPU
+  // ---------------------------------------------------------------------------
+
+  /** Adaptive tempo: the CPU gets an extra action when it trails and may ease off when it leads. */
+  private cpuActionsFor(state: DuelGameState): { actions: number; tempo: string } {
+    const profile = DIFFICULTIES[state.difficulty];
+    const lead = state.players.cpu.goalIndex - state.players.player.goalIndex;
+    if (lead < 0 && profile.catchUpAction) return { actions: BASE_ACTIONS + 1, tempo: 'CPU ligger efter och pressar på med en extra handling.' };
+    if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: BASE_ACTIONS - 1, tempo: 'CPU leder och tar det lugnare.' };
+    return { actions: BASE_ACTIONS, tempo: '' };
+  }
+
+  private runCpuTurn(state: DuelGameState): void {
     const cpu = state.players.cpu;
-    const hasBuilding = (type: BuildingType) => this.hasBuiltBuilding(state, 'cpu', type);
-    const findSite = (type: BuildingType, preferLeft = false) => {
-      const sites = state.grid.flat().filter((tile) => this.canBuildTypeIn(state, tile, type, 'cpu'));
-      if (!sites.length) return undefined;
-      return preferLeft ? sites.sort((a, b) => a.column - b.column)[0] : sites[0];
-    };
-    const tryResearch = (key: TechKey) => {
-      if (cpu.techs[key] || !this.hasFunds(cpu, DUEL_TECHS[key].cost)) return false;
-      this.pay(cpu, DUEL_TECHS[key].cost);
-      cpu.techs[key] = true;
-      if (key === 'border_expedition' && !cpu.hand.some((card) => card.buildingType === 'bridge')) {
-        cpu.hand[0] = { id: this.createId(), buildingType: 'bridge' };
-      }
-      cpu.actionsRemaining -= 1;
-      return true;
-    };
+    const { actions, tempo } = this.cpuActionsFor(state);
+    state.cpuTempo = tempo;
+    cpu.actionsRemaining = actions;
+    for (let step = 0; step < actions + 2 && cpu.actionsRemaining > 0; step += 1) {
+      this.repairForAi(state, 'cpu');
+      if (!this.takeAiAction(state, 'cpu')) break;
+      this.checkGoals(state, 'cpu');
+      if (state.winner) return;
+    }
+    this.repairForAi(state, 'cpu');
+    const discards = this.aiDiscards(state, 'cpu');
+    if (discards.length) {
+      const discardSet = new Set(discards);
+      cpu.hand = cpu.hand.filter((_, index) => !discardSet.has(index));
+      state.cpuLog.push(`Bytte ${discards.length} kort.`);
+    }
+    this.collectProduction(state, 'cpu', true);
+    cpu.actionsRemaining = 0;
+    this.checkGoals(state, 'cpu');
+  }
 
-    const lighthouse = state.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse');
-    if (lighthouse?.building && lighthouse.building.level < 6) {
-      const nextLevel = lighthouse.building.level + 1;
-      const reqTech = LIGHTHOUSE_UPGRADE_TECHS[nextLevel];
-      if (reqTech && !cpu.techs[reqTech] && tryResearch(reqTech)) return true;
-      if (!reqTech || cpu.techs[reqTech]) {
-        const cost = { wood: 18 * lighthouse.building.level, stone: 14 * lighthouse.building.level, coins: 10 * lighthouse.building.level };
-        if (this.hasFunds(cpu, cost)) {
-          this.pay(cpu, cost);
-          lighthouse.building.level += 1;
-          cpu.actionsRemaining -= 1;
-          return true;
+  private repairForAi(state: DuelGameState, owner: DuelPlayerId): void {
+    const player = state.players[owner];
+    for (const tile of state.grid.flat()) {
+      if (tile.owner !== owner || !tile.building?.damaged) continue;
+      const cost = this.repairCostFor(tile.building.type);
+      if (!this.hasFunds(player, cost)) continue;
+      this.pay(player, cost);
+      tile.building.damaged = false;
+      if (owner === 'cpu') state.cpuLog.push(`Reparerade ${DUEL_BUILDINGS[tile.building.type].name}.`);
+    }
+  }
+
+  /** How badly the owner needs each resource right now, given its next lighthouse step and the coming night. */
+  private resourceNeeds(state: DuelGameState, owner: DuelPlayerId): Record<ResourceKey, number> {
+    const player = state.players[owner];
+    const level = this.lighthouseLevel(state, owner);
+    const target: ResourceAmounts = {};
+    const add = (cost: ResourceAmounts, weight = 1) => {
+      for (const [key, amount] of Object.entries(cost) as [ResourceKey, number][]) target[key] = (target[key] ?? 0) + amount * weight;
+    };
+    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
+    if (tech && !player.techs[tech]) add(DUEL_TECHS[tech].cost);
+    if (level < 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 1]);
+    // Look one step further ahead so producers are ready in time.
+    if (level + 2 <= 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 2], 0.5);
+    const upkeep = this.nightUpkeep(owner, state);
+    add(upkeep, 3);
+    const needs = {} as Record<ResourceKey, number>;
+    for (const key of RESOURCE_KEYS) {
+      const want = target[key] ?? 0;
+      needs[key] = want <= 0 ? 0 : Math.max(0, want - player.resources[key]) / want;
+    }
+    // Refined goods pull on their inputs: bakeries eat grain, smithies eat iron and wood.
+    const income = this.dayIncome(state, owner);
+    if (needs.bread > 0 && income.grain < 4) needs.grain = Math.max(needs.grain, needs.bread);
+    if (needs.tools > 0 && income.iron < 3) needs.iron = Math.max(needs.iron, needs.tools);
+    return needs;
+  }
+
+  /** Net resources per day round, without night rules. */
+  private dayIncome(state: DuelGameState, owner: DuelPlayerId): DuelResources {
+    const copy = structuredClone(state);
+    copy.cycleStep = 1;
+    const before = { ...copy.players[owner].resources };
+    this.collectProduction(copy, owner, false);
+    return Object.fromEntries(RESOURCE_KEYS.map((key) => [key, copy.players[owner].resources[key] - before[key]])) as DuelResources;
+  }
+
+  private productionValue(state: DuelGameState, owner: DuelPlayerId, type: BuildingType, tile: DuelTile, needs: Record<ResourceKey, number>): number {
+    const definition = DUEL_BUILDINGS[type];
+    let value = 0;
+    for (const [key, amount] of Object.entries(definition.produces ?? {}) as [ResourceKey, number][]) value += amount * (0.25 + needs[key] * 2);
+    for (const [key, amount] of Object.entries(definition.consumes ?? {}) as [ResourceKey, number][]) value -= amount * (0.2 + needs[key]);
+    if ((type === 'iron_mine' || type === 'quarry') && tile.terrain === 'iron_vein') value *= 1.3;
+    if (['wheat_farm', 'bakery'].includes(type) && this.hasNeighbor(state, tile, owner, 'windmill')) value *= 1.25;
+    if (this.isProtected(state, tile, owner)) value *= 1.25;
+    return value;
+  }
+
+  /** Picks and performs the best action for an owner. Returns false when nothing useful can be done. */
+  private takeAiAction(state: DuelGameState, owner: DuelPlayerId): boolean {
+    const player = state.players[owner];
+    if (player.actionsRemaining < 1) return false;
+    const moves: AiMove[] = [];
+    const needs = this.resourceNeeds(state, owner);
+    const level = this.lighthouseLevel(state, owner);
+    const lighthouseTile = state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'lighthouse');
+    const nextTech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
+    const log = (text: string) => { if (owner === 'cpu') state.cpuLog.push(text); };
+
+    if (lighthouseTile && level < 6 && (!nextTech || player.techs[nextTech]) && this.hasFunds(player, LIGHTHOUSE_UPGRADE_COSTS[level + 1])) {
+      moves.push({ score: 1000, label: `Uppgraderade fyrtornet till nivå ${level + 1}.`, run: () => this.upgradeFor(state, lighthouseTile, owner) });
+    }
+
+    // Research: the lighthouse tech comes first, enabling techs follow when their buildings are needed.
+    const techValue: Partial<Record<TechKey, number>> = {
+      iron_smelting: 60 + (needs.iron + needs.tools) * 40,
+      deep_veins: level >= 3 ? 20 + (needs.stone + needs.iron) * 25 : 0,
+      coastal_navigation: player.shipsFulfilled >= 2 ? 18 : 0,
+      crystal_optics: level >= 4 ? 18 : 0,
+      border_expedition: this.hasBuiltBuilding(state, owner, 'smithy') && this.openSites(state, owner) < 6 ? 35 : 0,
+      archiving: 25 + needs.science * 20,
+    };
+    if (nextTech && !player.techs[nextTech]) techValue[nextTech] = 900;
+    for (const [key, value] of Object.entries(techValue) as [TechKey, number][]) {
+      if (!value || player.techs[key] || !this.hasFunds(player, DUEL_TECHS[key].cost)) continue;
+      moves.push({ score: value, label: `Forskade ${DUEL_TECHS[key].name}.`, run: () => this.researchFor(state, key, owner) });
+    }
+
+    // Building from the hand on the best available site.
+    const night = state.cycleStep >= 4;
+    player.hand.forEach((card, index) => {
+      const type = card.buildingType;
+      if (type === 'bridge') {
+        const tile = [5, 4, 6, 3, 7, 2, 8, 1, 9, 0].map((row) => state.grid[row][owner === 'cpu' ? 5 : 4])
+          .find((candidate) => this.canBuildTypeIn(state, candidate, 'bridge', owner));
+        if (tile && this.openSites(state, owner) < 6) {
+          moves.push({ score: 40, label: 'Byggde Kanalbro över kanalen.', run: () => { this.buildFor(state, tile, 'bridge', owner); player.hand[index] = this.drawCard(player.techs); } });
         }
+        return;
       }
+      let best: { tile: DuelTile; value: number } | null = null;
+      for (const tile of state.grid.flat()) {
+        if (!this.canBuildTypeIn(state, tile, type, owner)) continue;
+        let value = this.productionValue(state, owner, type, tile, needs);
+        if (night && !this.isProtected(state, tile, owner)) value *= 0.7;
+        value -= Math.abs(tile.row - 5) * 0.05;
+        if (!best || value > best.value) best = { tile, value };
+      }
+      if (best) {
+        const site = best.tile;
+        const upkeepPenalty = (this.workerCount(state, owner) + 1) % 4 === 0 ? 3 : 0;
+        const costWeight = (Object.entries(DUEL_BUILDINGS[type].cost) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * needs[key] * 0.5, 0);
+        moves.push({
+          score: best.value * 4 - costWeight - upkeepPenalty,
+          label: `Byggde ${DUEL_BUILDINGS[type].name}.`,
+          run: () => { this.buildFor(state, site, type, owner); player.hand[index] = this.drawCard(player.techs); },
+        });
+      }
+    });
+
+    // Upgrade the producer of the scarcest resource.
+    for (const tile of state.grid.flat()) {
+      const building = tile.building;
+      if (tile.owner !== owner || !building || FIXTURES.includes(building.type)) continue;
+      if (building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) continue;
+      const cost = this.upgradeCostFor(building.type, building.level);
+      if (!this.hasFunds(player, cost)) continue;
+      const value = this.productionValue(state, owner, building.type, tile, needs) * 0.35;
+      moves.push({ score: value * 4 - 4, label: `Uppgraderade ${DUEL_BUILDINGS[building.type].name}.`, run: () => this.upgradeFor(state, tile, owner) });
     }
 
-    if (!hasBuilding('woodcutter')) {
-      const site = findSite('woodcutter', true);
-      if (site && this.buildFor(state, site, 'woodcutter', 'cpu')) return true;
+    // Ships: worth it when the delivered goods are not needed and the reward is.
+    for (const ship of player.ships) {
+      if (!this.hasFunds(player, ship.request)) continue;
+      const reward = this.shipRewardIn(state, ship, owner);
+      const gain = (Object.entries(reward) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 1.5), 0);
+      const loss = (Object.entries(ship.request) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 2), 0);
+      if (gain > loss) moves.push({ score: gain - loss + 6, label: `Levererade till ${ship.name}.`, run: () => this.shipFor(state, ship.id, owner) });
     }
-    if (!hasBuilding('quarry')) {
-      const site = findSite('quarry', true);
-      if (site && this.buildFor(state, site, 'quarry', 'cpu')) return true;
-    }
-    if (cpu.techs.iron_smelting && !hasBuilding('smithy')) {
-      const site = findSite('smithy', true);
-      if (site && this.buildFor(state, site, 'smithy', 'cpu')) return true;
-    }
-    if (hasBuilding('smithy') && tryResearch('border_expedition')) return true;
-    if (cpu.techs.border_expedition && hasBuilding('smithy') && !hasBuilding('bridge')) {
-      const bridgeSite = [5, 4, 6, 3, 7, 2, 8, 1, 9, 0]
-        .map((row) => state.grid[row][5])
-        .find((tile) => this.canBuildTypeIn(state, tile, 'bridge', 'cpu'));
-      if (bridgeSite && this.buildFor(state, bridgeSite, 'bridge', 'cpu')) return true;
-    }
-    const preferCross = hasBuilding('bridge');
-    for (const type of ['library', 'iron_mine', 'wheat_farm', 'woodcutter', 'quarry', 'windmill', 'bakery', 'harbor'] as BuildingType[]) {
-      const site = findSite(type, preferCross || !hasBuilding('bridge'));
-      if (site && this.buildFor(state, site, type, 'cpu')) return true;
-    }
-    for (const tech of ['beacon_masonry', 'iron_smelting', 'archiving', 'oil_lamps', 'grand_beacon', 'deep_veins', 'coastal_navigation'] as TechKey[]) {
-      if (tryResearch(tech)) return true;
-    }
-    return false;
+
+    const viable = moves.filter((move) => move.score > 0).sort((a, b) => b.score - a.score);
+    if (!viable.length) return false;
+    const mistake = owner === 'cpu' && viable.length > 1 && viable[0].score < 900 && Math.random() < DIFFICULTIES[state.difficulty].mistakeChance;
+    const chosen = mistake ? viable[1] : viable[0];
+    chosen.run();
+    log(chosen.label);
+    return true;
+  }
+
+  private openSites(state: DuelGameState, owner: DuelPlayerId): number {
+    return state.grid.flat().filter((tile) => !tile.building && tile.terrain !== 'canal' && this.isAdjacentToBuilt(state, tile.row, tile.column, owner)).length;
+  }
+
+  /** Cards the AI would rather swap: unbuildable or currently useless ones (max two). */
+  private aiDiscards(state: DuelGameState, owner: DuelPlayerId): number[] {
+    const player = state.players[owner];
+    const needs = this.resourceNeeds(state, owner);
+    return player.hand
+      .map((card, index) => {
+        const definition = DUEL_BUILDINGS[card.buildingType];
+        const usefulness = (Object.keys(definition.produces ?? {}) as ResourceKey[]).reduce((sum, key) => sum + needs[key], 0);
+        const placeable = card.buildingType === 'bridge' || state.grid.flat().some((tile) => !tile.building
+          && definition.terrains.includes(tile.terrain) && this.isAdjacentToBuilt(state, tile.row, tile.column, owner));
+        const affordable = this.hasFunds(player, definition.cost);
+        return { index, score: (placeable ? 0 : -2) + (affordable ? 0 : -0.6) + usefulness };
+      })
+      .filter((entry) => entry.score < 0.15)
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 2)
+      .map((entry) => entry.index);
   }
 
   private checkGoals(state: DuelGameState, owner: DuelPlayerId): void {
     const player = state.players[owner];
-    const owned = state.grid.flat().filter((tile) => tile.owner === owner && !!tile.building);
-    const lighthouseLevel = owned.find((tile) => tile.building?.type === 'lighthouse')?.building?.level ?? 1;
-    const goalsMet = [
-      lighthouseLevel >= 2,
-      lighthouseLevel >= 3,
-      lighthouseLevel >= 4,
-      lighthouseLevel >= 5,
-      lighthouseLevel >= 6,
-    ];
-    while (goalsMet[player.goalIndex]) {
+    const level = this.lighthouseLevel(state, owner);
+    while (player.goalIndex < DUEL_GOALS.length && level >= player.goalIndex + 2) {
       player.goalIndex += 1;
-      player.resources.coins += 20;
+      for (const [key, amount] of Object.entries(GOAL_REWARD) as [ResourceKey, number][]) player.resources[key] += amount;
+      if (owner === 'cpu') state.cpuLog.push(`Klarade etapp ${player.goalIndex}/5.`);
       if (player.goalIndex >= DUEL_GOALS.length) {
         state.winner = owner;
         state.phase = 'ended';
@@ -564,6 +894,8 @@ export class DuelGameService {
   private publish(state: DuelGameState): void {
     this.state.set({
       ...state,
+      cpuLog: state.cpuLog.slice(),
+      roundReport: state.roundReport.slice(),
       players: {
         player: { ...state.players.player, resources: { ...state.players.player.resources }, hand: state.players.player.hand.slice(), ships: state.players.player.ships.slice(), techs: { ...state.players.player.techs } },
         cpu: { ...state.players.cpu, resources: { ...state.players.cpu.resources }, hand: state.players.cpu.hand.slice(), ships: state.players.cpu.ships.slice(), techs: { ...state.players.cpu.techs } },

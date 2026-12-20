@@ -1,7 +1,7 @@
 import { BuildingDefinition, ResourceKey, TechKey } from './game.models';
-import { DuelBuildingType } from './duel.models';
+import { DuelBuildingType, DuelDifficulty } from './duel.models';
 
-export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v3';
+export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v4';
 
 export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, TechKey>> = {
   2: 'beacon_masonry',
@@ -9,6 +9,44 @@ export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, TechKey>> = {
   4: 'archiving',
   5: 'oil_lamps',
   6: 'grand_beacon',
+};
+
+/**
+ * Cost of upgrading the lighthouse TO the given level. Each step asks for a new
+ * branch of the economy (iron, then tools and bread), so the race never turns
+ * into stockpiling one resource.
+ */
+export const LIGHTHOUSE_UPGRADE_COSTS: Record<number, Partial<Record<ResourceKey, number>>> = {
+  2: { wood: 24, stone: 16, coins: 10 },
+  3: { wood: 40, stone: 34, iron: 16, coins: 22 },
+  4: { stone: 64, iron: 34, tools: 12, bread: 18, coins: 42 },
+  5: { stone: 100, iron: 58, tools: 22, bread: 32, coins: 66 },
+  6: { stone: 180, iron: 110, tools: 48, bread: 64, coins: 130, science: 60 },
+};
+
+/** Reward for each completed stage. */
+export const GOAL_REWARD: Partial<Record<ResourceKey, number>> = { coins: 14, science: 8 };
+
+/** Storms start damaging unlit buildings at Natt 2 from this dygn. */
+export const STORM_START_DAY = 3;
+
+export interface DifficultyProfile {
+  label: string;
+  description: string;
+  /** Multiplier on everything CPU buildings produce. */
+  production: number;
+  /** Chance that the CPU takes its second-best move instead of its best. */
+  mistakeChance: number;
+  /** Extra CPU action when it trails the player by a stage or more. */
+  catchUpAction: boolean;
+  /** One CPU action fewer when it leads the player by this many stages (0 = never). */
+  brakeLead: number;
+}
+
+export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
+  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.78, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
+  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.2, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 
 export const DUEL_GOALS: { title: string; description: string }[] = [
@@ -25,7 +63,7 @@ export const DUEL_BUILDINGS: Record<DuelBuildingType, BuildingDefinition> = {
   lighthouse: { name: 'Fyrtorn', description: 'Skyddar närliggande byggnader om natten. Uppgradera 5 gånger till nivå 6 för seger.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 6, cost: {}, produces: { science: 3 } },
   cottage: { name: 'Fyrvaktarstuga', description: 'Röd svensk stuga med vita knutar vid fyren. Lyser upp med rök ur skorstenen om natten.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 3, cost: {}, produces: { wood: 2, bread: 1 } },
   woodcutter: { name: 'Skogshuggare', description: 'Hämtar timmer från skog och äng.', terrains: ['forest', 'meadow'], cost: { wood: 12 }, produces: { wood: 9 } },
-  quarry: { name: 'Stenbrott', description: 'Bryter sten och järnmalm från berg och järnåder.', terrains: ['mountain', 'iron_vein'], cost: { wood: 12, stone: 4 }, produces: { stone: 7, iron: 2 } },
+  quarry: { name: 'Stenbrott', description: 'Bryter sten och järnmalm från berg och järnåder.', terrains: ['mountain', 'iron_vein'], cost: { wood: 14 }, produces: { stone: 7, iron: 2 } },
   iron_mine: { name: 'Järngruva', description: 'Utvinning av järnmalm.', terrains: ['iron_vein', 'mountain'], requiresTech: 'iron_smelting', cost: { wood: 20, stone: 12 }, produces: { iron: 7 } },
   wheat_farm: { name: 'Veteåker', description: 'Odlar vete på bördig jord och äng.', terrains: ['fertile', 'meadow'], cost: { wood: 12 }, produces: { grain: 8 } },
   windmill: { name: 'Väderkvarn', description: 'Förstärker intilliggande åkrar och bagerier.', terrains: ['meadow', 'fertile', 'coast'], cost: { wood: 18, stone: 8 }, produces: { grain: 4, coins: 2 } },
@@ -44,9 +82,9 @@ export const DUEL_TECHS: Record<TechKey, { name: string; description: string; co
   coastal_navigation: { name: 'Kustnavigation', description: 'Ger +20% högre belöning från alla handelsskepp.', cost: { science: 24, wood: 14, coins: 10 } },
   archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och Fyrtorn nivå 4.', cost: { science: 28, wood: 18, stone: 12 } },
   deep_veins: { name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 32, stone: 18, iron: 8 } },
-  oil_lamps: { name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 5.', cost: { science: 38, iron: 12, tools: 4 } },
+  oil_lamps: { name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 5.', cost: { science: 44, iron: 16, tools: 6 } },
   crystal_optics: { name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 42, iron: 12, tools: 5 } },
-  grand_beacon: { name: 'Mästerfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 52, iron: 16, tools: 7 } },
+  grand_beacon: { name: 'Mästerfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, iron: 30, tools: 14 } },
 };
 
 export const DUEL_SHIP_ORDERS = [

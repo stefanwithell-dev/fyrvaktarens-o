@@ -169,4 +169,65 @@ describe('DuelGameService', () => {
     // minus 1 wood night upkeep; unlit woodcutter at (3,1) produces 0.
     expect(game.player.resources.wood).toBe(woodAfterBuild - 1 + 9 + 2.5);
   });
+
+  it('scales night upkeep with the number of working buildings', () => {
+    expect(game.nightUpkeep()).toEqual({ bread: 1, wood: 1 });
+    game.state.update((state) => {
+      for (let row = 0; row < 8; row += 1) {
+        state.grid[row][0].building = { type: 'woodcutter', level: 1 };
+        state.grid[row][0].owner = 'player';
+      }
+      return state;
+    });
+    expect(game.nightUpkeep()).toEqual({ bread: 3, wood: 2 });
+  });
+
+  it('lets the Natt 2 storm damage unlit buildings from dygn 3 and repairs them for resources without an action', () => {
+    game.state.update((state) => {
+      state.turnNumber = 3;
+      state.cycleStep = 6;
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.grid[0][0].building = { type: 'woodcutter', level: 1 };
+      state.grid[0][0].owner = 'player';
+      return state;
+    });
+    expect(game.isProtectedAt(0, 0)).toBe(false);
+    game.endTurn();
+    expect(game.state().grid[0][0].building?.damaged).toBe(true);
+    expect(game.state().grid[5][2].building?.damaged).toBeFalsy();
+    expect(game.buildingOutput(0, 0)).toEqual({ wood: 4.5 });
+
+    const actions = game.player.actionsRemaining;
+    expect(game.repairAt(0, 0)).toBe(true);
+    expect(game.state().grid[0][0].building?.damaged).toBe(false);
+    expect(game.player.actionsRemaining).toBe(actions);
+  });
+
+  it('describes the next lighthouse step with research and upgrade requirements', () => {
+    const step = game.nextStep();
+    expect(step?.level).toBe(2);
+    expect(step?.tech).toBe('beacon_masonry');
+    expect(step?.techDone).toBe(false);
+    expect(step?.upgradeCost.map((item) => item.key)).toEqual(['wood', 'stone', 'coins']);
+  });
+
+  it('gives a trailing CPU an extra action on normal but not on easy', () => {
+    const service = game as unknown as { cpuActionsFor(state: unknown): { actions: number } };
+    game.state.update((state) => { state.players.player.goalIndex = 2; return state; });
+    expect(service.cpuActionsFor(game.state()).actions).toBe(4);
+    game.startNewMatch('easy');
+    game.state.update((state) => { state.players.cpu.goalIndex = 1; return state; });
+    expect(service.cpuActionsFor(game.state()).actions).toBe(2);
+  });
+
+  it('lets the CPU finish a match on its own without stalling', () => {
+    game.startNewMatch('hard');
+    let rounds = 0;
+    while (!game.state().winner && rounds < 150) {
+      game.endTurn();
+      rounds += 1;
+    }
+    expect(game.state().winner).toBe('cpu');
+    expect(game.state().cpuLog.length).toBeGreaterThan(0);
+  });
 });

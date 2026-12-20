@@ -170,7 +170,7 @@ export class IslandSceneService {
         const key = tile.row * GRID_SIZE + tile.column;
         const signature = `${tile.building.type}:${tile.building.level}`;
         const animate = this.buildingSignatures.get(key) !== signature;
-        this.addBuilding(tile, tile.building.type, tile.building.level, animate);
+        this.addBuilding(tile, tile.building.type, tile.building.level, animate, !!tile.building.damaged);
       } else {
         this.addTerrainDetails(tile);
       }
@@ -530,8 +530,16 @@ export class IslandSceneService {
     }
   }
 
-  private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false): void {
+  private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false, damaged = false): void {
     const group = buildBuildingModel(tile, type, level, this.modelAnimations);
+    if (damaged) {
+      // Storm damage: the building leans and a pile of dark debris lies beside it.
+      group.rotation.z = 0.14;
+      const debris = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13), new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 1 }));
+      debris.position.set(0.3, 0.06, 0.28);
+      debris.castShadow = true;
+      group.add(debris);
+    }
     const baseY = TERRAINS[tile.terrain].height + 0.1;
     const scale = 1 + (level - 1) * 0.08;
     group.scale.setScalar(animate ? scale * 0.08 : scale);
@@ -732,7 +740,7 @@ export class IslandSceneService {
 
   private computeGridSignature(state: SceneState): string {
     const cycle = 'cycleStep' in state ? state.cycleStep : state.day;
-    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${tile.building.type}:${tile.building.level}` : tile.terrain}`).join(',')).join(';')}`;
+    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}` : tile.terrain}`).join(',')).join(';')}`;
   }
 
   private rememberBuildingSignatures(state: SceneState): void {

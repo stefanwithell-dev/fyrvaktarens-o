@@ -30,6 +30,8 @@ export interface BuildingDefinition {
 export interface BuildingInstance {
   type: BuildingType;
   level: number;
+  /** Duel mode: storm-damaged buildings produce half until repaired. */
+  damaged?: boolean;
 }
 
 export interface IslandTile {
