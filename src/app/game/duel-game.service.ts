@@ -319,10 +319,16 @@ export class DuelGameService {
     return true;
   }
 
+  /** Ships only dock where there is a trading harbour. */
+  canTrade(owner: DuelPlayerId = 'player'): boolean {
+    return this.hasBuiltBuilding(this.state(), owner, 'harbor');
+  }
+
   fulfillShip(id: number): void {
     const before = JSON.stringify(this.state());
     const state = this.state();
     const player = state.players.player;
+    if (!this.hasBuiltBuilding(state, 'player', 'harbor')) return void this.fail('Bygg en handelshamn på en kustruta för att kunna handla med skepp.');
     if (state.phase !== 'player' || player.actionsRemaining < 1) return void this.fail('Inga handlingar kvar den här rundan.');
     const ship = player.ships.find((candidate) => candidate.id === id);
     if (!ship) return;
@@ -824,6 +830,8 @@ export class DuelGameService {
     if ((type === 'iron_mine' || type === 'quarry') && tile.terrain === 'iron_vein') value *= 1.3;
     if (['wheat_farm', 'bakery'].includes(type) && this.hasNeighbor(state, tile, owner, 'windmill')) value *= 1.25;
     if (this.isProtected(state, tile, owner)) value *= 1.25;
+    // The first harbour opens ship trade, which is worth more than its own output.
+    if (type === 'harbor' && !this.hasBuiltBuilding(state, owner, 'harbor')) value += 6;
     return value;
   }
 
@@ -903,7 +911,7 @@ export class DuelGameService {
 
     // Ships: worth it when the delivered goods are not needed and the reward is.
     for (const ship of player.ships) {
-      if (!this.hasFunds(player, ship.request)) continue;
+      if (!this.hasBuiltBuilding(state, owner, 'harbor') || !this.hasFunds(player, ship.request)) continue;
       const reward = this.shipRewardIn(state, ship, owner);
       const gain = (Object.entries(reward) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 1.5), 0);
       const loss = (Object.entries(ship.request) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 2), 0);
