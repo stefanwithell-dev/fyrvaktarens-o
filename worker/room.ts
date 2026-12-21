@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { engineFor, type RoomEngine } from './engines';
+import { engineFor, type RoomEngine, type TurnEnd } from './engines';
 import type { Env } from './env';
 import { allowRate, LIMITS } from './limits';
 import { cleanId, cleanName, json } from './util';
@@ -37,7 +37,7 @@ type RoomMessage =
   | { t: 'seat'; index: number; kind: 'open' | 'cpu' }
   | { t: 'start' }
   | { t: 'move'; action: unknown }
-  | { t: 'done' };
+  | { t: 'done'; discards?: unknown };
 
 const STORE_KEY = 'room';
 
@@ -134,7 +134,8 @@ export class GameRoom extends DurableObject<Env> {
         if (room.phase !== 'lobby' || !isHost) return 'Bara värden kan starta.';
         for (const candidate of room.seats) if (candidate.kind === 'open') Object.assign(candidate, { kind: 'cpu', name: 'Dator' });
         const engine = this.engine(room);
-        room.game = engine.create(room.seats.length, crypto.getRandomValues(new Uint32Array(1))[0]);
+        const people = room.seats.flatMap((candidate, index) => (candidate.kind === 'cpu' ? [] : [index]));
+        room.game = engine.create(room.seats.length, crypto.getRandomValues(new Uint32Array(1))[0], people);
         room.phase = 'playing';
         room.turn = 0;
         this.startTurn(room, engine);
@@ -152,7 +153,8 @@ export class GameRoom extends DurableObject<Env> {
       }
       case 'done': {
         if (room.phase !== 'playing' || room.turn !== seat) return 'Det är inte din tur.';
-        this.finishTurn(room, this.engine(room), false);
+        const discards = Array.isArray(message.discards) ? message.discards.filter((index): index is number => Number.isInteger(index)).slice(0, 2) : [];
+        this.finishTurn(room, this.engine(room), 'done', discards);
         break;
       }
       default:
@@ -200,15 +202,15 @@ export class GameRoom extends DurableObject<Env> {
     if (now >= room.createdAt + LIMITS.maxMatchMs) {
       this.end(room, null, 'Tiden för partiet tog slut.');
     } else if (room.phase === 'playing' && room.turnDeadline && now >= room.turnDeadline - 250) {
-      this.finishTurn(room, this.engine(room), true);
+      this.finishTurn(room, this.engine(room), 'timeout');
     }
     await this.save();
     this.broadcast();
   }
 
   /** Ends the current seat's turn and hands play to the next person, letting computers play on the way. */
-  private finishTurn(room: RoomRecord, engine: RoomEngine, auto: boolean): void {
-    engine.endTurn(room.game, room.turn, auto);
+  private finishTurn(room: RoomRecord, engine: RoomEngine, mode: TurnEnd, discards: number[] = []): void {
+    engine.endTurn(room.game, room.turn, mode, discards);
     if (this.checkWinner(room, engine)) return;
     this.advance(room);
     this.startTurn(room, engine);
@@ -232,7 +234,7 @@ export class GameRoom extends DurableObject<Env> {
         room.turnDeadline = Math.min(Date.now() + LIMITS.turnSeconds * 1000, limit);
         return;
       }
-      engine.endTurn(room.game, room.turn, true);
+      engine.endTurn(room.game, room.turn, seat.kind === 'cpu' ? 'cpu' : 'timeout');
       if (this.checkWinner(room, engine)) return;
       this.advance(room);
     }

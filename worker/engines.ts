@@ -1,13 +1,19 @@
+import { duelEngine } from '../src/app/game/duel-engine';
+
+/** How a turn ends: a person pressed Klar, their time ran out (the AI plays the rest), or a computer seat. */
+export type TurnEnd = 'done' | 'timeout' | 'cpu';
+
 /**
  * The game rules a room runs. A room only knows seats, turns and clocks; the engine
  * owns everything about the game itself. Seats are numbered 0..seatCount-1 in turn order.
  */
 export interface RoomEngine<S = unknown, A = unknown> {
-  create(seatCount: number, seed: number): S;
+  /** people lists the seats real people play. */
+  create(seatCount: number, seed: number, people: number[]): S;
   /** One move by the seat whose turn it is. Returns a message when the move is refused. */
   apply(state: S, seat: number, action: A): string | null;
-  /** Ends the seat's turn. With auto the computer plays the rest of the turn for that seat first. */
-  endTurn(state: S, seat: number, auto: boolean): void;
+  /** Ends the seat's turn. Except for 'done', the computer plays the turn (or what is left of it) first. */
+  endTurn(state: S, seat: number, mode: TurnEnd, discards?: number[]): void;
   winner(state: S): number | null;
   /** What one seat may see. Hides other seats' cards. */
   view(state: S, seat: number | null): unknown;
@@ -23,15 +29,13 @@ export const countEngine: RoomEngine<CountState, { add: number }> = {
     state.moves += 1;
     return null;
   },
-  endTurn(state, seat, auto) { if (auto) state.scores[seat] += 1; },
+  endTurn(state, seat, mode) { if (mode !== 'done') state.scores[seat] += 1; },
   winner: (state) => { const index = state.scores.findIndex((score) => score >= 10); return index < 0 ? null : index; },
   view: (state) => state,
 };
 
-export type EngineName = 'count';
-
 export function engineFor(name: string, allowTest: boolean): RoomEngine | null {
-  // The duel engine joins here once it is pulled out of DuelGameService (step 1 of the plan).
+  if (name === 'duel') return duelEngine as RoomEngine;
   if (name === 'count' && allowTest) return countEngine as RoomEngine;
   return null;
 }

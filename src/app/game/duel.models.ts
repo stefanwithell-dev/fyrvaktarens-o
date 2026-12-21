@@ -67,6 +67,8 @@ export interface DuelGameState {
   layout?: DuelLayout;
   /** Seats in turn order: the human first, then every CPU. */
   seats: DuelPlayerId[];
+  /** Seats that people play. Missing means only 'player' (a match on one phone). */
+  humans?: DuelPlayerId[];
   players: DuelPlayers;
   grid: DuelTile[][];
   lastMove: string;
