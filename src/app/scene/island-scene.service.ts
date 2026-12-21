@@ -83,6 +83,8 @@ export class IslandSceneService {
   private readonly waveRings: { mesh: THREE.Mesh; phase: number }[] = [];
   private readonly waterTiles: { mesh: THREE.Mesh; baseX: number; baseZ: number; baseY: number }[] = [];
   private shoreFoamGroup?: THREE.Group;
+  /** Owner flags on the contested canal islets. */
+  private readonly isletFlags: { row: number; flag: THREE.Mesh; material: THREE.MeshStandardMaterial; phase: number }[] = [];
   private modelAnimations: SceneModelAnimations = createModelAnimations();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -235,6 +237,10 @@ export class IslandSceneService {
     this.latestCanPlaceAt = canPlaceAt;
     this.latestMatchesTerrain = matchesTerrain;
 
+    if ('islets' in state) for (const islet of state.islets) {
+      const entry = this.isletFlags.find((candidate) => candidate.row === islet.row);
+      entry?.material.color.setHex(islet.owner === 'player' ? 0x2f9c74 : islet.owner === 'cpu' ? 0xd0613b : 0xf1ead8);
+    }
     this.clearPlacementMarkers();
     const dimColor = new THREE.Color(0x4b6366);
     const validTint = new THREE.Color(0xf6e086);
@@ -432,6 +438,7 @@ export class IslandSceneService {
     this.waveRings.length = 0;
     this.waterTiles.length = 0;
     this.shoreFoamGroup = undefined;
+    this.isletFlags.length = 0;
     this.modelAnimations = createModelAnimations();
     this.hoveredTile = null;
     this.lastGridSignature = '';
@@ -531,6 +538,7 @@ export class IslandSceneService {
       boat.group.position.y = boat.baseY + Math.sin(time * 0.0024 + boat.phase) * 0.018;
       boat.group.rotation.z = Math.sin(time * 0.002 + boat.phase) * 0.04;
     }
+    for (const islet of this.isletFlags) islet.flag.rotation.y = Math.sin(time * 0.0026 + islet.phase) * 0.3;
     for (const voyage of anim.harborVoyages) {
       // One trip takes about 26 s. The time warp makes the ship slow down and lie at the pier head between trips.
       const t = (time / 26000 + voyage.phase) % 1;
@@ -686,6 +694,50 @@ export class IslandSceneService {
       capstone.receiveShadow = true;
       this.scene!.add(capstone);
     }
+    if ('islets' in state) for (const islet of state.islets) this.addIslet(islet.row);
+  }
+
+  /** A small rocky islet in the middle of the canal with a flag that shows who holds it. */
+  private addIslet(row: number): void {
+    const group = new THREE.Group();
+    group.position.set(0, 0.16, (row - CENTER_INDEX) * 1.12);
+    const mat = (color: number, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+    const rockMat = mat(0x7f8a90);
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), rockMat);
+    rock.scale.set(1.15, 0.32, 0.95);
+    rock.position.y = 0.02;
+    const grass = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.33, 0.07, 7), mat(0x6fae5a));
+    grass.position.y = 0.12;
+    const foam = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 18), new THREE.MeshBasicMaterial({ color: 0xd9efe8, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }));
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.y = 0.005;
+    group.add(rock, grass, foam);
+    [[0.3, 0.12, 0.09], [-0.28, -0.16, 0.07], [0.12, -0.3, 0.06]].forEach(([x, z, r]) => {
+      const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+      pebble.position.set(x, 0.03, z);
+      group.add(pebble);
+    });
+    // A stone cairn with a beacon bowl, and the flag pole beside it.
+    const cairn = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.16, 6), mat(0x9aa4aa));
+    cairn.position.set(-0.1, 0.23, 0.05);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.05, 0.05, 6), mat(0x3a4046, 0.4));
+    bowl.position.set(-0.1, 0.33, 0.05);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.7, 5), mat(0x5a3a22));
+    pole.position.set(0.1, 0.5, -0.04);
+    group.add(cairn, bowl, pole);
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(0.3, -0.06);
+    shape.lineTo(0, -0.15);
+    shape.closePath();
+    const flagMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.7, side: THREE.DoubleSide });
+    const flag = new THREE.Mesh(new THREE.ShapeGeometry(shape), flagMat);
+    flag.position.set(0.1, 0.84, -0.04);
+    flag.castShadow = true;
+    group.add(flag);
+    group.traverse((object) => { if (object instanceof THREE.Mesh && object !== foam) { object.castShadow = true; object.receiveShadow = true; } });
+    this.scene!.add(group);
+    this.isletFlags.push({ row, flag, material: flagMat, phase: row * 1.7 });
   }
 
   /**

@@ -1,11 +1,13 @@
 import { Injectable, signal } from '@angular/core';
 import { RESOURCES, TERRAINS } from './game-data';
 import {
-  DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
-  GOAL_REWARD, LIGHTHOUSE_UPGRADE_COSTS, LIGHTHOUSE_UPGRADE_TECHS, STORM_START_DAY,
+  CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
+  GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, LIGHTHOUSE_UPGRADE_COSTS,
+  LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY,
 } from './duel-data';
 import {
-  DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  CanalIslet, DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  RoyalContract,
 } from './duel.models';
 import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
 
@@ -22,6 +24,8 @@ const TECH_CARDS: Partial<Record<TechKey, BuildingType>> = {
   border_expedition: 'bridge', iron_smelting: 'smithy', archiving: 'library', crystal_optics: 'alchemy_tower',
 };
 const RESOURCE_KEYS = Object.keys(STARTING_RESOURCES) as ResourceKey[];
+/** The canal-side column of each island: where a building must stand to reach an islet. */
+const SHORE_COLUMN: Record<DuelPlayerId, number> = { player: 3, cpu: 6 };
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -136,7 +140,7 @@ export class DuelGameService {
     if (definition.requiresTech && !state.players.player.techs[definition.requiresTech]) return 0;
     if (type === 'bridge') {
       if (!this.hasBuiltBuilding(state, 'player', 'smithy')) return 0;
-      return state.grid.filter((row) => !row[4].building && !row[5].building && this.isAdjacentToBuilt(state, row[4].row, 4, 'player')).length;
+      return state.grid.filter((row) => !ISLET_ROWS.includes(row[4].row) && !row[4].building && !row[5].building && this.isAdjacentToBuilt(state, row[4].row, 4, 'player')).length;
     }
     return state.grid.flat().filter((tile) => !tile.building && definition.terrains.includes(tile.terrain)
       && this.isAdjacentToBuilt(state, tile.row, tile.column, 'player')).length;
@@ -319,6 +323,75 @@ export class DuelGameService {
     return true;
   }
 
+  // ---------------------------------------------------------------------------
+  // Rivalry: royal contracts, canal islets and leader pressure
+  // ---------------------------------------------------------------------------
+
+  /** The player who is at least one stage ahead, or null when the race is level. */
+  leader(state: DuelGameState = this.state()): DuelPlayerId | null {
+    const lead = state.players.player.goalIndex - state.players.cpu.goalIndex;
+    return lead > 0 ? 'player' : lead < 0 ? 'cpu' : null;
+  }
+
+  /** Trailing players hold one extra card (tailwind). */
+  handSizeFor(owner: DuelPlayerId, state: DuelGameState = this.state()): number {
+    const leader = this.leader(state);
+    return leader && leader !== owner ? HAND_SIZE + 1 : HAND_SIZE;
+  }
+
+  /** True on the Natt 2 storm when this owner leads: the storm hides one ring of their lighthouse light. */
+  stormPressureOn(owner: DuelPlayerId, state: DuelGameState = this.state()): boolean {
+    return state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && this.leader(state) === owner;
+  }
+
+  /** Reward for the open royal contract, or {} when there is none. */
+  contractReward(): ResourceAmounts { return this.state().contract?.reward ?? {}; }
+
+  deliverContract(): boolean {
+    const before = JSON.stringify(this.state());
+    const state = this.state();
+    const player = state.players.player;
+    const contract = state.contract;
+    if (!contract) return this.fail('Kungen har inget uppdrag ute just nu.');
+    if (state.phase !== 'player' || player.actionsRemaining < 1) return this.fail('Inga handlingar kvar den här rundan.');
+    if (!this.hasFunds(player, contract.request)) return this.fail(`Saknar varor till ${contract.name}.`);
+    this.contractFor(state, 'player');
+    this.status.set(`Du hann först! ${contract.name} gav ${this.formatCost(contract.reward)}.`);
+    this.commit(state, before);
+    return true;
+  }
+
+  isletClaimCost(index: number, state: DuelGameState = this.state()): ResourceAmounts {
+    const islet = state.islets[index];
+    return islet ? this.scale(ISLET_CLAIM_COST, 1 + islet.claims * 0.5) : {};
+  }
+
+  /** Why the owner cannot claim an islet right now, or '' when they can. */
+  isletBlocker(index: number, owner: DuelPlayerId = 'player', state: DuelGameState = this.state()): string {
+    const islet = state.islets[index];
+    if (!islet) return 'Okänd holme.';
+    if (islet.owner === owner) return 'Holmen är redan din.';
+    if (state.turnNumber < ISLET_START_DAY) return `Holmarna kan tas från dygn ${ISLET_START_DAY}.`;
+    if (!this.reachesIslet(state, islet, owner)) return `Bygg något vid kanalen på rad ${islet.row}–${islet.row + 2} för att nå holmen.`;
+    if (state.players[owner].actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
+    const cost = this.isletClaimCost(index, state);
+    if (!this.hasFunds(state.players[owner], cost)) return `Kräver ${this.formatCost(cost)}.`;
+    return '';
+  }
+
+  claimIslet(index: number): boolean {
+    const before = JSON.stringify(this.state());
+    const state = this.state();
+    if (state.phase !== 'player') return false;
+    const blocker = this.isletBlocker(index, 'player', state);
+    if (blocker) return this.fail(blocker);
+    const taken = state.islets[index].owner === 'cpu';
+    this.isletFor(state, index, 'player');
+    this.status.set(`${state.islets[index].name} är din${taken ? ', tagen från CPU' : ''}. Den ger ${this.formatCost(ISLET_INCOME)} varje runda.`);
+    this.commit(state, before);
+    return true;
+  }
+
   /** Ships only dock where there is a trading harbour. */
   canTrade(owner: DuelPlayerId = 'player'): boolean {
     return this.hasBuiltBuilding(this.state(), owner, 'harbor');
@@ -375,14 +448,22 @@ export class DuelGameService {
     if (!state.winner) this.runCpuTurn(state);
     if (!state.winner) {
       state.cycleStep = (state.cycleStep % 6 + 1) as DuelCycleStep;
-      if (state.cycleStep === 1) state.turnNumber += 1;
-      while (player.hand.length < HAND_SIZE) player.hand.push(this.drawCard(player.techs));
-      while (state.players.cpu.hand.length < HAND_SIZE) state.players.cpu.hand.push(this.drawCard(state.players.cpu.techs));
+      let contractNote = '';
+      if (state.cycleStep === 1) {
+        state.turnNumber += 1;
+        if (state.turnNumber >= CONTRACT_START_DAY) {
+          const expired = state.contract;
+          state.contract = this.createContract(state);
+          contractNote = ` ${expired ? `${expired.name} gick ingen till del. ` : ''}Kungligt uppdrag: ${state.contract.name}.`;
+        }
+      }
+      while (player.hand.length < this.handSizeFor('player', state)) player.hand.push(this.drawCard(player.techs));
+      while (state.players.cpu.hand.length < this.handSizeFor('cpu', state)) state.players.cpu.hand.push(this.drawCard(state.players.cpu.techs));
       player.actionsRemaining = BASE_ACTIONS;
       state.players.cpu.actionsRemaining = BASE_ACTIONS;
       state.phase = 'player';
       const drawNote = uniqueIndices.length > 0 ? ` ${uniqueIndices.length} nya kort dragna.` : '';
-      let message = `CPU:s tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}`;
+      let message = `CPU:s tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}${contractNote}`;
       if (state.cycleStep === 4) message = `Skymning. Natten kräver ${this.formatCost(this.nightUpkeep('player', state))} per runda.${drawNote}`;
       if (state.cycleStep === 5) message = `Natten faller. Bara upplysta byggnader arbetar.${drawNote}`;
       if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
@@ -408,7 +489,13 @@ export class DuelGameService {
       const saved = localStorage.getItem(DUEL_SAVE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as DuelGameState;
-        if (parsed.grid?.length === GRID_SIZE && parsed.players?.player?.hand?.length && parsed.players?.cpu && parsed.difficulty) return parsed;
+        if (parsed.grid?.length === GRID_SIZE && parsed.players?.player?.hand?.length && parsed.players?.cpu && parsed.difficulty) {
+          // Saves from before the rivalry rules get an empty contract slot and neutral islets.
+          parsed.contract ??= null;
+          parsed.contractsWon ??= { player: 0, cpu: 0 };
+          parsed.islets ??= this.createIslets();
+          return parsed;
+        }
       }
     } catch {
       // A damaged or unavailable save starts a fresh match.
@@ -422,7 +509,47 @@ export class DuelGameService {
       players: { player: this.createPlayer(), cpu: this.createPlayer() },
       grid: this.generateGrid(), lastMove: 'Expeditionen har börjat.',
       cpuLog: [], cpuSpots: [], cpuTempo: '', roundReport: [],
+      contract: null, contractsWon: { player: 0, cpu: 0 }, islets: this.createIslets(),
     };
+  }
+
+  private createIslets(): CanalIslet[] {
+    return ISLET_ROWS.map((row, index) => ({ row, name: ISLET_NAMES[index], owner: null, claims: 0 }));
+  }
+
+  /** A new royal contract, scaled to how far the leader has come. */
+  private createContract(state: DuelGameState): RoyalContract {
+    const template = ROYAL_CONTRACTS[Math.floor(Math.random() * ROYAL_CONTRACTS.length)];
+    const stage = Math.max(state.players.player.goalIndex, state.players.cpu.goalIndex);
+    const scale = 1 + stage * 0.35;
+    const scaled = (amounts: ResourceAmounts) => Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][])
+      .map(([key, amount]) => [key, Math.round(amount * scale)])) as ResourceAmounts;
+    return { id: Math.floor(Math.random() * 1_000_000_000), name: template.name, request: scaled(template.request), reward: scaled(template.reward), postedTurn: state.turnNumber };
+  }
+
+  private reachesIslet(state: DuelGameState, islet: CanalIslet, owner: DuelPlayerId): boolean {
+    const column = SHORE_COLUMN[owner];
+    return [islet.row - 1, islet.row, islet.row + 1].some((row) => {
+      const tile = state.grid[row]?.[column];
+      return !!tile?.building && tile.owner === owner;
+    });
+  }
+
+  private contractFor(state: DuelGameState, owner: DuelPlayerId): void {
+    const contract = state.contract!;
+    const player = state.players[owner];
+    this.pay(player, contract.request);
+    for (const [key, amount] of Object.entries(contract.reward) as [ResourceKey, number][]) player.resources[key] += amount;
+    state.contractsWon[owner] += 1;
+    state.contract = null;
+    player.actionsRemaining -= 1;
+  }
+
+  private isletFor(state: DuelGameState, index: number, owner: DuelPlayerId): void {
+    this.pay(state.players[owner], this.isletClaimCost(index, state));
+    state.islets[index].owner = owner;
+    state.islets[index].claims += 1;
+    state.players[owner].actionsRemaining -= 1;
   }
 
   private createPlayer(): DuelPlayer {
@@ -561,7 +688,7 @@ export class DuelGameService {
     if (owner === 'player' && state.phase !== 'player') return false;
     if (definition.requiresTech && !player.techs[definition.requiresTech]) return false;
     if (type === 'bridge') {
-      if (tile.terrain !== 'canal') return false;
+      if (tile.terrain !== 'canal' || ISLET_ROWS.includes(tile.row)) return false;
       if (!this.hasBuiltBuilding(state, owner, 'smithy')) return false;
       const west = state.grid[tile.row]?.[4];
       const east = state.grid[tile.row]?.[5];
@@ -637,6 +764,7 @@ export class DuelGameService {
     if (definition.requiresTech && !state.players[owner].techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
     if (type === 'bridge') {
       if (tile.terrain !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
+      if (ISLET_ROWS.includes(tile.row)) return 'Holmen ligger i vägen. Bygg bron på en annan rad.';
       if (!this.hasBuiltBuilding(state, owner, 'smithy')) return 'Du måste först bygga en Smedja innan du kan bygga en Kanalbro.';
       const west = state.grid[tile.row]?.[4];
       const east = state.grid[tile.row]?.[5];
@@ -700,6 +828,11 @@ export class DuelGameService {
         player.resources[key] += Math.round(amount * multiplier * 10) / 10;
       }
     }
+    const held = state.islets.filter((islet) => islet.owner === owner);
+    if (held.length) {
+      for (const [key, amount] of Object.entries(ISLET_INCOME) as [ResourceKey, number][]) player.resources[key] += amount * held.length;
+      report.push(`${held.map((islet) => islet.name).join(' och ')} gav ${this.formatCost(this.scale(ISLET_INCOME, held.length))}.`);
+    }
     if (stalled.size) report.push(`Råvaror saknades: ${Array.from(stalled).join(', ')} stod still.`);
     if (night && resting > 0) report.push(`${resting} byggnader vilade i mörkret.`);
     if (damagedNow > 0) report.push(`Stormen skadade ${damagedNow} oupplysta byggnader (−50 % tills de repareras).`);
@@ -730,7 +863,7 @@ export class DuelGameService {
     const lighthouse = state.grid.flat().find((candidate) => candidate.owner === owner && candidate.building?.type === 'lighthouse');
     if (lighthouse?.building) {
       const bonusRadius = state.players[owner].techs.oil_lamps ? 1 : 0;
-      const radius = Math.min(5, lighthouse.building.level + bonusRadius);
+      const radius = Math.min(5, lighthouse.building.level + bonusRadius) - (this.stormPressureOn(owner, state) ? 1 : 0);
       if (Math.abs(lighthouse.row - tile.row) <= radius && Math.abs(lighthouse.column - tile.column) <= radius) return true;
     }
     return state.grid.flat().some((source) => source.owner === owner
@@ -883,6 +1016,8 @@ export class DuelGameService {
         let value = this.productionValue(state, owner, type, tile, needs);
         if (night && !this.isProtected(state, tile, owner)) value *= 0.7;
         value -= Math.abs(tile.row - 5) * 0.05;
+        const nearIslet = tile.column === SHORE_COLUMN[owner] && state.islets.some((islet) => islet.owner !== owner && Math.abs(islet.row - tile.row) <= 1);
+        if (nearIslet && state.turnNumber >= ISLET_START_DAY - 1) value += 1.5;
         if (!best || value > best.value) best = { tile, value };
       }
       if (best) {
@@ -917,6 +1052,27 @@ export class DuelGameService {
       const loss = (Object.entries(ship.request) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 2), 0);
       if (gain > loss) moves.push({ score: gain - loss + 6, label: `Levererade till ${ship.name}.`, run: () => this.shipFor(state, ship.id, owner) });
     }
+
+    // Royal contract: a race, so it is worth more when the rival could deliver it too.
+    const contract = state.contract;
+    if (contract && this.hasFunds(player, contract.request)) {
+      const rival = state.players[owner === 'cpu' ? 'player' : 'cpu'];
+      const gain = (Object.entries(contract.reward) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 1.5), 0);
+      const loss = (Object.entries(contract.request) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 2), 0);
+      const urgency = this.hasFunds(rival, contract.request) ? 14 : 6;
+      if (gain + urgency > loss) moves.push({ score: gain - loss + urgency + 10, label: `Levererade kungens uppdrag: ${contract.name}.`, run: () => this.contractFor(state, owner) });
+    }
+
+    // Canal islets: steady income, and taking one from the rival hurts them too.
+    state.islets.forEach((islet, index) => {
+      if (this.isletBlocker(index, owner, state)) return;
+      const cost = this.isletClaimCost(index, state);
+      const costWeight = (Object.entries(cost) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.15 + needs[key] * 0.8), 0);
+      const roundsLeft = Math.max(4, 30 - state.turnNumber * 3);
+      const score = 18 + roundsLeft * 0.5 + (islet.owner ? 10 : 0) - costWeight;
+      const at = state.grid[islet.row][owner === 'cpu' ? 5 : 4];
+      moves.push({ score, label: `Tog ${islet.name}${islet.owner ? ' från dig' : ''}.`, at, run: () => this.isletFor(state, index, owner) });
+    });
 
     const viable = moves.filter((move) => move.score > 0).sort((a, b) => b.score - a.score);
     if (!viable.length) return false;
@@ -1003,6 +1159,9 @@ export class DuelGameService {
       cpuLog: state.cpuLog.slice(),
       cpuSpots: (state.cpuSpots ?? []).slice(),
       roundReport: state.roundReport.slice(),
+      contract: state.contract ? { ...state.contract } : null,
+      contractsWon: { ...state.contractsWon },
+      islets: state.islets.map((islet) => ({ ...islet })),
       players: {
         player: { ...state.players.player, resources: { ...state.players.player.resources }, hand: state.players.player.hand.slice(), ships: state.players.player.ships.slice(), techs: { ...state.players.player.techs } },
         cpu: { ...state.players.cpu, resources: { ...state.players.cpu.resources }, hand: state.players.cpu.hand.slice(), ships: state.players.cpu.ships.slice(), techs: { ...state.players.cpu.techs } },

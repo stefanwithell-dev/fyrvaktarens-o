@@ -1,4 +1,4 @@
-import { BuildingType, GameCard, IslandTile, ResourceKey, ShipOrder, TechKey } from './game.models';
+import { BuildingType, GameCard, IslandTile, ResourceAmounts, ResourceKey, ShipOrder, TechKey } from './game.models';
 
 export type DuelPlayerId = 'player' | 'cpu';
 export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half';
@@ -22,6 +22,25 @@ export interface DuelPlayer {
   actionsRemaining: number;
 }
 
+/** A royal contract both players race for. The first to deliver takes the reward. */
+export interface RoyalContract {
+  id: number;
+  name: string;
+  request: ResourceAmounts;
+  reward: ResourceAmounts;
+  /** The dygn it was posted. It leaves when that dygn ends. */
+  postedTurn: number;
+}
+
+/** A contested islet in the canal. It pays its holder every round until the rival takes it. */
+export interface CanalIslet {
+  row: number;
+  name: string;
+  owner: DuelPlayerId | null;
+  /** How many times it has been claimed. Each takeover costs more. */
+  claims: number;
+}
+
 export interface DuelGameState {
   cycleStep: DuelCycleStep;
   turnNumber: number;
@@ -39,6 +58,10 @@ export interface DuelGameState {
   cpuTempo: string;
   /** Round summary for the player: what production, upkeep and damage did last turn. */
   roundReport: string[];
+  /** The open royal contract, or null between contracts. */
+  contract: RoyalContract | null;
+  contractsWon: Record<DuelPlayerId, number>;
+  islets: CanalIslet[];
 }
 
 /** One resource's requirement for the next lighthouse step. */

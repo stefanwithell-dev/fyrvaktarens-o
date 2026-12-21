@@ -30,6 +30,25 @@ export const GOAL_REWARD: Partial<Record<ResourceKey, number>> = { coins: 14, sc
 /** Storms start damaging unlit buildings at Natt 2 from this dygn. */
 export const STORM_START_DAY = 3;
 
+/** Royal contracts are posted every dawn from this dygn. */
+export const CONTRACT_START_DAY = 3;
+/** The canal islets can be claimed from this dygn. */
+export const ISLET_START_DAY = 2;
+/** Canal rows with a contested islet. No bridge can be built on these rows. */
+export const ISLET_ROWS = [2, 7];
+export const ISLET_NAMES = ['Norra holmen', 'Södra holmen'];
+/** What a held islet gives its owner every round, day and night. */
+export const ISLET_INCOME: Partial<Record<ResourceKey, number>> = { coins: 3, science: 2 };
+/** Cost of claiming an islet. Grows by half for every earlier claim. */
+export const ISLET_CLAIM_COST: Partial<Record<ResourceKey, number>> = { wood: 10, stone: 8, coins: 8 };
+
+export const ROYAL_CONTRACTS: { name: string; request: Partial<Record<ResourceKey, number>>; reward: Partial<Record<ResourceKey, number>> }[] = [
+  { name: 'Kungens nya fyrlins', request: { stone: 26, wood: 20 }, reward: { iron: 14, coins: 30, science: 14 } },
+  { name: 'Flottans proviant', request: { bread: 12, wood: 18 }, reward: { tools: 7, coins: 30, science: 12 } },
+  { name: 'Slottsbygget i Stockholm', request: { stone: 22, iron: 8 }, reward: { coins: 46, science: 18 } },
+  { name: 'Kronans verktygsförråd', request: { tools: 5, iron: 10 }, reward: { bread: 16, stone: 20, coins: 30, science: 16 } },
+];
+
 export interface DifficultyProfile {
   label: string;
   description: string;
