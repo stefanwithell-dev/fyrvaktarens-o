@@ -29,6 +29,9 @@ interface AiMove { score: number; label: string; run: () => void }
 export class DuelGameService {
   readonly state = signal<DuelGameState>(this.loadState());
   readonly status = signal('Din tur. Välj ett kort eller en handling.');
+  /** Snapshots of the player's turn before each action, newest last. Cleared when the turn ends. */
+  private readonly history: string[] = [];
+  readonly undoCount = signal(0);
 
   get cycleLabel(): string { return DUEL_CYCLE_LABELS[this.state().cycleStep - 1]; }
   get isNight(): boolean { return this.state().cycleStep >= 5; }
@@ -119,6 +122,29 @@ export class DuelGameService {
       && this.isAdjacentToBuilt(state, tile.row, tile.column, 'player')).length;
   }
 
+  /** What a card would yield on a tile: output per day round, night light and whether it can be built. */
+  previewAt(row: number, column: number, type: BuildingType): { output: ResourceAmounts; lit: boolean; buildable: boolean; reason: string } | null {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    if (!tile) return null;
+    const buildable = state.phase === 'player' && this.canBuildTypeIn(state, tile, type, 'player');
+    const copy = structuredClone(state);
+    const target = copy.grid[row][column];
+    if (!target.building) {
+      target.building = { type, level: 1 };
+      target.owner = 'player';
+    }
+    const multiplier = target.building.type === type ? this.outputMultiplier(copy, target, 'player', false) : 1;
+    const output = Object.fromEntries((Object.entries(DUEL_BUILDINGS[type].produces ?? {}) as [ResourceKey, number][])
+      .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
+    return {
+      output,
+      lit: this.isProtected(state, tile, 'player'),
+      buildable,
+      reason: buildable ? '' : this.buildFailure(state, tile, type, 'player'),
+    };
+  }
+
   lighthouseLevelOf(owner: DuelPlayerId): number { return this.lighthouseLevel(this.state(), owner); }
 
   canBuildAt(row: number, column: number, cardIndex: number): boolean {
@@ -152,6 +178,7 @@ export class DuelGameService {
   }
 
   buildAt(row: number, column: number, cardIndex: number): boolean {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const player = state.players.player;
     const card = player.hand[cardIndex];
@@ -162,7 +189,7 @@ export class DuelGameService {
     player.hand[cardIndex] = this.drawCard(player.techs);
     this.checkGoals(state, 'player');
     this.status.set(`Byggde ${DUEL_BUILDINGS[card.buildingType].name} på ruta ${row + 1}, ${column + 1}.`);
-    this.publish(state);
+    this.commit(state, before);
     return true;
   }
 
@@ -189,6 +216,7 @@ export class DuelGameService {
   }
 
   upgradeAt(row: number, column: number): boolean {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const tile = state.grid[row]?.[column];
     const building = tile?.building;
@@ -204,7 +232,7 @@ export class DuelGameService {
     this.upgradeFor(state, tile, 'player');
     this.checkGoals(state, 'player');
     this.status.set(`${DUEL_BUILDINGS[building.type].name} uppgraderades till nivå ${building.level}.`);
-    this.publish(state);
+    this.commit(state, before);
     return true;
   }
 
@@ -215,6 +243,7 @@ export class DuelGameService {
 
   /** Repairs a storm-damaged building. Costs resources but no action. */
   repairAt(row: number, column: number): boolean {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (state.phase !== 'player' || !tile?.building?.damaged || tile.owner !== 'player') return false;
@@ -223,11 +252,12 @@ export class DuelGameService {
     this.pay(state.players.player, cost);
     tile.building.damaged = false;
     this.status.set(`${DUEL_BUILDINGS[tile.building.type].name} är reparerad.`);
-    this.publish(state);
+    this.commit(state, before);
     return true;
   }
 
   demolishAt(row: number, column: number): void {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (state.phase !== 'player' || state.players.player.actionsRemaining < 1) return void this.fail('Inga handlingar kvar den här rundan.');
@@ -250,10 +280,11 @@ export class DuelGameService {
     }
     state.players.player.actionsRemaining -= 1;
     this.status.set(`${DUEL_BUILDINGS[type].name} revs.`);
-    this.publish(state);
+    this.commit(state, before);
   }
 
   unlockTech(key: TechKey): boolean {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const player = state.players.player;
     if (state.phase !== 'player' || player.actionsRemaining < 1) return this.fail('Inga handlingar kvar den här rundan.');
@@ -264,11 +295,12 @@ export class DuelGameService {
     this.checkGoals(state, 'player');
     const card = TECH_CARDS[key];
     this.status.set(card ? `${DUEL_TECHS[key].name} utforskad. ${DUEL_BUILDINGS[card].name} lades i handen.` : `${DUEL_TECHS[key].name} är nu utforskad.`);
-    this.publish(state);
+    this.commit(state, before);
     return true;
   }
 
   fulfillShip(id: number): void {
+    const before = JSON.stringify(this.state());
     const state = this.state();
     const player = state.players.player;
     if (state.phase !== 'player' || player.actionsRemaining < 1) return void this.fail('Inga handlingar kvar den här rundan.');
@@ -277,7 +309,7 @@ export class DuelGameService {
     if (!this.hasFunds(player, ship.request)) return void this.fail(`Saknar varor till ${ship.name}.`);
     this.shipFor(state, ship.id, 'player');
     this.status.set(`Leveransen till ${ship.name} är klar.`);
-    this.publish(state);
+    this.commit(state, before);
   }
 
   /** Reward the player would get from a ship right now, including harbour and navigation bonuses. */
@@ -285,9 +317,21 @@ export class DuelGameService {
     return this.shipRewardIn(this.state(), ship, owner);
   }
 
+  /** Takes back the player's latest action this turn. */
+  undo(): boolean {
+    const snapshot = this.history.pop();
+    if (!snapshot || this.state().phase !== 'player') return false;
+    this.undoCount.set(this.history.length);
+    this.state.set(JSON.parse(snapshot) as DuelGameState);
+    this.status.set('Senaste handlingen ångrades.');
+    this.persist();
+    return true;
+  }
+
   endTurn(discardIndices: number[] = []): boolean {
     const state = this.state();
     if (state.phase !== 'player' || state.winner) return false;
+    this.clearHistory();
     const player = state.players.player;
     const uniqueIndices = Array.from(new Set(discardIndices)).filter(
       (index) => Number.isInteger(index) && index >= 0 && index < player.hand.length,
@@ -326,6 +370,7 @@ export class DuelGameService {
   }
 
   startNewMatch(difficulty: DuelDifficulty = this.state().difficulty): void {
+    this.clearHistory();
     this.state.set(this.createFreshState(difficulty));
     this.status.set(`Ny expedition på nivå ${DIFFICULTIES[difficulty].label}. Bygg vidare från ditt fyrtorn och din stuga.`);
     this.persist();
@@ -887,6 +932,18 @@ export class DuelGameService {
 
   private scale(amounts: ResourceAmounts, multiplier: number): ResourceAmounts {
     return Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][]).map(([key, amount]) => [key, amount * multiplier])) as ResourceAmounts;
+  }
+
+  private commit(state: DuelGameState, before: string): void {
+    this.history.push(before);
+    if (this.history.length > 12) this.history.shift();
+    this.undoCount.set(this.history.length);
+    this.publish(state);
+  }
+
+  private clearHistory(): void {
+    this.history.length = 0;
+    this.undoCount.set(0);
   }
 
   private fail(message: string): false { this.status.set(message); return false; }

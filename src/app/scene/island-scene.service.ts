@@ -43,6 +43,9 @@ export class IslandSceneService {
   private readonly buildingLayer = new THREE.Group();
   private readonly placementLayer = new THREE.Group();
   private readonly hoverLayer = new THREE.Group();
+  private readonly lightLayer = new THREE.Group();
+  private lightSignature = '';
+  private onHover?: (tile: { row: number; column: number } | null) => void;
   private readonly effectLayer = new THREE.Group();
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
@@ -129,6 +132,7 @@ export class IslandSceneService {
     this.scene.add(this.buildingLayer);
     this.scene.add(this.placementLayer);
     this.scene.add(this.hoverLayer);
+    this.scene.add(this.lightLayer);
     this.scene.add(this.effectLayer);
     this.sync(state, null, null);
     this.previousFrameTime = 0;
@@ -243,6 +247,44 @@ export class IslandSceneService {
     this.updateHoverMarker();
   }
 
+  /** Listens to which tile the pointer is over while a card is selected. */
+  setHoverListener(listener: (tile: { row: number; column: number } | null) => void): void {
+    this.onHover = listener;
+  }
+
+  /**
+   * Shows the player's night light as warm pads on every lit tile. Pass null to hide it.
+   * Rebuilt only when the set of lit tiles changes.
+   */
+  showLight(isLit: ((row: number, column: number) => boolean) | null): void {
+    if (!this.scene) return;
+    const lit: number[] = [];
+    if (isLit) for (let row = 0; row < GRID_SIZE; row += 1) for (let column = 0; column < GRID_SIZE; column += 1) if (isLit(row, column)) lit.push(row * GRID_SIZE + column);
+    const signature = lit.join(',');
+    if (signature === this.lightSignature) return;
+    this.lightSignature = signature;
+    this.lightLayer.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+    });
+    this.lightLayer.clear();
+    if (!lit.length) return;
+    const geometry = new THREE.PlaneGeometry(1.1, 1.1);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffd877, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending });
+    for (const key of lit) {
+      const mesh = this.tileMeshes[key];
+      if (!mesh) continue;
+      const pad = new THREE.Mesh(geometry, material);
+      pad.rotation.x = -Math.PI / 2;
+      const top = new THREE.Box3().setFromObject(mesh).max.y;
+      pad.position.set(mesh.position.x, top + 0.012, mesh.position.z);
+      pad.renderOrder = 2;
+      this.lightLayer.add(pad);
+    }
+  }
+
   resetView(): void {
     this.camera?.position.set(12, 14, 16);
     this.controls?.target.set(0, 0.2, 0.2);
@@ -300,6 +342,8 @@ export class IslandSceneService {
       }
     });
     this.renderer?.dispose();
+    this.lightLayer.clear();
+    this.lightSignature = '';
     this.tileMeshes.length = 0;
     this.placementPads.length = 0;
     this.placementBeacons.length = 0;
@@ -911,6 +955,7 @@ export class IslandSceneService {
       if (this.hoveredTile) {
         this.hoveredTile = null;
         this.updateHoverMarker();
+        this.onHover?.(null);
       }
       return;
     }
@@ -918,12 +963,14 @@ export class IslandSceneService {
     if (next?.row === this.hoveredTile?.row && next?.column === this.hoveredTile?.column) return;
     this.hoveredTile = next;
     this.updateHoverMarker();
+    this.onHover?.(next ? { row: next.row, column: next.column } : null);
   };
 
   private handlePointerLeave = (): void => {
     if (!this.hoveredTile) return;
     this.hoveredTile = null;
     this.updateHoverMarker();
+    this.onHover?.(null);
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
