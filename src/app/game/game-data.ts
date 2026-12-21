@@ -17,7 +17,7 @@ export const RESOURCES: Record<ResourceKey, { name: string; color: string }> = {
 };
 
 export const TERRAINS: Record<TerrainKey, { name: string; color: number; height: number }> = {
-  coast: { name: 'Kust', color: 0x67b7b0, height: 0.14 },
+  coast: { name: 'Kust', color: 0xe0cf98, height: 0.14 },
   meadow: { name: 'Äng', color: 0x5bb974, height: 0.22 },
   forest: { name: 'Skog', color: 0x237a4b, height: 0.24 },
   mountain: { name: 'Berg', color: 0x788696, height: 0.36 },
