@@ -121,7 +121,7 @@ export class DuelGameService {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (!tile?.building || !tile.owner || tile.building.bridgeTail) return {};
-    const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1);
+    const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner !== 'player' ? this.cpuProduction(state) : 1);
     return Object.fromEntries((Object.entries(DUEL_BUILDINGS[tile.building.type].produces ?? {}) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
   }
@@ -133,7 +133,7 @@ export class DuelGameService {
     const building = tile?.building;
     if (!tile || !building || !tile.owner || building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) return {};
     const next: DuelTile = { ...tile, building: { ...building, level: building.level + 1 } };
-    const multiplier = this.outputMultiplier(state, next, tile.owner, false) * (tile.owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1);
+    const multiplier = this.outputMultiplier(state, next, tile.owner, false) * (tile.owner !== 'player' ? this.cpuProduction(state) : 1);
     return Object.fromEntries((Object.entries(DUEL_BUILDINGS[building.type].produces ?? {}) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
   }
@@ -971,7 +971,7 @@ export class DuelGameService {
         report.push(`Proviant saknades (${this.formatCost(upkeep)}). Hela nattskiftet stod still.`);
       }
     }
-    const productionBoost = owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1;
+    const productionBoost = owner !== 'player' ? this.cpuProduction(state) : 1;
     let resting = 0;
     let damagedNow = 0;
     const stalled = new Set<string>();
@@ -1048,7 +1048,13 @@ export class DuelGameService {
   // CPU
   // ---------------------------------------------------------------------------
 
-  /** Adaptive tempo: the CPU gets an extra action when it trails and may ease off when it leads. */
+  /** How much every CPU building produces at this difficulty and seat count. */
+  private cpuProduction(state: DuelGameState): number {
+    const profile = DIFFICULTIES[state.difficulty];
+    const seats = state.seats.length as 3 | 4;
+    return profile.crowdProduction?.[seats] ?? profile.production;
+  }
+
   /**
    * Adaptive tempo: a CPU gets an extra action when it trails the human and may ease off when it
    * leads. Only the human's progress counts, so the bots never gang up on each other's pace.

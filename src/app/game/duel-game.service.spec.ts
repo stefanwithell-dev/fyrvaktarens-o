@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DUEL_SAVE_KEY } from './duel-data';
+import { DIFFICULTIES, DUEL_SAVE_KEY } from './duel-data';
 import { DuelGameService } from './duel-game.service';
 
 describe('DuelGameService', () => {
@@ -497,6 +497,16 @@ describe('DuelGameService', () => {
       game.startNewMatch('normal', 2);
       expect(game.state().layout).toBe('duel');
       expect(game.state().grid).toHaveLength(10);
+    });
+
+    it('tunes CPU production to the number of seats', () => {
+      const production = () => (game as unknown as { cpuProduction(state: unknown): number }).cpuProduction(game.state());
+      game.startNewMatch('hard', 2);
+      expect(production()).toBe(DIFFICULTIES.hard.production);
+      game.startNewMatch('hard', 4);
+      expect(production()).toBe(DIFFICULTIES.hard.crowdProduction?.[4]);
+      game.startNewMatch('easy', 3);
+      expect(production()).toBe(DIFFICULTIES.easy.crowdProduction?.[3]);
     });
   });
 

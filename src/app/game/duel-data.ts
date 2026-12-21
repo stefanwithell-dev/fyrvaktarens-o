@@ -56,6 +56,8 @@ export interface DifficultyProfile {
   description: string;
   /** Multiplier on everything CPU buildings produce. */
   production: number;
+  /** CPU production when more rivals share the board, by seat count (3 or 4). Falls back to production. */
+  crowdProduction?: Partial<Record<3 | 4, number>>;
   /** Chance that the CPU takes its second-best move instead of its best. */
   mistakeChance: number;
   /** Extra CPU action when it trails the player by a stage or more. */
@@ -65,9 +67,9 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.78, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
-  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
-  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.2, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
+  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.78, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
+  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1, crowdProduction: { 3: 1, 4: 1.02 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.2, crowdProduction: { 3: 1.2, 4: 1.15 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 
 export const DUEL_GOALS: { title: string; description: string }[] = [
