@@ -24,7 +24,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
   { title: 'Följ "Nästa steg"', text: 'Under Etapper ser du vad nästa fyrnivå kräver. Gula resurser i listan överst behövs nu, och +/− visar vad du får när rundan slutar.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
-  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda tills CPU tar dem. Den som leder får stormen emot sig, och den som ligger efter får ett extra kort.' },
+  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
@@ -105,13 +105,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly dayPhases = [0, 1, 2, 3, 4, 5];
   readonly contractStartDay = CONTRACT_START_DAY;
   readonly isletIncome = ISLET_INCOME;
-  /** Who leads the race and what that means right now. */
-  readonly pressureNote = computed(() => {
-    const leader = this.game.leader(this.state());
-    if (leader === 'player') return 'Du leder. På stormnätter (Natt 2 från dygn 3) når ditt fyrljus en ruta kortare, och CPU håller ett extra kort.';
-    if (leader === 'cpu') return 'CPU leder. Du har medvind och håller 6 kort, och på stormnätter når CPU:s fyrljus en ruta kortare.';
-    return 'Jämnt lopp. Den som drar ifrån får stormen emot sig, och den som ligger efter får ett extra kort.';
-  });
+  /** The battle die while it rolls and shows its result. */
+  readonly dice = signal<{ face: number; rolling: boolean; won: boolean; name: string } | null>(null);
+  private diceTimer?: ReturnType<typeof setInterval>;
   private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
@@ -338,7 +334,31 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
   deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
-  claimIslet(index: number): void { if (this.game.claimIslet(index)) this.playTones([392, 523, 659], 0.08, 'triangle'); this.refreshScene(); }
+  claimIslet(index: number): void {
+    const name = this.state().islets[index]?.name ?? '';
+    const result = this.game.claimIslet(index);
+    if (result && result.roll !== null) this.rollDice(result.roll, result.won, name);
+    else if (result) this.playTones([392, 523, 659], 0.08, 'triangle');
+    this.refreshScene();
+  }
+  /** Tumbles the four-sided die for a moment, then lands on the rolled face. */
+  private rollDice(face: number, won: boolean, name: string): void {
+    clearInterval(this.diceTimer);
+    let ticks = 0;
+    this.dice.set({ face: 1 + Math.floor(Math.random() * 4), rolling: true, won, name });
+    this.diceTimer = setInterval(() => {
+      ticks += 1;
+      if (ticks < 10) {
+        this.dice.update((d) => d && { ...d, face: 1 + ((d.face + Math.floor(Math.random() * 3)) % 4) });
+        this.playTones([180 + ticks * 12], 0.025, 'square');
+        return;
+      }
+      clearInterval(this.diceTimer);
+      this.dice.set({ face, rolling: false, won, name });
+      this.playTones(won ? [392, 523, 659, 784] : [330, 262, 196], 0.09, won ? 'triangle' : 'sawtooth');
+    }, 90);
+  }
+  closeDice(): void { if (!this.dice()?.rolling) this.dice.set(null); }
   isletCost(index: number) { return this.game.isletClaimCost(index, this.state()); }
   isletBlocker(index: number): string { return this.game.isletBlocker(index, 'player', this.state()); }
   openEndTurnDialog(): void {

@@ -39,6 +39,8 @@ export const ISLET_ROWS = [2, 7];
 export const ISLET_NAMES = ['Norra holmen', 'Södra holmen'];
 /** What a held islet gives its owner every round, day and night. */
 export const ISLET_INCOME: Partial<Record<ResourceKey, number>> = { coins: 3, science: 2 };
+/** Faces of the four-sided battle die that win an attack on a held islet. */
+export const ISLET_WIN_FACES = [3, 4];
 /** Cost of claiming an islet. Grows by half for every earlier claim. */
 export const ISLET_CLAIM_COST: Partial<Record<ResourceKey, number>> = { wood: 10, stone: 8, coins: 8 };
 

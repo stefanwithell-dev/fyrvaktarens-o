@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DUEL_SAVE_KEY } from './duel-data';
 import { DuelGameService } from './duel-game.service';
 
@@ -100,7 +100,7 @@ describe('DuelGameService', () => {
     expect(game.deliverContract()).toBe(false);
   });
 
-  it('lets a player claim a canal islet from the shore and take it over at a higher price', () => {
+  it('lets a player claim a free canal islet from the shore without a die roll', () => {
     game.state.update((state) => {
       state.turnNumber = 2;
       state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
@@ -110,33 +110,37 @@ describe('DuelGameService', () => {
     game.state.update((state) => {
       state.grid[3][3].building = { type: 'woodcutter', level: 1 };
       state.grid[3][3].owner = 'player';
+      return { ...state };
+    });
+    expect(game.claimIslet(0)).toEqual({ roll: null, won: true });
+    expect(game.state().islets[0].owner).toBe('player');
+    expect(game.player.resources.coins).toBe(292);
+    expect(game.isletClaimCost(0)).toEqual({ wood: 15, stone: 12, coins: 12 });
+    expect(game.forecast().coins).toBeGreaterThanOrEqual(3);
+  });
+
+  it('settles an attack on a held islet with a four-sided die and charges the cost either way', () => {
+    game.state.update((state) => {
+      state.turnNumber = 2;
+      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+      state.grid[3][3].building = { type: 'woodcutter', level: 1 };
+      state.grid[3][3].owner = 'player';
       state.islets[0].owner = 'cpu';
       state.islets[0].claims = 1;
       return { ...state };
     });
-    expect(game.isletClaimCost(0)).toEqual({ wood: 15, stone: 12, coins: 12 });
-    expect(game.claimIslet(0)).toBe(true);
-    expect(game.state().islets[0].owner).toBe('player');
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.3); // rolls a 2
+    expect(game.claimIslet(0)).toEqual({ roll: 2, won: false });
+    expect(game.state().islets[0].owner).toBe('cpu');
     expect(game.player.resources.coins).toBe(288);
-    expect(game.isletClaimCost(0)).toEqual({ wood: 20, stone: 16, coins: 16 });
-    expect(game.forecast().coins).toBeGreaterThanOrEqual(3);
-  });
+    expect(game.player.actionsRemaining).toBe(2);
+    expect(game.undoCount()).toBe(0);
 
-  it('shrinks the leader\'s storm light and gives the trailing player an extra card', () => {
-    game.state.update((state) => {
-      state.players.player.goalIndex = 1;
-      state.grid[5][1].building = { type: 'lighthouse', level: 2 };
-      state.turnNumber = 3;
-      state.cycleStep = 5;
-      return { ...state };
-    });
-    expect(game.leader()).toBe('player');
-    expect(game.isProtectedAt(3, 1)).toBe(true);
-    game.state.update((state) => { state.cycleStep = 6; return { ...state }; });
-    expect(game.isProtectedAt(3, 1)).toBe(false);
-    expect(game.isProtectedAt(4, 1)).toBe(true);
-    expect(game.handSizeFor('cpu')).toBe(6);
-    expect(game.handSizeFor('player')).toBe(5);
+    random.mockReturnValue(0.8); // rolls a 4
+    expect(game.claimIslet(0)).toEqual({ roll: 4, won: true });
+    expect(game.state().islets[0].owner).toBe('player');
+    expect(game.player.resources.coins).toBe(276);
+    random.mockRestore();
   });
 
   it('keeps bridges off the islet rows', () => {
