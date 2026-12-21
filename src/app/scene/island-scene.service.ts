@@ -696,11 +696,13 @@ export class IslandSceneService {
     if (this.shoreFoamGroup) this.shoreFoamGroup.visible = !ring;
 
     // Island base tucked underneath the land so water surrounds it cleanly: square for a duel, round for the ring.
-    const bedMaterial = new THREE.MeshStandardMaterial({ color: 0x5c645a, roughness: 0.92 });
+    // The round bed lies under the sea tiles too, so it sits below them in a deep-water colour:
+    // the grey rock would otherwise show through the gaps between water tiles and flicker against them.
+    const bedMaterial = new THREE.MeshStandardMaterial({ color: ring ? 0x23687a : 0x5c645a, roughness: ring ? 0.3 : 0.92 });
     const islandBed = ring
-      ? new THREE.Mesh(new THREE.CylinderGeometry(this.ringRadius(state) * 1.12 + 0.5, this.ringRadius(state) * 1.12 + 0.62, 0.28, 64), bedMaterial)
+      ? new THREE.Mesh(new THREE.CylinderGeometry(this.ringRadius(state) * 1.12 + 0.5, this.ringRadius(state) * 1.12 + 0.62, 0.2, 64), bedMaterial)
       : new THREE.Mesh(new THREE.BoxGeometry(11.16, 0.28, 11.16), bedMaterial);
-    islandBed.position.y = -0.04;
+    islandBed.position.y = ring ? -0.08 : -0.04;
     islandBed.receiveShadow = true;
     this.boardLayer.add(islandBed);
     if (ring) {

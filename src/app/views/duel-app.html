@@ -65,6 +65,12 @@
       <p>{{ formatCost(upkeep()) }} per nattrunda · {{ unlitCount() }} oupplysta@if (damagedCount()) { · <b class="warn">{{ damagedCount() }} skadade</b>}</p>
       <p>{{ stormsComing() ? 'Stormsäsong: Natt 2 skadar oupplysta byggnader.' : 'Stormar börjar dygn 3.' }}</p></div>
   </div>
+  @if (rivals().length > 1) {
+    <button type="button" class="rival-strip" (click)="setTab('cpu')" title="Kapplöpningen: etapper klara av fem">
+      <span data-seat="player"><i></i>Du <b>{{ player.goalIndex }}</b></span>
+      @for (rival of rivals(); track rival.id) {<span [attr.data-seat]="rival.id"><i></i>{{ rival.name }} <b>{{ rival.goal }}</b></span>}
+    </button>
+  }
 </aside>
 
 <!-- Right: dock ---------------------------------------------------------------- -->
@@ -250,10 +256,10 @@
 
 @if (replay(); as run) {<div class="replay" role="status" aria-live="polite">
   <div class="replay-card frame">
-    <div class="replay-head"><span class="kicker foe-kicker">Motståndarens drag · {{ run.shown }}/{{ run.lines.length }}</span>
+    <div class="replay-head"><span class="kicker foe-kicker">{{ rivals().length > 1 ? 'Motståndarnas' : 'Motståndarens' }} drag · {{ run.shown }}/{{ run.lines.length }}</span>
       <button type="button" class="btn btn-small btn-ghost" (click)="finishReplay()">Hoppa över</button></div>
     @if (run.tempo) {<p class="foe-note">{{ run.tempo }}</p>}
-    <ol class="log">@for (line of run.lines.slice(0, run.shown); track $index) {<li [class.spot]="!!run.spots[$index]" [class.latest]="$index === run.shown - 1">{{ line }}</li>}</ol>
+    <ol class="log">@for (line of run.lines.slice(0, run.shown); track $index) {<li [class.spot]="!!run.spots[$index]" [class.latest]="$index === run.shown - 1" [attr.data-seat]="rivals().length > 1 ? run.actors[$index] : null">{{ line }}</li>}</ol>
   </div>
 </div>}
 @if (cpuPing(); as ping) {@for (p of [ping.id]; track p) {<div class="cpu-ping" [attr.data-seat]="ping.seat" [style.left.px]="ping.x" [style.top.px]="ping.y" aria-hidden="true"><span>{{ ping.who }}</span>{{ ping.text }}</div>}}
