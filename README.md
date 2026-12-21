@@ -19,7 +19,7 @@ View your app in AI Studio: https://ai.studio/apps/39ffbc7e-987b-42c0-b010-81bf6
 3. Run the app:
    `npm run dev`
 
-## Online play (in progress)
+## Online play
 
 The server for playing against real people lives in `worker/`. It runs the same rules as the
 phone (`src/app/game/duel-rules.ts`, through `duel-engine.ts`), only under `/api/*`
@@ -34,3 +34,7 @@ npx wrangler dev --port 8787 --var ALLOW_TEST_ENGINE:1
 node scripts/online-bots.mjs   # clear .wrangler/state first
 node scripts/online-duel.mjs   # a real duel against the computer
 ```
+
+In the app, online play sits under "Spela online" on the title screen. While `online.json` is
+off, add `?online=1` to the address to test it (allowed while `"testing": true`). Set both
+`enabled` and `testing` to false to stop every phone from connecting.

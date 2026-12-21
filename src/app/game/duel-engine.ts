@@ -94,6 +94,8 @@ export const duelEngine = {
           }
         })();
         if (!done) refused = rules.status() || 'Draget gick inte.';
+        // The mover's phone shows this line, which also carries an attack's die roll.
+        else rules.state().lastMove = rules.status();
       });
     } catch {
       refused = 'Draget gick inte.';

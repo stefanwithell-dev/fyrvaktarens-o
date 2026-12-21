@@ -1,0 +1,67 @@
+import { DuelGameState, DuelPlayerId, DuelTile } from '../game/duel.models';
+
+/**
+ * The whole app is written from the point of view of the seat 'player': its colours, its
+ * camera, its hand. Online, the server may seat you anywhere, so the server's view is relabelled
+ * to put you in 'player' and the others after you in turn order. In a duel the second seat also
+ * has its board mirrored, so your shore is always on the left as on the phone.
+ */
+const LOCAL_SEATS: DuelPlayerId[] = ['player', 'cpu', 'cpu2', 'cpu3'];
+
+export interface SeatMap {
+  /** Server seat id → id on this phone. */
+  toLocal: Partial<Record<DuelPlayerId, DuelPlayerId>>;
+  /** Id on this phone → server seat index. */
+  toIndex: Partial<Record<DuelPlayerId, number>>;
+  /** True when columns are mirrored (the second seat of a duel). */
+  mirrored: boolean;
+}
+
+export function seatMap(serverSeats: DuelPlayerId[], mySeat: number, layout: DuelGameState['layout']): SeatMap {
+  const count = serverSeats.length;
+  const toLocal: SeatMap['toLocal'] = {};
+  const toIndex: SeatMap['toIndex'] = {};
+  for (let offset = 0; offset < count; offset++) {
+    const index = (mySeat + offset) % count;
+    toLocal[serverSeats[index]] = LOCAL_SEATS[offset];
+    toIndex[LOCAL_SEATS[offset]] = index;
+  }
+  return { toLocal, toIndex, mirrored: layout !== 'ring' && mySeat % 2 === 1 };
+}
+
+/** The server's game seen from your seat, with seat names for the labels. */
+export function toLocalState(server: DuelGameState, map: SeatMap, names: string[]): DuelGameState {
+  const local = structuredClone(server);
+  const seat = (id: DuelPlayerId | null | undefined): DuelPlayerId | null => (id ? map.toLocal[id] ?? id : null);
+  const width = local.grid[0]?.length ?? 0;
+  const column = (value: number) => (map.mirrored ? width - 1 - value : value);
+
+  local.seats = server.seats.map((id) => seat(id)!).sort((a, b) => LOCAL_SEATS.indexOf(a) - LOCAL_SEATS.indexOf(b));
+  local.humans = (server.humans ?? []).map((id) => seat(id)!);
+  local.winner = seat(server.winner);
+  local.players = Object.fromEntries(Object.entries(server.players).map(([id, player]) => [seat(id as DuelPlayerId), player])) as DuelGameState['players'];
+  local.contractsWon = Object.fromEntries(Object.entries(server.contractsWon).map(([id, won]) => [seat(id as DuelPlayerId), won]));
+  local.cpuActors = (server.cpuActors ?? []).map((id) => seat(id)) as DuelGameState['cpuActors'];
+  local.cpuSpots = (server.cpuSpots ?? []).map((spot) => (spot ? { row: spot.row, column: column(spot.column) } : null));
+  local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));
+  local.names = Object.fromEntries(server.seats.map((id, index) => [seat(id), names[index] ?? '']));
+
+  const rows: DuelTile[][] = server.grid.map((row) => {
+    const tiles = row.map((tile) => {
+      const next: DuelTile = { ...tile, building: tile.building ? { ...tile.building } : null, owner: seat(tile.owner), column: column(tile.column) };
+      if (tile.home) next.home = seat(tile.home)!;
+      if (map.mirrored && tile.zone !== 'canal' && (tile.zone === 'player_half' || tile.zone === 'cpu_half')) {
+        next.zone = tile.zone === 'player_half' ? 'cpu_half' : 'player_half';
+      }
+      return next;
+    });
+    return map.mirrored ? tiles.reverse() : tiles;
+  });
+  local.grid = rows;
+  return local;
+}
+
+/** A tile on this phone as the server numbers it. */
+export function toServerTile(row: number, column: number, map: SeatMap, width: number): { row: number; column: number } {
+  return { row, column: map.mirrored ? width - 1 - column : column };
+}

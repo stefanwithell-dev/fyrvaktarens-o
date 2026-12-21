@@ -41,6 +41,7 @@
 </header>
 
 <div class="herald" [class.hud-hidden]="titleOpen()" role="status" aria-live="polite">{{ status() }}</div>
+@if (!titleOpen() && online.inMatch()) {<app-online-bar />}
 
 <!-- Left: quest tracker ------------------------------------------------------ -->
 <aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen()" aria-label="Nästa steg">
@@ -322,8 +323,11 @@
       <div class="title-menu">
         @if (hasProgress()) {<button class="btn btn-gold btn-large" type="button" (click)="continueGame()">Fortsätt expeditionen <small>Dygn {{ state().turnNumber }} · {{ game.cycleLabel }}</small></button>}
         <button class="btn btn-large" [class.btn-gold]="!hasProgress()" type="button" (click)="titleStage.set('mode')">Ny expedition</button>
+        <button class="btn btn-large" type="button" (click)="titleStage.set('online')">Spela online <small>Mot riktiga spelare</small></button>
         <button class="btn btn-ghost btn-large" type="button" (click)="titleOpen.set(false); openIntro()">Så spelar du</button>
       </div>
+    } @else if (titleStage() === 'online') {
+      <app-online-panel (back)="titleStage.set('menu')" />
     } @else if (titleStage() === 'mode') {
       <div class="title-menu">
         @for (mode of matchModes; track mode.seats) {

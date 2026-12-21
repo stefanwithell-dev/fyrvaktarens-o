@@ -34,9 +34,12 @@ describe('OnlineSocket', () => {
   });
 
   it('gives up after the set number of failed tries', () => {
-    const { socket, sockets, timers, statuses } = harness(3);
+    const { socket, sockets, timers, statuses, advance } = harness(3);
     socket.connect();
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 10 && statuses.at(-1) !== 'stopped'; i++) {
+      sockets[sockets.length - 1].onopen?.({});
+      advance(100);
+      timers.length = 0;
       sockets[sockets.length - 1].onclose?.({ code: 1006 });
       timers.shift()?.run();
     }
@@ -68,6 +71,17 @@ describe('OnlineSocket', () => {
     timers.length = 0;
     sockets[1].onclose?.({ code: 1006 });
     expect(timers[0].ms).toBe(1000);
+  });
+
+  it('stops after three tries that never open, such as an unknown room code', () => {
+    const { socket, sockets, timers, statuses } = harness();
+    socket.connect();
+    for (let i = 0; i < 10; i++) {
+      sockets[sockets.length - 1].onclose?.({ code: 1006 });
+      timers.shift()?.run();
+    }
+    expect(sockets.length).toBe(3);
+    expect(statuses.at(-1)).toBe('stopped');
   });
 
   it('never retries when the server refused on purpose', () => {

@@ -10,6 +10,8 @@ export interface OnlineSocketOptions {
   onStatus?: (status: OnlineStatus) => void;
   /** Tries in a row before giving up. */
   maxAttempts?: number;
+  /** Tries in a row that never open (the server refused: unknown code, full room) before giving up. */
+  maxFailedOpens?: number;
   /** For tests. */
   createSocket?: (url: string) => WebSocketLike;
   setTimer?: (run: () => void, ms: number) => unknown;
@@ -46,6 +48,7 @@ const STABLE_MS = 30_000;
 export class OnlineSocket {
   private socket: WebSocketLike | null = null;
   private attempt = 0;
+  private failedOpens = 0;
   private openedAt: number | null = null;
   private stopped = false;
   private retryTimer: unknown = null;
@@ -82,6 +85,7 @@ export class OnlineSocket {
     this.socket = socket;
     socket.onopen = () => {
       this.openedAt = this.now();
+      this.failedOpens = 0;
       this.status('open');
       this.schedulePing();
     };
@@ -91,13 +95,14 @@ export class OnlineSocket {
     };
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
+      if (this.openedAt === null) this.failedOpens += 1;
       const lasted = this.openedAt === null ? 0 : this.now() - this.openedAt;
       this.openedAt = null;
       this.socket = null;
       this.clear();
       if (this.stopped || isFinalClose(event.code)) { this.stopped = true; this.status('stopped'); return; }
       if (lasted >= STABLE_MS) this.attempt = 0;
-      if (this.attempt >= this.maxAttempts) { this.stopped = true; this.status('stopped'); return; }
+      if (this.attempt >= this.maxAttempts || this.failedOpens >= (this.options.maxFailedOpens ?? 3)) { this.stopped = true; this.status('stopped'); return; }
       const delay = reconnectDelay(this.attempt, this.options.random);
       this.attempt += 1;
       this.status('waiting');
@@ -132,13 +137,16 @@ export class OnlineSocket {
 
 /**
  * Reads the free kill switch. online.json is a static file, so reading it costs nothing.
- * With "enabled": false no phone makes a single request to the server.
+ * With "enabled": false no phone makes a single request to the server, except with `?online=1`
+ * while "testing" is true. Setting both false stops everything.
  */
-export async function onlineEnabled(fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function onlineEnabled(fetcher: typeof fetch = fetch, testing = false): Promise<boolean> {
   try {
     const response = await fetcher('/online.json', { cache: 'no-store' });
     if (!response.ok) return false;
-    return (await response.json() as { enabled?: unknown }).enabled === true;
+    const flags = await response.json() as { enabled?: unknown; testing?: unknown };
+    // "testing" lets `?online=1` in the address in while it is closed to everyone else.
+    return flags.enabled === true || (testing && flags.testing === true);
   } catch {
     return false;
   }
