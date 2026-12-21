@@ -125,3 +125,43 @@ export function bridgeSpans(grid: DuelTile[][]): BridgeSpan[] {
   }
   return Array.from(spans.values());
 }
+
+/** Where a canal islet sits on the round island, and how close a building must stand to reach it. */
+export interface RingIsletSite {
+  row: number;
+  column: number;
+  name: string;
+  reach: number;
+  king: boolean;
+}
+
+const ARM_ISLET_DISTANCE = 4.5;
+const ARM_NAMES: Record<number, string> = {
+  0: 'Östra holmen', 90: 'Norra holmen', 180: 'Västra holmen', 210: 'Sydvästra holmen', 270: 'Södra holmen', 330: 'Sydöstra holmen',
+};
+
+/** Canal tiles an islet covers: no bridge can be built across them. */
+export function isletTiles(grid: DuelTile[][], row: number, column: number): DuelTile[] {
+  return grid.flat().filter((tile) => tile.zone === 'canal' && Math.hypot(tile.row - row, tile.column - column) <= 0.75);
+}
+
+/**
+ * One islet halfway out along every canal arm, shared by the two wedges on its banks, and
+ * Kungsholmen in the open water at the centre, which every seat can reach.
+ */
+export function ringIslets(grid: DuelTile[][], seatCount: RingSeatCount): RingIsletSite[] {
+  const seats = RING_SEATS.slice(0, seatCount);
+  // The smallest reach where enough seats have at least two land tiles close enough.
+  const reachFor = (row: number, column: number, needed: number) => [1.5, 2, 2.5, 3, 3.5, 4].find((reach) => seats.filter((seat) =>
+    grid.flat().filter((tile) => tile.home === seat && Math.max(Math.abs(tile.row - row), Math.abs(tile.column - column)) <= reach).length >= 2,
+  ).length >= needed) ?? 4;
+  const sites: RingIsletSite[] = CANAL_RAYS[seatCount].map((ray) => {
+    const point = { row: RING_CENTER - Math.sin(ray * Math.PI / 180) * ARM_ISLET_DISTANCE, column: RING_CENTER + Math.cos(ray * Math.PI / 180) * ARM_ISLET_DISTANCE };
+    const tiles = isletTiles(grid, point.row, point.column);
+    const row = tiles.reduce((sum, tile) => sum + tile.row, 0) / tiles.length;
+    const column = tiles.reduce((sum, tile) => sum + tile.column, 0) / tiles.length;
+    return { row, column, name: ARM_NAMES[ray], reach: reachFor(row, column, 2), king: false };
+  });
+  sites.push({ row: RING_CENTER, column: RING_CENTER, name: 'Kungsholmen', reach: reachFor(RING_CENTER, RING_CENTER, seatCount), king: true });
+  return sites;
+}

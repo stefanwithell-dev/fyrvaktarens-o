@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
-import { DuelGameState } from '../game/duel.models';
+import { CanalIslet, DuelGameState } from '../game/duel.models';
 type SceneState = GameState | DuelGameState;
 import {
   NightGlow,
@@ -102,7 +102,7 @@ export class IslandSceneService {
   private readonly waterTiles: { mesh: THREE.Mesh; baseX: number; baseZ: number; baseY: number }[] = [];
   private shoreFoamGroup?: THREE.Group;
   /** Owner flags on the contested canal islets. */
-  private readonly isletFlags: { row: number; flag: THREE.Mesh; material: THREE.MeshStandardMaterial; phase: number }[] = [];
+  private readonly isletFlags: { name: string; flag: THREE.Mesh; material: THREE.MeshStandardMaterial; phase: number }[] = [];
   private modelAnimations: SceneModelAnimations = createModelAnimations();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -269,7 +269,7 @@ export class IslandSceneService {
     this.latestMatchesTerrain = matchesTerrain;
 
     if ('islets' in state) for (const islet of state.islets) {
-      const entry = this.isletFlags.find((candidate) => candidate.row === islet.row);
+      const entry = this.isletFlags.find((candidate) => candidate.name === islet.name);
       entry?.material.color.setHex(islet.owner ? SEAT_COLORS[islet.owner] : 0xf1ead8);
     }
     this.clearPlacementMarkers();
@@ -788,7 +788,7 @@ export class IslandSceneService {
         this.boardLayer.add(capstone);
       }
     }
-    if ('islets' in state) for (const islet of state.islets) this.addIslet(islet.row);
+    if ('islets' in state) for (const islet of state.islets) this.addIslet(islet);
   }
 
   /** Radius of the round island in tiles: the farthest land tile from the centre. */
@@ -821,9 +821,24 @@ export class IslandSceneService {
   }
 
   /** A small rocky islet in the middle of the canal with a flag that shows who holds it. */
-  private addIslet(row: number): void {
+  private addIslet(islet: CanalIslet): void {
+    const { row, name } = islet;
     const group = new THREE.Group();
-    group.position.set(0, 0.16, (row - this.center) * 1.12);
+    group.position.set(((islet.column ?? 4.5) - this.center) * 1.12, 0.16, (row - this.center) * 1.12);
+    // Kungsholmen is bigger and wears a gilded crown on its cairn.
+    if (islet.king) {
+      group.scale.setScalar(1.45);
+      const gold = new THREE.MeshStandardMaterial({ color: 0xe2b13c, roughness: 0.35, metalness: 0.6, flatShading: true });
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.07, 6, 1, true), gold);
+      crown.position.set(-0.1, 0.39, 0.05);
+      group.add(crown);
+      for (let point = 0; point < 6; point += 1) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 4), gold);
+        const angle = point / 6 * Math.PI * 2;
+        spike.position.set(-0.1 + Math.cos(angle) * 0.085, 0.45, 0.05 + Math.sin(angle) * 0.085);
+        group.add(spike);
+      }
+    }
     const mat = (color: number, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
     const rockMat = mat(0x7f8a90);
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), rockMat);
@@ -860,7 +875,7 @@ export class IslandSceneService {
     group.add(flag);
     group.traverse((object) => { if (object instanceof THREE.Mesh && object !== foam) { object.castShadow = true; object.receiveShadow = true; } });
     this.boardLayer.add(group);
-    this.isletFlags.push({ row, flag, material: flagMat, phase: row * 1.7 });
+    this.isletFlags.push({ name, flag, material: flagMat, phase: row * 1.7 + (islet.column ?? 0) });
   }
 
   /**

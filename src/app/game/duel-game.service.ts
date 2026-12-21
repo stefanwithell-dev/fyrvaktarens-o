@@ -5,7 +5,7 @@ import {
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_WIN_FACES, LIGHTHOUSE_UPGRADE_COSTS,
   LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY,
 } from './duel-data';
-import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, nearestTile, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
+import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
   CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   RoyalContract,
@@ -25,8 +25,12 @@ const TECH_CARDS: Partial<Record<TechKey, BuildingType>> = {
   border_expedition: 'bridge', iron_smelting: 'smithy', archiving: 'library', crystal_optics: 'alchemy_tower',
 };
 const RESOURCE_KEYS = Object.keys(STARTING_RESOURCES) as ResourceKey[];
-/** The canal-side column of each island: where a building must stand to reach an islet. */
-const SHORE_COLUMN: Partial<Record<DuelPlayerId, number>> = { player: 3, cpu: 6 };
+/** Duel islets sit in the middle of the canal, between columns 4 and 5. */
+const DUEL_ISLET_COLUMN = 4.5;
+/** How far from an islet's centre a building on the holder's own shore may stand, unless the islet says otherwise. */
+const DEFAULT_ISLET_REACH = 1.5;
+/** Extra value the AI puts on Kungsholmen, for the action it gives every round. */
+const KING_ISLET_VALUE = 30;
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -356,7 +360,11 @@ export class DuelGameService {
     if (!islet) return 'Okänd holme.';
     if (islet.owner === owner) return 'Holmen är redan din.';
     if (state.turnNumber < ISLET_START_DAY) return `Holmarna kan tas från dygn ${ISLET_START_DAY}.`;
-    if (!this.reachesIslet(state, islet, owner)) return `Bygg något vid kanalen på rad ${islet.row}–${islet.row + 2} för att nå holmen.`;
+    if (!this.reachesIslet(state, islet, owner)) {
+      return this.layoutOf(state) === 'duel'
+        ? `Bygg något vid kanalen på rad ${islet.row}–${islet.row + 2} för att nå holmen.`
+        : `Bygg något på din strand intill ${islet.name} för att nå den.`;
+    }
     if (this.seat(state, owner).actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
     const cost = this.isletClaimCost(index, state);
     if (!this.hasFunds(this.seat(state, owner), cost)) return `Kräver ${this.formatCost(cost)}.`;
@@ -377,13 +385,22 @@ export class DuelGameService {
     const islet = state.islets[index];
     const defender = islet.owner;
     const result = this.isletFor(state, index, 'player');
-    if (result.roll === null) this.status.set(`${islet.name} är din. Den ger ${this.formatCost(ISLET_INCOME)} varje runda.`);
+    if (result.roll === null) this.status.set(`${islet.name} är din. Den ger ${this.formatCost(ISLET_INCOME)} varje runda${islet.king ? ' och en extra handling' : ''}.`);
     else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name} från ${this.seatName(defender!)}!`);
     else this.status.set(`Du slog ${result.roll}. Anfallet mot ${islet.name} misslyckades, kostnaden är betald.`);
     this.commit(state, before);
     // A die roll cannot be taken back.
     if (result.roll !== null) this.clearHistory();
     return result;
+  }
+
+  /** Index of the islet lying over a canal tile, or null. */
+  isletAt(row: number, column: number): number | null {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    if (!tile) return null;
+    const index = state.islets.findIndex((islet) => isletTiles(state.grid, islet.row, islet.column ?? DUEL_ISLET_COLUMN).includes(tile));
+    return index < 0 ? null : index;
   }
 
   /** Chance that an attack on a held islet succeeds: 2 of 4 die faces. */
@@ -458,7 +475,7 @@ export class DuelGameService {
       for (const seat of state.seats) {
         const holder = this.seat(state, seat);
         while (holder.hand.length < HAND_SIZE) holder.hand.push(this.drawCard(holder.techs));
-        holder.actionsRemaining = BASE_ACTIONS;
+        holder.actionsRemaining = BASE_ACTIONS + this.kingBonus(state, seat);
       }
       state.phase = 'player';
       const drawNote = uniqueIndices.length > 0 ? ` ${uniqueIndices.length} nya kort dragna.` : '';
@@ -495,7 +512,7 @@ export class DuelGameService {
           parsed.contract ??= null;
           parsed.contractsWon ??= { player: 0, cpu: 0 };
           parsed.seats ??= ['player', 'cpu'];
-          parsed.islets ??= this.createIslets('duel');
+          parsed.islets ??= this.createIslets('duel', parsed.grid, 2);
           if (!parsed.layout) {
             // Duel saves from before the round island: name each half's owner and mark the east bridge halves.
             parsed.layout = 'duel';
@@ -517,13 +534,15 @@ export class DuelGameService {
     const layout: DuelLayout = seatCount > 2 ? 'ring' : 'duel';
     const seats = layout === 'ring' ? RING_SEATS.slice(0, seatCount) : (['player', 'cpu'] as DuelPlayerId[]);
     const players = Object.fromEntries(seats.map((seat) => [seat, this.createPlayer()])) as DuelGameState['players'];
-    return {
+    const state: DuelGameState = {
       cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty, layout, seats, players,
       grid: layout === 'ring' ? this.generateRingGrid(seatCount as RingSeatCount) : this.generateGrid(),
       lastMove: 'Expeditionen har börjat.',
       cpuLog: [], cpuSpots: [], cpuActors: [], cpuTempo: '', roundReport: [],
-      contract: null, contractsWon: Object.fromEntries(seats.map((seat) => [seat, 0])), islets: this.createIslets(layout),
+      contract: null, contractsWon: Object.fromEntries(seats.map((seat) => [seat, 0])), islets: [],
     };
+    state.islets = this.createIslets(layout, state.grid, seatCount);
+    return state;
   }
 
   /** Where the human's lighthouse stands. */
@@ -553,9 +572,11 @@ export class DuelGameService {
     return state.seats.filter((seat) => seat !== owner);
   }
 
-  private createIslets(layout: DuelLayout): CanalIslet[] {
-    if (layout === 'ring') return [];
-    return ISLET_ROWS.map((row, index) => ({ row, name: ISLET_NAMES[index], owner: null, claims: 0 }));
+  private createIslets(layout: DuelLayout, grid: DuelTile[][], seatCount: number): CanalIslet[] {
+    if (layout === 'ring') {
+      return ringIslets(grid, seatCount as RingSeatCount).map((site) => ({ ...site, owner: null, claims: 0 }));
+    }
+    return ISLET_ROWS.map((row, index) => ({ row, column: DUEL_ISLET_COLUMN, name: ISLET_NAMES[index], owner: null, claims: 0 }));
   }
 
   /** A new royal contract, scaled to how far the leader has come. */
@@ -568,13 +589,17 @@ export class DuelGameService {
     return { id: Math.floor(Math.random() * 1_000_000_000), name: template.name, request: scaled(template.request), reward: scaled(template.reward), postedTurn: state.turnNumber };
   }
 
+  /** An islet is reached from a building on the owner's own shore close to it. */
   private reachesIslet(state: DuelGameState, islet: CanalIslet, owner: DuelPlayerId): boolean {
-    const column = SHORE_COLUMN[owner];
-    if (column === undefined) return false;
-    return [islet.row - 1, islet.row, islet.row + 1].some((row) => {
-      const tile = state.grid[row]?.[column];
-      return !!tile?.building && tile.owner === owner;
-    });
+    const column = islet.column ?? DUEL_ISLET_COLUMN;
+    const reach = islet.reach ?? DEFAULT_ISLET_REACH;
+    return state.grid.flat().some((tile) => tile.owner === owner && !!tile.building && tile.home === owner
+      && Math.max(Math.abs(tile.row - islet.row), Math.abs(tile.column - column)) <= reach);
+  }
+
+  /** One extra action a round for whoever holds Kungsholmen. */
+  private kingBonus(state: DuelGameState, seat: DuelPlayerId): number {
+    return state.islets.some((islet) => islet.king && islet.owner === seat) ? 1 : 0;
   }
 
   private contractFor(state: DuelGameState, owner: DuelPlayerId): void {
@@ -781,7 +806,9 @@ export class DuelGameService {
     const key = `${layout}:${state.seats.length}`;
     let spans = this.spanCache.get(key);
     if (!spans) {
-      spans = bridgeSpans(state.grid).filter((span) => layout !== 'duel' || span.tiles.every((spot) => !ISLET_ROWS.includes(spot.row)));
+      const blocked = new Set(state.islets.flatMap((islet) => isletTiles(state.grid, islet.row, islet.column ?? DUEL_ISLET_COLUMN))
+        .map((tile) => `${tile.row}:${tile.column}`));
+      spans = bridgeSpans(state.grid).filter((span) => span.tiles.every((spot) => !blocked.has(`${spot.row}:${spot.column}`)));
       this.spanCache.set(key, spans);
     }
     return spans;
@@ -908,7 +935,9 @@ export class DuelGameService {
     if (definition.requiresTech && !this.seat(state, owner).techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
     if (type === 'bridge') {
       if (tile.zone !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
-      if (this.layoutOf(state) === 'duel' && ISLET_ROWS.includes(tile.row)) return 'Holmen ligger i vägen. Bygg bron på en annan rad.';
+      if (state.islets.some((islet) => isletTiles(state.grid, islet.row, islet.column ?? DUEL_ISLET_COLUMN).includes(tile))) {
+        return this.layoutOf(state) === 'duel' ? 'Holmen ligger i vägen. Bygg bron på en annan rad.' : 'Holmen ligger i vägen. Bygg bron på ett annat ställe.';
+      }
       if (!this.hasBuiltBuilding(state, owner, 'smithy')) return 'Du måste först bygga en Smedja innan du kan bygga en Kanalbro.';
       const spans = this.spans(state).filter((span) => span.tiles.some((spot) => spot.row === tile.row && spot.column === tile.column));
       if (!spans.length) return 'Här är kanalen för bred för en bro. Välj ett smalare ställe.';
@@ -1028,9 +1057,10 @@ export class DuelGameService {
     const profile = DIFFICULTIES[state.difficulty];
     const name = this.seatName(cpuId, state);
     const lead = this.seat(state, cpuId).goalIndex - state.players.player.goalIndex;
-    if (lead < 0 && profile.catchUpAction) return { actions: BASE_ACTIONS + 1, tempo: `${name} ligger efter och pressar på med en extra handling.` };
-    if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: BASE_ACTIONS - 1, tempo: `${name} leder och tar det lugnare.` };
-    return { actions: BASE_ACTIONS, tempo: '' };
+    const base = BASE_ACTIONS + this.kingBonus(state, cpuId);
+    if (lead < 0 && profile.catchUpAction) return { actions: base + 1, tempo: `${name} ligger efter och pressar på med en extra handling.` };
+    if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: base - 1, tempo: `${name} leder och tar det lugnare.` };
+    return { actions: base, tempo: '' };
   }
 
   /** Every CPU plays its whole turn, one after the other, until someone wins. */
@@ -1180,7 +1210,8 @@ export class DuelGameService {
         let value = this.productionValue(state, owner, type, tile, needs);
         if (night && !this.isProtected(state, tile, owner)) value *= 0.7;
         value -= Math.abs(tile.row - (lighthouseTile?.row ?? 5)) * 0.05;
-        const nearIslet = tile.column === SHORE_COLUMN[owner] && state.islets.some((islet) => islet.owner !== owner && Math.abs(islet.row - tile.row) <= 1);
+        const nearIslet = tile.home === owner && state.islets.some((islet) => islet.owner !== owner
+          && Math.max(Math.abs(islet.row - tile.row), Math.abs((islet.column ?? DUEL_ISLET_COLUMN) - tile.column)) <= (islet.reach ?? DEFAULT_ISLET_REACH));
         if (nearIslet && state.turnNumber >= ISLET_START_DAY - 1) value += 1.5;
         if (!best || value > best.value) best = { tile, value };
       }
@@ -1234,9 +1265,13 @@ export class DuelGameService {
       const costWeight = (Object.entries(cost) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.15 + needs[key] * 0.8), 0);
       const roundsLeft = Math.max(4, 30 - state.turnNumber * 3);
       // An attack only wins half the time, but it also takes the income away from the rival.
-      const value = 18 + roundsLeft * 0.5;
-      const score = islet.owner ? (value + 18) * this.isletAttackOdds - costWeight : value - costWeight;
-      const at = state.grid[islet.row][owner === 'cpu' ? 5 : 4];
+      const value = 18 + roundsLeft * 0.5 + (islet.king ? KING_ISLET_VALUE : 0);
+      // With several rivals, the one in the lead is the one worth hurting.
+      const leading = !!islet.owner && this.seat(state, islet.owner).goalIndex >= Math.max(...this.rivalsOf(state, owner).map((seat) => this.seat(state, seat).goalIndex));
+      const hurt = islet.owner ? 18 + (leading && state.seats.length > 2 ? 10 : 0) : 0;
+      const score = islet.owner ? (value + hurt) * this.isletAttackOdds - costWeight : value - costWeight;
+      const home = lighthouseTile ?? state.grid[islet.row][Math.floor(islet.column ?? DUEL_ISLET_COLUMN)];
+      const at = nearestTile(isletTiles(state.grid, islet.row, islet.column ?? DUEL_ISLET_COLUMN), home.row, home.column);
       const move: AiMove = {
         score, label: `Tog ${islet.name}.`, at,
         run: () => {
