@@ -93,7 +93,9 @@ export class OnlineSocket {
       // A socket that was closed or replaced can still deliver a last message: ignore it.
       if (this.socket !== socket) return;
       if (event.data === 'pong' || typeof event.data !== 'string') return;
-      try { this.options.onMessage(JSON.parse(event.data)); } catch { /* not ours */ }
+      let message: unknown;
+      try { message = JSON.parse(event.data); } catch { return; /* not ours */ }
+      try { this.options.onMessage(message); } catch (problem) { console.error('online message failed', problem); }
     };
     socket.onclose = (event) => {
       if (this.socket !== socket) return;

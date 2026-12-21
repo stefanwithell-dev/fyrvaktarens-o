@@ -188,6 +188,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     effect(() => this.reactToState(this.state()));
     // Online: the match starting closes the title, and the others' turns replay when yours comes back.
     effect(() => { if (this.online.inMatch()) this.titleOpen.set(false); });
+    void this.online.resumeSaved();
     effect(() => { const run = this.game.onlineReplay(); if (run) this.startReplay(run.before); });
     effect(() => { const roll = this.game.onlineDice(); if (roll) this.rollDice(roll.roll, roll.won, roll.name); });
     effect(() => {
