@@ -11,7 +11,7 @@
   } @else if (online.room(); as room) {
     @if (room.phase !== 'lobby') {
       <p class="hint">Du är med i parti {{ room.code }}, runda {{ room.round }}. Lämna det för att skapa eller gå med i ett nytt.</p>
-      <button class="o-btn o-gold" type="button" (click)="resume.emit()">Fortsätt partiet</button>
+      <button class="o-btn o-gold" type="button" (click)="resumeMatch.emit()">Fortsätt partiet</button>
     } @else {
     <div class="code-row">
       <div><span class="label">Partiets kod</span><strong class="code">{{ room.code }}</strong></div>

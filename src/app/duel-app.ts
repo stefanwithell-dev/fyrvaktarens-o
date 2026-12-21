@@ -136,10 +136,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const before = this.replayBefore();
     if (!run || !before) return state;
     const pending = new Set<number>();
-    run.spots.forEach((spot, index) => { if (spot && index >= run.shown) pending.add(spot.row * 10 + spot.column); });
-    for (let index = 0; index < run.shown; index += 1) { const spot = run.spots[index]; if (spot) pending.delete(spot.row * 10 + spot.column); }
+    run.spots.forEach((spot, index) => { if (spot && index >= run.shown) pending.add(spot.row * 100 + spot.column); });
+    for (let index = 0; index < run.shown; index += 1) { const spot = run.spots[index]; if (spot) pending.delete(spot.row * 100 + spot.column); }
     if (!pending.size) return state;
-    return { ...state, grid: state.grid.map((row) => row.map((tile) => pending.has(tile.row * 10 + tile.column) ? before[tile.row][tile.column] : tile)) };
+    return { ...state, grid: state.grid.map((row) => row.map((tile) => pending.has(tile.row * 100 + tile.column) ? before[tile.row][tile.column] : tile)) };
   });
   readonly hasProgress = computed(() => {
     const state = this.state();
@@ -354,7 +354,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (spot) {
       // Show the building landing on the CPU island with a burst and a label over it.
       this.refreshScene();
-      this.scene.triggerPlacementEffect(spot.row, spot.column, SEAT_BURST[current.actors[current.shown - 1]] ?? '#e0603c');
+      this.scene.triggerPlacementEffect(spot.row, spot.column, SEAT_BURST[current.actors[current.shown]] ?? '#e0603c');
       const point = this.scene.projectTile(spot.row, spot.column);
       const actor = current.actors[current.shown];
       const text = current.lines[current.shown].replace(/\.$/, '').replace(/^CPU \d: /, '');
