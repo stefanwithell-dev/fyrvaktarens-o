@@ -26,6 +26,8 @@ interface EntranceAnimation {
   group: THREE.Group;
   baseY: number;
   scale: number;
+  /** The model's own facing (bridges on the round island), kept while it twists into place. */
+  baseRotation: number;
   startedAt: number;
   kind: EntranceKind;
   row: number;
@@ -968,8 +970,11 @@ export class IslandSceneService {
     }
     const owner = 'owner' in tile ? tile.owner : null;
     const partner = sides.find(([dr, dc]) => { const next = at(dr, dc); return next?.building?.type === 'bridge' && next.owner === owner; });
-    const shore = sides.find(([dr, dc]) => at(dr, dc)?.zone === 'land');
-    const [dr, dc] = partner ?? (shore ? [-shore[0], -shore[1]] : [0, 1]);
+    // A one-tile bridge lies on the axis with land at both ends; a diagonal canal can have land on a third side too.
+    const isLand = (dr: number, dc: number) => at(dr, dc)?.zone === 'land';
+    const across = sides.find(([dr, dc]) => isLand(dr, dc) && isLand(-dr, -dc));
+    const shore = sides.find(([dr, dc]) => isLand(dr, dc));
+    const [dr, dc] = partner ?? across ?? (shore ? [-shore[0], -shore[1]] : [0, 1]);
     return { bridgeAngle: Math.atan2(-dr, dc) };
   }
 
@@ -1178,7 +1183,7 @@ export class IslandSceneService {
 
   /** Starts a little construction scene: scaffolding, dust and a building that rises or stretches. */
   private startEntrance(group: THREE.Group, tile: IslandTile, baseY: number, scale: number, kind: EntranceKind): void {
-    const entrance: EntranceAnimation = { group, baseY, scale, startedAt: performance.now(), kind, row: tile.row, column: tile.column, dust: [], burst: false };
+    const entrance: EntranceAnimation = { group, baseY, scale, baseRotation: group.rotation.y, startedAt: performance.now(), kind, row: tile.row, column: tile.column, dust: [], burst: false };
     if (kind !== 'refresh') {
       const scaffold = new THREE.Group();
       const timber = new THREE.MeshStandardMaterial({ color: 0xb98a52, roughness: 0.9, transparent: true, opacity: 1, flatShading: true });
@@ -1223,7 +1228,7 @@ export class IslandSceneService {
         const y = grow <= 0 ? 0.02 : easeOutBack(grow);
         const xz = 0.86 + 0.14 * Math.min(1, grow * 1.4);
         group.scale.set(scale * xz, scale * Math.max(0.02, y), scale * xz);
-        group.rotation.y = (1 - grow) * 0.25;
+        group.rotation.y = entry.baseRotation + (1 - grow) * 0.25;
       } else if (entry.kind === 'upgrade') {
         // Anticipation squash, stretch up past the new size, then settle.
         const squash = t < 0.22 ? Math.sin((t / 0.22) * Math.PI / 2) * -0.16 : Math.sin(Math.min(1, (t - 0.22) / 0.5) * Math.PI) * 0.2 * (1 - t);
