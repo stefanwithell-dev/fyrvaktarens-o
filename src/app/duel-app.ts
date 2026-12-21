@@ -75,6 +75,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly titleOpen = signal(true);
   readonly titleStage = signal<'menu' | 'difficulty'>('menu');
   readonly dockOpen = signal(false);
+  // On small screens the quest tracker starts folded so the board stays visible.
+  readonly questOpen = signal(typeof window === 'undefined' || (window.innerWidth > 860 && window.innerHeight > 560));
   readonly banner = signal<PhaseBanner | null>(null);
   readonly replay = signal<{ lines: string[]; shown: number; tempo: string } | null>(null);
   readonly hasProgress = computed(() => {
@@ -190,6 +192,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.selectedCardIndex() !== null && card) this.game.status.set(`Valt kort: ${DUEL_BUILDINGS[card.buildingType].name}. Välj en markerad ruta.`);
     this.refreshScene();
   }
+  toggleQuest(): void { this.questOpen.update((open) => !open); }
   setTab(tab: PanelTab): void {
     if (this.activeTab() === tab && this.dockOpen()) this.dockOpen.set(false);
     else { this.activeTab.set(tab); this.dockOpen.set(true); }
