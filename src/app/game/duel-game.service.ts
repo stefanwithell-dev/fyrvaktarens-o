@@ -33,6 +33,8 @@ export class DuelGameService extends DuelRules {
   private logSeen = 0;
   /** Absolute index just past the newest log line the server has sent. */
   private logEnd = 0;
+  /** Whose turn the last server update said it was, to tell the person when it changes. */
+  private myTurn: boolean | null = null;
 
   constructor() {
     super({ cell: signal });
@@ -47,6 +49,7 @@ export class DuelGameService extends DuelRules {
     this.pendingIslet = null;
     this.logSeen = 0;
     this.logEnd = 0;
+    this.myTurn = null;
     this.undoCount.set(0);
   }
 
@@ -80,6 +83,8 @@ export class DuelGameService extends DuelRules {
       if (islet && roll) this.onlineDice.set({ id: Date.now(), roll: Number(roll[1]), won: next.islets[islet.index]?.owner === 'player', name: islet.name });
     }
     const before = this.boardAtDone;
+    const turnChanged = this.myTurn !== myTurn;
+    this.myTurn = myTurn;
     if (myTurn && before) {
       this.boardAtDone = null;
       this.state.set(next);
@@ -87,6 +92,7 @@ export class DuelGameService extends DuelRules {
       this.onlineReplay.set({ id: Date.now(), before });
       return;
     }
+    if (turnChanged && !next.winner && !before) this.status.set(myTurn ? 'Din tur. Välj ett kort eller en handling.' : 'Väntar på din tur.');
     this.state.set(next);
   }
 

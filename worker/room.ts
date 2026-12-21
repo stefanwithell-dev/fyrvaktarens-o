@@ -109,8 +109,20 @@ export class GameRoom extends DurableObject<Env> {
     if (!room) return;
     let message: RoomMessage;
     try { message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
-    const error = await this.handle(room, tag.seat, message);
-    if (error) this.send(ws, { t: 'error', text: error });
+    let error: string | null;
+    try {
+      error = await this.handle(room, tag.seat, message);
+    } catch (problem) {
+      // Put the room back as it was saved, so a half-applied message cannot leave phones behind.
+      console.error('room message failed', message.t, problem);
+      this.room = (await this.ctx.storage.get<RoomRecord>(STORE_KEY)) ?? null;
+      error = 'Något gick fel. Försök igen.';
+    }
+    if (error) {
+      // A refusal often means this phone shows an old state, so send it the room as it is now.
+      this.send(ws, { t: 'error', text: error });
+      this.sendRoom(ws);
+    }
   }
 
   /** Applies one message from a seat. Returns a message for that person when it is refused. */
@@ -281,17 +293,24 @@ export class GameRoom extends DurableObject<Env> {
   private broadcast(skip?: WebSocket): void {
     const room = this.room;
     if (!room) return;
-    const engine = engineFor(room.engine, this.env.ALLOW_TEST_ENGINE === '1');
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === skip || ws.readyState !== WebSocket.OPEN) continue;
-      const tag = ws.deserializeAttachment() as SocketTag;
-      this.send(ws, {
-        t: 'room', code: room.code, phase: room.phase, round: room.round, turn: room.turn, turnDeadline: room.turnDeadline,
-        winner: room.winner, endReason: room.endReason, you: tag.seat,
-        seats: room.seats.map((seat) => ({ kind: seat.kind, name: seat.name, connected: seat.kind === 'cpu' || seat.goneSince === null })),
-        game: room.game && engine ? engine.view(room.game, tag.seat) : null,
-      });
+      this.sendRoom(ws);
     }
+  }
+
+  /** The room as one phone sees it: its own seat, and only the cards in its own hand. */
+  private sendRoom(ws: WebSocket): void {
+    const room = this.room;
+    if (!room) return;
+    const engine = engineFor(room.engine, this.env.ALLOW_TEST_ENGINE === '1');
+    const tag = ws.deserializeAttachment() as SocketTag;
+    this.send(ws, {
+      t: 'room', code: room.code, phase: room.phase, round: room.round, turn: room.turn, turnDeadline: room.turnDeadline,
+      winner: room.winner, endReason: room.endReason, you: tag.seat,
+      seats: room.seats.map((seat) => ({ kind: seat.kind, name: seat.name, connected: seat.kind === 'cpu' || seat.goneSince === null })),
+      game: room.game && engine ? engine.view(room.game, tag.seat) : null,
+    });
   }
 
   private send(ws: WebSocket, message: object): void {

@@ -21,12 +21,17 @@ export interface RoomInfo {
 
 const ID_KEY = 'fyrvaktarens_o_online_id';
 const NAME_KEY = 'fyrvaktarens_o_online_name';
+/** The match this phone sits in, so it can go back in if the app is closed or reloaded. */
+const ROOM_KEY = 'fyrvaktarens_o_online_room';
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 function write(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* private mode */ }
+}
+function forget(key: string): void {
+  try { localStorage.removeItem(key); } catch { /* private mode */ }
 }
 
 /**
@@ -56,6 +61,8 @@ export class OnlineService {
   private roomSocket: OnlineSocket | null = null;
   private map: SeatMap | null = null;
   private width = 10;
+  /** True while going back into a saved match, which is dropped quietly if it has ended. */
+  private resuming = false;
 
   constructor() {
     let id = read(ID_KEY);
@@ -88,6 +95,22 @@ export class OnlineService {
     this.lobby.connect();
   }
 
+  /**
+   * At app start: goes back into the match the phone sat in before it was closed or reloaded.
+   * Only one connection, and none at all when no match was saved.
+   */
+  async resumeSaved(): Promise<void> {
+    const code = read(ROOM_KEY);
+    if (!code || this.room() || this.roomSocket) return;
+    if (this.available() === null) {
+      const forced = typeof location !== 'undefined' && new URLSearchParams(location.search).get('online') === '1';
+      this.available.set(await onlineEnabled(fetch, forced));
+    }
+    if (!this.available() || !this.name()) { forget(ROOM_KEY); return; }
+    this.resuming = true;
+    this.joinRoom(code, true);
+  }
+
   setName(raw: string): void {
     const name = raw.trim().slice(0, 20);
     this.name.set(name);
@@ -109,7 +132,7 @@ export class OnlineService {
     if (!this.lobby?.send({ t: 'create-room', seats })) this.notice.set('Inte ansluten än. Försök igen om en stund.');
   }
 
-  joinRoom(raw: string): void {
+  joinRoom(raw: string, quiet = false): void {
     const code = raw.trim().toUpperCase();
     if (!/^[A-HJ-NP-Z2-9]{4}$/.test(code)) { this.notice.set('Koden är fyra tecken, till exempel K7QX.'); return; }
     this.leaveRoom();
@@ -120,7 +143,11 @@ export class OnlineService {
       onMessage: (message) => this.onRoom(message as Record<string, unknown>),
       onStatus: (status) => {
         if (status !== 'stopped') return;
-        if (!this.room()) this.notice.set('Kunde inte gå med. Kontrollera koden, eller så är partiet fullt.');
+        this.resuming = false;
+        if (!this.room()) {
+          forget(ROOM_KEY);
+          if (!quiet) this.notice.set('Kunde inte gå med. Kontrollera koden, eller så är partiet fullt.');
+        }
         this.roomSocket = null;
       },
     });
@@ -132,6 +159,7 @@ export class OnlineService {
     this.roomSocket?.close();
     this.roomSocket = null;
     this.room.set(null);
+    forget(ROOM_KEY);
     this.map = null;
     this.game.leaveOnline();
     this.lobby?.send({ t: 'status', room: null });
@@ -177,7 +205,13 @@ export class OnlineService {
     }
     if (message['t'] !== 'room') return;
     const { game, ...info } = message as unknown as RoomInfo & { game: DuelView | null };
+    if (this.resuming) {
+      this.resuming = false;
+      if (info.phase === 'ended') { this.leaveRoom(); return; }
+    }
     this.room.set(info);
+    if (info.phase === 'ended') forget(ROOM_KEY);
+    else write(ROOM_KEY, info.code);
     if (!game) return;
     if (!this.game.isOnline) {
       this.map = seatMap(game.duel.seats, info.you, game.duel.layout);
