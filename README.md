@@ -21,7 +21,8 @@ View your app in AI Studio: https://ai.studio/apps/39ffbc7e-987b-42c0-b010-81bf6
 
 ## Online play (in progress)
 
-The server for playing against real people lives in `worker/` and runs only under `/api/*`
+The server for playing against real people lives in `worker/`. It runs the same rules as the
+phone (`src/app/game/duel-rules.ts`, through `duel-engine.ts`), only under `/api/*`
 (`run_worker_first` in `wrangler.json`), so page loads stay free static files. It must stay
 inside the Cloudflare free tier, which the account shares with other apps: every cap is in
 `worker/limits.ts`, and `public/online.json` (`"enabled": false`) keeps every phone offline.
@@ -31,4 +32,5 @@ Test it locally:
 ```bash
 npx wrangler dev --port 8787 --var ALLOW_TEST_ENGINE:1
 node scripts/online-bots.mjs   # clear .wrangler/state first
+node scripts/online-duel.mjs   # a real duel against the computer
 ```
