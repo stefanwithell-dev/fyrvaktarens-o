@@ -8,5 +8,6 @@
   "assets": {
     "directory": "./dist/app/browser",
     "not_found_handling": "single-page-application"
-  }
+  },
+  "previews": {}
 }
