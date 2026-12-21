@@ -1,39 +1,10 @@
 * { box-sizing: border-box; }
-html, body { min-width: 320px; min-height: 100%; margin: 0; }
+html, body { min-width: 320px; min-height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body {
-	background-color: #f3f2eb;
-	background-image: repeating-linear-gradient(0deg, transparent, transparent 31px, #456c5310 32px), repeating-linear-gradient(90deg, transparent, transparent 31px, #456c5308 32px);
-	color: #172d31;
+	background: #0e1c26;
+	color: #eef1e8;
 	font-family: 'Source Sans 3', 'Segoe UI', sans-serif;
 	-webkit-font-smoothing: antialiased;
 }
-button:focus-visible { outline: 2px solid #33745f; outline-offset: 2px; }
-::selection { background: #d3e6d8; color: #173c34; }
-
-/* Duel UX additions (kept global to stay within the component style budget). */
-.icon-button { width: 36px; padding: 0 !important; font-size: 15px !important; }
-app-root .scene-shell .light-toggle { position: absolute; z-index: 7; top: 84px; right: 12px; height: 30px; padding: 0 9px; border: 1px solid #ffffff90; border-radius: 6px; background: #f8faf0dc; color: #31574f; font-size: 10px; font-weight: 700; }
-app-root .scene-shell .light-toggle.light-on { border-color: #e7c976; background: #fff4cf; color: #8a5f1d; }
-.resource-item { position: relative; }
-.float-chip { position: absolute; left: 50%; top: -2px; padding: 1px 6px; border-radius: 999px; background: #2f7d5c; color: #fff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; animation: float-up 2.2s ease-out forwards; }
-.float-chip.float-negative { background: #b24b29; }
-@keyframes float-up { 0% { opacity: 0; transform: translate(-50%, 8px); } 15% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -26px); } }
-.hover-preview { position: fixed; z-index: 30; display: grid; gap: 2px; max-width: 230px; padding: 7px 10px; transform: translate(-50%, calc(-100% - 14px)); border: 1px solid #e7c976; border-radius: 6px; background: #fffdf5f2; color: #243b37; box-shadow: 0 8px 22px #17352f30; font-size: 10px; line-height: 1.35; pointer-events: none; }
-.hover-preview strong { font: 700 13px 'Barlow Semi Condensed', sans-serif; }
-.hover-preview b { color: #2f7d5c; }
-.hover-preview .warn, .hover-preview.hover-blocked span { color: #a64626; }
-.hover-preview.hover-blocked { border-color: #d99b7b; }
-.intro-backdrop { position: fixed; z-index: 40; inset: 0; display: grid; place-items: end center; padding: 24px; background: #0f1b2655; }
-.intro-card { width: min(460px, 100%); padding: 20px 22px 18px; border: 1px solid #d5dfd9; border-top: 2px solid #c08b3d; border-radius: 8px; background: #fbfaf6; color: #172d31; box-shadow: 0 24px 50px #0f1b2640; }
-.intro-card h2 { margin: 6px 0 8px; font: 700 24px/1.1 'Barlow Semi Condensed', sans-serif; }
-.intro-card p { margin: 0; color: #4d5f5a; font-size: 13px; line-height: 1.5; }
-.intro-dots { display: flex; gap: 6px; margin: 14px 0 4px; }
-.intro-dots i { width: 22px; height: 4px; border-radius: 2px; background: #dfe4dc; }
-.intro-dots i.dot-on { background: #c08b3d; }
-.intro-card .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-app-root.night-theme .scene-shell .light-toggle { background: #1d303bef; border-color: #47606b; color: #e4ece8; }
-app-root.night-theme .scene-shell .light-toggle.light-on { background: #4a3d22; border-color: #b79b53; color: #ffe3a3; }
-@media (max-width: 720px) {
-  .light-toggle span { display: none; }
-  .intro-backdrop { padding: 12px; }
-}
+button:focus-visible { outline: 2px solid #f2c96b; outline-offset: 2px; }
+::selection { background: #f2c96b; color: #0e1c26; }

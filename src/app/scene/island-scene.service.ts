@@ -929,6 +929,8 @@ export class IslandSceneService {
     const { width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return;
     this.camera.aspect = width / height;
+    // On portrait screens, zoom out so the whole island still fits across.
+    this.camera.zoom = Math.min(1, Math.max(0.5, this.camera.aspect / 1.15));
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
   }
