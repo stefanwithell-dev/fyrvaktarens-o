@@ -93,6 +93,12 @@ button:disabled { cursor: not-allowed; }
 /* Each extra CPU has its own colour, matching its flags on the board. */
 [data-seat='cpu2'] { --foe: #7fb0ec; }
 [data-seat='cpu3'] { --foe: #c39be6; }
+[data-seat='player'] { --foe: var(--you); }
+.rival-strip { display: none; flex-wrap: wrap; gap: 4px 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(10px); color: inherit; font: 700 11px 'Barlow Semi Condensed', sans-serif; text-align: left; cursor: pointer; }
+.rival-strip span { display: inline-flex; align-items: center; gap: 4px; color: var(--foe); white-space: nowrap; }
+.rival-strip i { width: 7px; height: 7px; border-radius: 50%; background: var(--foe); }
+.rival-strip b { color: #f3ead2; font-variant-numeric: tabular-nums; }
+.replay li[data-seat] { color: var(--foe); }
 
 .herald { position: absolute; z-index: 9; top: 78px; left: 50%; max-width: min(620px, calc(100% - 32px)); padding: 6px 16px; transform: translateX(-50%); border-radius: 999px; background: rgba(8, 18, 25, 0.62); color: #f3ead2; font-size: 13px; font-weight: 600; text-align: center; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transition: opacity 300ms ease; }
 
@@ -328,6 +334,7 @@ button:disabled { cursor: not-allowed; }
   .quest { width: 240px; }
   .dock-panel { width: 260px; }
   .rival { display: none; }
+  .rival-strip { display: flex; }
 }
 @media (max-width: 860px) {
   .hud-top { grid-template-columns: auto auto; top: 8px; left: 8px; right: 8px; gap: 8px; }

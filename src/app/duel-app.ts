@@ -28,6 +28,9 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
+/** Burst colour where each CPU builds during the replay, matching its flags. */
+const SEAT_BURST: Record<string, string> = { cpu: '#e0603c', cpu2: '#5b9be0', cpu3: '#a87ad6' };
+
 interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } | null)[]; actors: DuelCpuId[]; shown: number; tempo: string }
 
 @Component({
@@ -325,7 +328,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.replayBefore.set(before);
     this.replay.set({ lines, spots, actors, shown: 0, tempo: state.cpuTempo });
     this.refreshScene();
-    this.replayTimer = setTimeout(() => this.stepReplay(), 650);
+    this.replayTimer = setTimeout(() => this.stepReplay(), 650 * this.replayPace());
   }
   private stepReplay(): void {
     const current = this.replay();
@@ -336,7 +339,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (spot) {
       // Show the building landing on the CPU island with a burst and a label over it.
       this.refreshScene();
-      this.scene.triggerPlacementEffect(spot.row, spot.column, '#e0603c');
+      this.scene.triggerPlacementEffect(spot.row, spot.column, SEAT_BURST[current.actors[current.shown - 1]] ?? '#e0603c');
       const point = this.scene.projectTile(spot.row, spot.column);
       const actor = current.actors[current.shown];
       const text = current.lines[current.shown].replace(/\.$/, '').replace(/^CPU \d: /, '');
@@ -345,7 +348,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     } else {
       this.playTones([294 + current.shown * 30], 0.05, 'sine');
     }
-    this.replayTimer = setTimeout(() => this.stepReplay(), spot ? 1150 : 520);
+    this.replayTimer = setTimeout(() => this.stepReplay(), (spot ? 1150 : 520) * this.replayPace());
+  }
+  /** With several CPUs there are many more moves to watch, so each one shows for a shorter time. */
+  private replayPace(): number {
+    const count = this.game.cpuSeats().length;
+    return count > 2 ? 0.5 : count > 1 ? 0.65 : 1;
   }
   finishReplay(): void {
     if (!this.replay()) return;
