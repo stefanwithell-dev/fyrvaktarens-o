@@ -84,6 +84,17 @@ describe('OnlineSocket', () => {
     expect(statuses.at(-1)).toBe('stopped');
   });
 
+  it('ignores a last message from a socket it already closed', () => {
+    const seen: unknown[] = [];
+    const sockets: FakeSocket[] = [];
+    const socket = new OnlineSocket({ url: 'wss://test', onMessage: (message) => seen.push(message), createSocket: () => { const fake = new FakeSocket(); sockets.push(fake); return fake; }, setTimer: () => null });
+    socket.connect();
+    sockets[0].onopen?.({});
+    socket.close();
+    sockets[0].onmessage?.({ data: '{"t":"room","code":"OLD1"}' });
+    expect(seen).toEqual([]);
+  });
+
   it('never retries when the server refused on purpose', () => {
     const { socket, sockets, timers } = harness();
     socket.connect();

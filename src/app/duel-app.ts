@@ -656,6 +656,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   resetView(): void { this.scene.resetView(); }
   newMatch(difficulty: DuelDifficulty = this.state().difficulty, seats: number = this.state().seats.length): void {
     this.showNewMatchDialog.set(false);
+    // A new match on the phone also leaves any online match, so its board cannot come back.
+    if (this.online.room()) this.online.leaveRoom();
     this.game.startNewMatch(difficulty, seats);
     this.selectedTile.set(this.game.homeTile());
     this.selectedCardIndex.set(null);

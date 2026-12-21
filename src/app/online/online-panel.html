@@ -9,6 +9,10 @@
     </label>
     <button class="o-btn o-gold" type="button" [disabled]="!nameDraft().trim()" (click)="saveName()">Gå in i lobbyn</button>
   } @else if (online.room(); as room) {
+    @if (room.phase !== 'lobby') {
+      <p class="hint">Du är med i parti {{ room.code }}, runda {{ room.round }}. Lämna det för att skapa eller gå med i ett nytt.</p>
+      <button class="o-btn o-gold" type="button" (click)="resume.emit()">Fortsätt partiet</button>
+    } @else {
     <div class="code-row">
       <div><span class="label">Partiets kod</span><strong class="code">{{ room.code }}</strong></div>
       <button class="o-btn o-small" type="button" (click)="share(room.code)">Dela</button>
@@ -37,6 +41,7 @@
       } @else {<p class="hint">Ingen annan är online just nu. Dela koden, eller starta med datorer på de lediga platserna.</p>}
       <button class="o-btn o-gold" type="button" (click)="online.start()">Starta partiet</button>
     } @else {<p class="hint">Väntar på att värden startar partiet.</p>}
+    }
   } @else {
     @for (invite of online.invites(); track invite.code) {
       <div class="invite" role="alert">
@@ -62,5 +67,5 @@
     </p>
   }
   @if (online.notice()) {<p class="notice" role="status">{{ online.notice() }}</p>}
-  <button class="o-btn o-ghost" type="button" (click)="leave()">{{ online.room() ? 'Lämna partiet' : 'Tillbaka' }}</button>
+  <button class="o-btn o-ghost" type="button" (click)="leave()">{{ online.room() ? (online.inMatch() ? 'Lämna partiet och börja om' : 'Lämna partiet') : 'Tillbaka' }}</button>
 </div>

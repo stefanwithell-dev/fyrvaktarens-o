@@ -90,6 +90,8 @@ export class OnlineSocket {
       this.schedulePing();
     };
     socket.onmessage = (event) => {
+      // A socket that was closed or replaced can still deliver a last message: ignore it.
+      if (this.socket !== socket) return;
       if (event.data === 'pong' || typeof event.data !== 'string') return;
       try { this.options.onMessage(JSON.parse(event.data)); } catch { /* not ours */ }
     };
