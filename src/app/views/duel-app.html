@@ -119,12 +119,11 @@
         @for (islet of state().islets; track islet.row; let index = $index) {
           <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="islet.owner === 'cpu'">
             <div><strong>⚑ {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner === 'cpu' ? 'CPU:s' : 'ledig' }}</strong><p>Ger {{ formatCost(isletIncome) }} varje runda.</p>
-              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || 'Kostar ' + formatCost(isletCost(index)) }}</small>}</div>
-            @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner === 'cpu' ? 'Ta över' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
+              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner === 'cpu' ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}</div>
+            @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner === 'cpu' ? '⚔ Anfall · 50 %' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
           </article>
         }
-        <h3 class="panel-title small">Ledartryck</h3>
-        <p class="panel-note">{{ pressureNote() }}</p>
+        <p class="panel-note">En holme som CPU håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
       }
       @case ('cpu') {
         <h3 class="panel-title">Motståndaren · {{ difficulties[state().difficulty].label }}</h3>
@@ -234,6 +233,16 @@
 
 <!-- Phase banner & CPU replay ------------------------------------------------ -->
 @if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}
+
+@if (dice(); as roll) {<div class="dice-backdrop" role="status" aria-live="polite">
+  <div class="dice-card frame" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
+    <span class="kicker">Anfall mot {{ roll.name }}</span>
+    <div class="d4" [class.rolling]="roll.rolling"><b>{{ roll.face }}</b></div>
+    <h2>{{ roll.rolling ? 'Tärningen rullar…' : roll.won ? 'Seger! Holmen är din.' : 'Anfallet slogs tillbaka.' }}</h2>
+    <p>3 eller 4 vinner</p>
+    @if (!roll.rolling) {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
+  </div>
+</div>}
 
 @if (replay(); as run) {<div class="replay" role="status" aria-live="polite">
   <div class="replay-card frame">
