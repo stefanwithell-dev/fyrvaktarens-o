@@ -11,6 +11,8 @@ import { OnlineService } from './online.service';
 export class OnlinePanel implements OnInit {
   readonly online = inject(OnlineService);
   readonly back = output<void>();
+  /** Close the menu and go back to the online match in progress. */
+  readonly resume = output<void>();
   readonly nameDraft = signal(this.online.name());
   readonly codeDraft = signal('');
   readonly modes = [
@@ -19,7 +21,11 @@ export class OnlinePanel implements OnInit {
     { seats: 4, name: 'Fyra öar' },
   ];
 
-  ngOnInit(): void { void this.online.open(); }
+  ngOnInit(): void {
+    // A finished match has nothing left to show: start from the lobby.
+    if (this.online.room()?.phase === 'ended') this.online.leaveRoom();
+    void this.online.open();
+  }
 
   value(event: Event): string { return (event.target as HTMLInputElement).value; }
 
