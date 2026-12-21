@@ -456,6 +456,40 @@ describe('DuelGameService', () => {
       expect(rounds).toBeLessThan(200);
     });
 
+    it('puts an islet on every canal arm and Kungsholmen in the middle', () => {
+      for (const seats of [3, 4]) {
+        game.startNewMatch('normal', seats);
+        const islets = game.state().islets;
+        expect(islets).toHaveLength(seats + 1);
+        expect(islets.filter((islet) => islet.king).map((islet) => islet.name)).toEqual(['Kungsholmen']);
+        for (const islet of islets) {
+          // Every islet covers canal water, so no bridge can cross under it.
+          const covered = game.state().grid.flat().filter((tile) => game.isletAt(tile.row, tile.column) === islets.indexOf(islet));
+          expect(covered.length).toBeGreaterThan(0);
+          expect(covered.every((tile) => tile.zone === 'canal')).toBe(true);
+        }
+      }
+    });
+
+    it('lets the human reach Kungsholmen from the inner corner of their wedge and gives its holder an extra action', () => {
+      game.startNewMatch('normal', 4);
+      game.state.update((state) => {
+        state.turnNumber = 3;
+        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+        // The human's wedge is the lower-left quarter; its inner corner faces the centre at (9, 6).
+        state.grid[9][6] = { ...state.grid[9][6], owner: 'player', building: { type: 'woodcutter', level: 1 } };
+        state.grid[9][5] = { ...state.grid[9][5], owner: 'player', building: { type: 'woodcutter', level: 1 } };
+        return { ...state };
+      });
+      const king = game.state().islets.findIndex((islet) => islet.king);
+      expect(game.state().grid[9][6].home).toBe('player');
+      expect(game.isletBlocker(king)).toBe('');
+      expect(game.claimIslet(king)).toEqual({ roll: null, won: true });
+      expect(game.state().islets[king].owner).toBe('player');
+      game.endTurn([]);
+      if (game.state().islets[king].owner === 'player') expect(game.player.actionsRemaining).toBe(4);
+    });
+
     it('starts a new match with the same number of seats by default', () => {
       game.startNewMatch('easy', 3);
       game.startNewMatch('normal');

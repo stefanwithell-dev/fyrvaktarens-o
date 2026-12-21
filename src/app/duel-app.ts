@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_ROWS, STORM_START_DAY } from './game/duel-data';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, STORM_START_DAY } from './game/duel-data';
 import { DuelCpuId, DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
@@ -103,6 +103,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       const actor = state.cpuActors?.[index];
       return several && actor ? `${this.game.seatName(actor, state)}: ${line}` : line;
     });
+  });
+  /** One gem per action this round: three, or four with Kungsholmen. */
+  readonly actionGems = computed(() => {
+    const state = this.state();
+    const king = state.islets.some((islet) => islet.king && islet.owner === 'player') ? 1 : 0;
+    const count = Math.max(3 + king, state.players.player.actionsRemaining);
+    return Array.from({ length: count }, (_, index) => index + 1);
   });
   /** True when any CPU already holds the goods for the royal contract. */
   readonly rivalCanDeliver = computed(() => {
@@ -237,7 +244,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
     const cardIndex = this.selectedCardIndex();
-    if (cardIndex === null && this.state().layout !== 'ring' && (column === 4 || column === 5) && ISLET_ROWS.includes(row) && !this.state().grid[row][column].building) {
+    if (cardIndex === null && this.game.isletAt(row, column) !== null && !this.state().grid[row][column].building) {
       this.activeTab.set('rivalry');
       this.dockOpen.set(true);
       return;

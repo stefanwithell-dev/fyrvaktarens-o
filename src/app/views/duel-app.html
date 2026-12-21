@@ -125,14 +125,14 @@
         <p class="panel-note">Vunna uppdrag: du {{ state().contractsWon.player ?? 0 }}@for (rival of rivals(); track rival.id) { · {{ rival.name }} {{ rival.contracts }}}</p>
         @if (state().islets.length) {
         <h3 class="panel-title small">Kanalholmarna</h3>
-        @for (islet of state().islets; track islet.row; let index = $index) {
-          <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="islet.owner === 'cpu'">
-            <div><strong>⚑ {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner === 'cpu' ? 'CPU:s' : 'ledig' }}</strong><p>Ger {{ formatCost(isletIncome) }} varje runda.</p>
-              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner === 'cpu' ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}</div>
-            @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner === 'cpu' ? '⚔ Anfall · 50 %' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
+        @for (islet of state().islets; track islet.name; let index = $index) {
+          <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="!!islet.owner && islet.owner !== 'player'" [attr.data-seat]="islet.owner && islet.owner !== 'player' ? islet.owner : null">
+            <div><strong>{{ islet.king ? '♛' : '⚑' }} {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner ? game.seatName(islet.owner) + ':s' : 'ledig' }}</strong><p>Ger {{ formatCost(isletIncome) }} varje runda{{ islet.king ? ' och en extra handling' : '' }}.</p>
+              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}</div>
+            @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner ? '⚔ Anfall · 50 %' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
           </article>
         }
-        <p class="panel-note">En holme som CPU håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
+        <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
         }
       }
       @case ('cpu') {
@@ -230,8 +230,8 @@
   </div>
 
   <div class="turn-box">
-    <div class="ap" [attr.aria-label]="player.actionsRemaining + ' av 3 handlingar kvar'">
-      @for (gem of [1,2,3]; track gem) {<i [class.on]="gem <= player.actionsRemaining"></i>}
+    <div class="ap" [attr.aria-label]="player.actionsRemaining + ' av ' + actionGems().length + ' handlingar kvar'">
+      @for (gem of actionGems(); track gem) {<i [class.on]="gem <= player.actionsRemaining"></i>}
       <span>Handlingar</span>
     </div>
     <button class="btn btn-ghost btn-small" type="button" (click)="undo()" [disabled]="game.undoCount() === 0 || state().phase !== 'player'" title="Ångra senaste handlingen (Z)">↶ Ångra</button>

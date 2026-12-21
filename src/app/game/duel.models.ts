@@ -43,7 +43,14 @@ export interface RoyalContract {
 
 /** A contested islet in the canal. It pays its holder every round until the rival takes it. */
 export interface CanalIslet {
+  /** Centre of the islet in tile coordinates. It may sit between tiles (a duel islet is at column 4.5). */
   row: number;
+  /** Unset on duel saves from before the round island: the middle of the canal, 4.5. */
+  column?: number;
+  /** How far (in tiles, any direction) a holder's building on land may stand from the centre and still reach it. Default 1.5. */
+  reach?: number;
+  /** Kungsholmen in the middle of the round island. Its holder gets an extra action every round. */
+  king?: boolean;
   name: string;
   owner: DuelPlayerId | null;
   /** How many times it has been claimed. Each takeover costs more. */
