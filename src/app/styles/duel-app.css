@@ -415,3 +415,8 @@ button:disabled { cursor: not-allowed; }
 .trade-locked span { font-size: 22px; opacity: 0.6; }
 .row-card.ship.locked { opacity: 0.5; }
 .dock-tabs button.tab-locked span { opacity: 0.45; }
+.row-card.royal { border-color: var(--gold); background: rgba(226, 182, 96, 0.1); }
+.row-card.islet.mine { border-color: var(--you); }
+.row-card.islet.theirs { border-color: var(--foe); }
+.dock-tabs button { position: relative; }
+.dock-tabs button.tab-alert::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 6px var(--gold); }

@@ -2,12 +2,12 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, STORM_START_DAY } from './game/duel-data';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_ROWS, STORM_START_DAY } from './game/duel-data';
 import { DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
-type PanelTab = 'goals' | 'research' | 'trade' | 'cpu';
+type PanelTab = 'goals' | 'research' | 'trade' | 'rivalry' | 'cpu';
 type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'cpu';
 
 interface PhaseBanner { id: number; title: string; sub: string; tone: BannerTone }
@@ -24,6 +24,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
   { title: 'Följ "Nästa steg"', text: 'Under Etapper ser du vad nästa fyrnivå kräver. Gula resurser i listan överst behövs nu, och +/− visar vad du får när rundan slutar.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
+  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda tills CPU tar dem. Den som leder får stormen emot sig, och den som ligger efter får ett extra kort.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
@@ -102,6 +103,15 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return !state.winner && (state.turnNumber > 1 || state.cycleStep > 1 || state.grid.flat().filter((tile) => tile.owner === 'player' && tile.building).length > 2);
   });
   readonly dayPhases = [0, 1, 2, 3, 4, 5];
+  readonly contractStartDay = CONTRACT_START_DAY;
+  readonly isletIncome = ISLET_INCOME;
+  /** Who leads the race and what that means right now. */
+  readonly pressureNote = computed(() => {
+    const leader = this.game.leader(this.state());
+    if (leader === 'player') return 'Du leder. På stormnätter (Natt 2 från dygn 3) når ditt fyrljus en ruta kortare, och CPU håller ett extra kort.';
+    if (leader === 'cpu') return 'CPU leder. Du har medvind och håller 6 kort, och på stormnätter når CPU:s fyrljus en ruta kortare.';
+    return 'Jämnt lopp. Den som drar ifrån får stormen emot sig, och den som ligger efter får ett extra kort.';
+  });
   private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
@@ -197,6 +207,11 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
     const cardIndex = this.selectedCardIndex();
+    if (cardIndex === null && (column === 4 || column === 5) && ISLET_ROWS.includes(row) && !this.state().grid[row][column].building) {
+      this.activeTab.set('rivalry');
+      this.dockOpen.set(true);
+      return;
+    }
     this.tileSheetOpen.set(cardIndex === null);
     if (cardIndex !== null) {
       if (this.game.canBuildAt(row, column, cardIndex)) {
@@ -266,7 +281,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       ? { title: 'Stormnatt', sub: 'Oupplysta byggnader skadas när rundan slutar', tone: 'storm' }
       : { title: 'Natt 2', sub: 'Sista nattrundan innan gryningen', tone: 'night' };
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
-    else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? 'Gryningen bryter · ny dag på ön' : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
+    else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
     this.banner.set({ id: Date.now(), ...banner });
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => this.banner.set(null), 1700);
@@ -322,6 +337,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
   research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
+  deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
+  claimIslet(index: number): void { if (this.game.claimIslet(index)) this.playTones([392, 523, 659], 0.08, 'triangle'); this.refreshScene(); }
+  isletCost(index: number) { return this.game.isletClaimCost(index, this.state()); }
+  isletBlocker(index: number): string { return this.game.isletBlocker(index, 'player', this.state()); }
   openEndTurnDialog(): void {
     if (this.state().phase !== 'player' || this.state().winner) return;
     this.selectedCardIndex.set(null);

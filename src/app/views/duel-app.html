@@ -71,6 +71,7 @@
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" [class.tab-locked]="!hasHarbor" [title]="hasHarbor ? 'Handel' : 'Handel kräver en handelshamn'"><span>⚓</span><small>Handel</small></button>
+    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'rivalry'" [class.active]="dockOpen() && activeTab() === 'rivalry'" [class.tab-alert]="!!state().contract" (click)="setTab('rivalry')" title="Kungens uppdrag och kanalholmarna"><span>♛</span><small>Kamp</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'cpu'" [class.active]="dockOpen() && activeTab() === 'cpu'" (click)="setTab('cpu')" title="Motståndaren"><span>⚔</span><small>CPU</small></button>
   </div>
   @if (dockOpen()) {<div class="dock-panel frame">
@@ -103,6 +104,27 @@
           </article>
         }
         @if (hasHarbor) {<p class="panel-note">{{ player.shipsFulfilled }} leveranser</p>}
+      }
+      @case ('rivalry') {
+        <h3 class="panel-title">Kungens uppdrag</h3>
+        @if (state().contract; as contract) {
+          <article class="row-card royal">
+            <div><strong>♛ {{ contract.name }}</strong><p>Vill ha <b>{{ formatCost(contract.request) }}</b></p><p class="reward">Ger {{ formatCost(contract.reward) }}</p>
+              <small>Först till leverans vinner · försvinner när dygnet slutar@if (game.canAfford(contract.request, 'cpu')) { · <b class="warn">CPU har varorna!</b>}</small></div>
+            <button type="button" class="btn btn-gold btn-small" [disabled]="!affordable(contract.request) || player.actionsRemaining === 0" (click)="deliverContract()">Leverera</button>
+          </article>
+        } @else {<p class="panel-note">{{ state().turnNumber < contractStartDay ? 'Kungen skickar sitt första uppdrag i gryningen dygn ' + contractStartDay + '.' : 'Nästa uppdrag kommer i gryningen.' }}</p>}
+        <p class="panel-note">Vunna uppdrag: du {{ state().contractsWon.player }} · CPU {{ state().contractsWon.cpu }}</p>
+        <h3 class="panel-title small">Kanalholmarna</h3>
+        @for (islet of state().islets; track islet.row; let index = $index) {
+          <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="islet.owner === 'cpu'">
+            <div><strong>⚑ {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner === 'cpu' ? 'CPU:s' : 'ledig' }}</strong><p>Ger {{ formatCost(isletIncome) }} varje runda.</p>
+              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || 'Kostar ' + formatCost(isletCost(index)) }}</small>}</div>
+            @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner === 'cpu' ? 'Ta över' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
+          </article>
+        }
+        <h3 class="panel-title small">Ledartryck</h3>
+        <p class="panel-note">{{ pressureNote() }}</p>
       }
       @case ('cpu') {
         <h3 class="panel-title">Motståndaren · {{ difficulties[state().difficulty].label }}</h3>
