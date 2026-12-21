@@ -18,3 +18,17 @@ View your app in AI Studio: https://ai.studio/apps/39ffbc7e-987b-42c0-b010-81bf6
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## Online play (in progress)
+
+The server for playing against real people lives in `worker/` and runs only under `/api/*`
+(`run_worker_first` in `wrangler.json`), so page loads stay free static files. It must stay
+inside the Cloudflare free tier, which the account shares with other apps: every cap is in
+`worker/limits.ts`, and `public/online.json` (`"enabled": false`) keeps every phone offline.
+
+Test it locally:
+
+```bash
+npx wrangler dev --port 8787 --var ALLOW_TEST_ENGINE:1
+node scripts/online-bots.mjs   # clear .wrangler/state first
+```
