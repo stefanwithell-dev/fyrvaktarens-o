@@ -25,6 +25,26 @@ describe('DuelGameService', () => {
     expect(state.grid[5][7].building?.type).toBe('cottage');
   });
 
+  it('only places coast tiles along the sea edge or the canal, with harbour sites on each island', () => {
+    for (let run = 0; run < 30; run += 1) {
+      const tiles = new DuelGameService().state().grid.flat();
+      const shore = (row: number, column: number) => row === 0 || row === 9 || [0, 3, 6, 9].includes(column);
+      expect(tiles.filter((tile) => tile.terrain === 'coast').every((tile) => shore(tile.row, tile.column))).toBe(true);
+      expect(tiles.filter((tile) => tile.terrain === 'coast' && tile.column < 4).length).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('records where each CPU move happened and previews the next renovation level', () => {
+    game.endTurn([]);
+    const state = game.state();
+    expect(state.cpuSpots).toHaveLength(state.cpuLog.length);
+    state.cpuLog.forEach((line, index) => {
+      if (line.startsWith('Byggde') || line.startsWith('Uppgraderade')) expect(state.cpuSpots?.[index]).not.toBeNull();
+    });
+    const woodNow = game.buildingOutput(5, 2).wood ?? 0;
+    expect(game.nextLevelOutput(5, 2).wood ?? 0).toBeGreaterThan(woodNow);
+  });
+
   it('requires orthogonal adjacency, a smithy, and research before bridges can cross the canal', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
