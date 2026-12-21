@@ -343,12 +343,42 @@ describe('DuelGameService', () => {
   });
 
   it('gives a trailing CPU an extra action on normal but not on easy', () => {
-    const service = game as unknown as { cpuActionsFor(state: unknown): { actions: number } };
+    const service = game as unknown as { cpuActionsFor(state: unknown, cpuId: string): { actions: number } };
     game.state.update((state) => { state.players.player.goalIndex = 2; return state; });
-    expect(service.cpuActionsFor(game.state()).actions).toBe(4);
+    expect(service.cpuActionsFor(game.state(), 'cpu').actions).toBe(4);
     game.startNewMatch('easy');
     game.state.update((state) => { state.players.cpu.goalIndex = 1; return state; });
-    expect(service.cpuActionsFor(game.state()).actions).toBe(2);
+    expect(service.cpuActionsFor(game.state(), 'cpu').actions).toBe(2);
+  });
+
+  it('keeps a plain duel with one CPU named "CPU"', () => {
+    expect(game.state().seats).toEqual(['player', 'cpu']);
+    expect(game.seatName('cpu')).toBe('CPU');
+  });
+
+  it('runs every CPU seat in turn order and logs who made each move', () => {
+    game.state.update((state) => {
+      // An extra CPU with its own lighthouse and cottage on the far side of the board.
+      const template = structuredClone(state.players.cpu);
+      state.players.cpu2 = template;
+      state.seats = ['player', 'cpu', 'cpu2'];
+      state.grid[0][8].owner = 'cpu2';
+      state.grid[0][8].building = { type: 'lighthouse', level: 1 };
+      state.grid[0][7].owner = 'cpu2';
+      state.grid[0][7].building = { type: 'cottage', level: 1 };
+      state.players.cpu2.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      return state;
+    });
+    expect(game.seatName('cpu')).toBe('CPU 1');
+    expect(game.seatName('cpu2')).toBe('CPU 2');
+    game.endTurn([]);
+    const state = game.state();
+    expect(state.cpuActors).toHaveLength(state.cpuLog.length);
+    expect(state.cpuActors).toContain('cpu2');
+    const firstSecond = state.cpuActors!.indexOf('cpu2');
+    expect(state.cpuActors!.slice(firstSecond).every((actor) => actor === 'cpu2')).toBe(true);
+    expect(state.players.cpu2?.hand).toHaveLength(5);
+    expect(state.players.cpu2?.actionsRemaining).toBe(3);
   });
 
   it('lets the CPU finish a match on its own without stalling', () => {

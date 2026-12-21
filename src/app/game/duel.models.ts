@@ -1,6 +1,10 @@
 import { BuildingType, GameCard, IslandTile, ResourceAmounts, ResourceKey, ShipOrder, TechKey } from './game.models';
 
-export type DuelPlayerId = 'player' | 'cpu';
+/** The computer seats, in turn order. A duel only uses 'cpu'. */
+export type DuelCpuId = 'cpu' | 'cpu2' | 'cpu3';
+export type DuelPlayerId = 'player' | DuelCpuId;
+/** Every seat's state. The human and the first CPU always play; the others only in larger matches. */
+export type DuelPlayers = Record<'player' | 'cpu', DuelPlayer> & Partial<Record<'cpu2' | 'cpu3', DuelPlayer>>;
 export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half';
 export type DuelCycleStep = 1 | 2 | 3 | 4 | 5 | 6;
 export type DuelResources = Record<ResourceKey, number>;
@@ -47,20 +51,24 @@ export interface DuelGameState {
   phase: 'player' | 'cpu' | 'ended';
   winner: DuelPlayerId | null;
   difficulty: DuelDifficulty;
-  players: Record<DuelPlayerId, DuelPlayer>;
+  /** Seats in turn order: the human first, then every CPU. */
+  seats: DuelPlayerId[];
+  players: DuelPlayers;
   grid: DuelTile[][];
   lastMove: string;
   /** What the CPU did during its latest turn, in order. */
   cpuLog: string[];
   /** Where each CPU move in cpuLog happened, or null for moves without a tile. */
   cpuSpots?: ({ row: number; column: number } | null)[];
+  /** Which CPU made each move in cpuLog. */
+  cpuActors?: DuelCpuId[];
   /** Short note about the adaptive tempo the CPU played with last turn. */
   cpuTempo: string;
   /** Round summary for the player: what production, upkeep and damage did last turn. */
   roundReport: string[];
   /** The open royal contract, or null between contracts. */
   contract: RoyalContract | null;
-  contractsWon: Record<DuelPlayerId, number>;
+  contractsWon: Partial<Record<DuelPlayerId, number>>;
   islets: CanalIslet[];
 }
 

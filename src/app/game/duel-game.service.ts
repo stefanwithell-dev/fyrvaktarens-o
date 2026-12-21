@@ -6,7 +6,7 @@ import {
   LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY,
 } from './duel-data';
 import {
-  CanalIslet, DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   RoyalContract,
 } from './duel.models';
 import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
@@ -25,7 +25,7 @@ const TECH_CARDS: Partial<Record<TechKey, BuildingType>> = {
 };
 const RESOURCE_KEYS = Object.keys(STARTING_RESOURCES) as ResourceKey[];
 /** The canal-side column of each island: where a building must stand to reach an islet. */
-const SHORE_COLUMN: Record<DuelPlayerId, number> = { player: 3, cpu: 6 };
+const SHORE_COLUMN: Partial<Record<DuelPlayerId, number>> = { player: 3, cpu: 6 };
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -50,7 +50,7 @@ export class DuelGameService {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (!tile?.building || !tile.owner) return false;
-    return this.isProtected(state, tile, tile.owner) && this.hasFunds(state.players[tile.owner], this.nightUpkeep(tile.owner, state));
+    return this.isProtected(state, tile, tile.owner) && this.hasFunds(this.seat(state, tile.owner), this.nightUpkeep(tile.owner, state));
   }
 
   isProtectedAt(row: number, column: number, owner: DuelPlayerId = 'player'): boolean {
@@ -64,7 +64,7 @@ export class DuelGameService {
   }
 
   canAfford(cost: ResourceAmounts, owner: DuelPlayerId = 'player'): boolean {
-    return this.hasFunds(this.state().players[owner], cost);
+    return this.hasFunds(this.seat(this.state(), owner), cost);
   }
 
   /** Night upkeep in bread and wood for one night round, grows with the number of buildings. */
@@ -76,9 +76,9 @@ export class DuelGameService {
   /** Exact change of every resource when the player ends the turn now (production, upkeep, consumption). */
   forecast(owner: DuelPlayerId = 'player'): DuelResources {
     const copy = structuredClone(this.state());
-    const before = { ...copy.players[owner].resources };
+    const before = { ...this.seat(copy, owner).resources };
     this.collectProduction(copy, owner, false);
-    const after = copy.players[owner].resources;
+    const after = this.seat(copy, owner).resources;
     return Object.fromEntries(RESOURCE_KEYS.map((key) => [key, after[key] - before[key]])) as DuelResources;
   }
 
@@ -96,7 +96,7 @@ export class DuelGameService {
   /** What the player still needs for the next lighthouse level. */
   nextStep(owner: DuelPlayerId = 'player'): DuelNextStep | null {
     const state = this.state();
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const level = this.lighthouseLevel(state, owner);
     if (level >= 6) return null;
     const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1] ?? null;
@@ -116,7 +116,7 @@ export class DuelGameService {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (!tile?.building || !tile.owner || (tile.building.type === 'bridge' && tile.column === 5)) return {};
-    const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner === 'cpu' ? DIFFICULTIES[state.difficulty].production : 1);
+    const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1);
     return Object.fromEntries((Object.entries(DUEL_BUILDINGS[tile.building.type].produces ?? {}) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
   }
@@ -128,7 +128,7 @@ export class DuelGameService {
     const building = tile?.building;
     if (!tile || !building || !tile.owner || building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) return {};
     const next: DuelTile = { ...tile, building: { ...building, level: building.level + 1 } };
-    const multiplier = this.outputMultiplier(state, next, tile.owner, false) * (tile.owner === 'cpu' ? DIFFICULTIES[state.difficulty].production : 1);
+    const multiplier = this.outputMultiplier(state, next, tile.owner, false) * (tile.owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1);
     return Object.fromEntries((Object.entries(DUEL_BUILDINGS[building.type].produces ?? {}) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
   }
@@ -189,7 +189,7 @@ export class DuelGameService {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (!tile) return 'Okänd ruta.';
-    if (tile.owner === 'cpu') return 'CPU:s byggnad.';
+    if (tile.owner && tile.owner !== 'player') return `${this.seatName(tile.owner)}:s byggnad.`;
     if (tile.terrain === 'canal') {
       if (tile.owner === 'player') return 'Din kanalbro över till andra sidan.';
       return 'Vattenkanal mellan halvorna. Forska Brobygge och bygg en bro från strandkanten.';
@@ -356,9 +356,9 @@ export class DuelGameService {
     if (islet.owner === owner) return 'Holmen är redan din.';
     if (state.turnNumber < ISLET_START_DAY) return `Holmarna kan tas från dygn ${ISLET_START_DAY}.`;
     if (!this.reachesIslet(state, islet, owner)) return `Bygg något vid kanalen på rad ${islet.row}–${islet.row + 2} för att nå holmen.`;
-    if (state.players[owner].actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
+    if (this.seat(state, owner).actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
     const cost = this.isletClaimCost(index, state);
-    if (!this.hasFunds(state.players[owner], cost)) return `Kräver ${this.formatCost(cost)}.`;
+    if (!this.hasFunds(this.seat(state, owner), cost)) return `Kräver ${this.formatCost(cost)}.`;
     return '';
   }
 
@@ -374,9 +374,10 @@ export class DuelGameService {
     const blocker = this.isletBlocker(index, 'player', state);
     if (blocker) return this.fail(blocker);
     const islet = state.islets[index];
+    const defender = islet.owner;
     const result = this.isletFor(state, index, 'player');
     if (result.roll === null) this.status.set(`${islet.name} är din. Den ger ${this.formatCost(ISLET_INCOME)} varje runda.`);
-    else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name} från CPU!`);
+    else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name} från ${this.seatName(defender!)}!`);
     else this.status.set(`Du slog ${result.roll}. Anfallet mot ${islet.name} misslyckades, kostnaden är betald.`);
     this.commit(state, before);
     // A die roll cannot be taken back.
@@ -440,6 +441,7 @@ export class DuelGameService {
     this.checkGoals(state, 'player');
     state.cpuLog = [];
     state.cpuSpots = [];
+    state.cpuActors = [];
     if (!state.winner) this.runCpuTurn(state);
     if (!state.winner) {
       state.cycleStep = (state.cycleStep % 6 + 1) as DuelCycleStep;
@@ -452,20 +454,21 @@ export class DuelGameService {
           contractNote = ` ${expired ? `${expired.name} gick ingen till del. ` : ''}Kungligt uppdrag: ${state.contract.name}.`;
         }
       }
-      while (player.hand.length < HAND_SIZE) player.hand.push(this.drawCard(player.techs));
-      while (state.players.cpu.hand.length < HAND_SIZE) state.players.cpu.hand.push(this.drawCard(state.players.cpu.techs));
-      player.actionsRemaining = BASE_ACTIONS;
-      state.players.cpu.actionsRemaining = BASE_ACTIONS;
+      for (const seat of state.seats) {
+        const holder = this.seat(state, seat);
+        while (holder.hand.length < HAND_SIZE) holder.hand.push(this.drawCard(holder.techs));
+        holder.actionsRemaining = BASE_ACTIONS;
+      }
       state.phase = 'player';
       const drawNote = uniqueIndices.length > 0 ? ` ${uniqueIndices.length} nya kort dragna.` : '';
-      let message = `CPU:s tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}${contractNote}`;
+      let message = `${this.cpuSeats(state).length > 1 ? 'Datorernas' : 'CPU:s'} tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}${contractNote}`;
       if (state.cycleStep === 4) message = `Skymning. Natten kräver ${this.formatCost(this.nightUpkeep('player', state))} per runda.${drawNote}`;
       if (state.cycleStep === 5) message = `Natten faller. Bara upplysta byggnader arbetar.${drawNote}`;
       if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
       this.status.set(message);
     } else {
       state.phase = 'ended';
-      this.status.set(state.winner === 'player' ? 'Du vann expeditionen!' : 'CPU slutförde expeditionen först.');
+      this.status.set(state.winner === 'player' ? 'Du vann expeditionen!' : `${this.seatName(state.winner!)} slutförde expeditionen först.`);
     }
     state.lastMove = this.status();
     this.publish(state);
@@ -488,6 +491,7 @@ export class DuelGameService {
           // Saves from before the rivalry rules get an empty contract slot and neutral islets.
           parsed.contract ??= null;
           parsed.contractsWon ??= { player: 0, cpu: 0 };
+          parsed.seats ??= ['player', 'cpu'];
           parsed.islets ??= this.createIslets();
           return parsed;
         }
@@ -501,11 +505,33 @@ export class DuelGameService {
   private createFreshState(difficulty: DuelDifficulty): DuelGameState {
     return {
       cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty,
+      seats: ['player', 'cpu'],
       players: { player: this.createPlayer(), cpu: this.createPlayer() },
       grid: this.generateGrid(), lastMove: 'Expeditionen har börjat.',
-      cpuLog: [], cpuSpots: [], cpuTempo: '', roundReport: [],
+      cpuLog: [], cpuSpots: [], cpuActors: [], cpuTempo: '', roundReport: [],
       contract: null, contractsWon: { player: 0, cpu: 0 }, islets: this.createIslets(),
     };
+  }
+
+  /** Every CPU seat in the match, in turn order. */
+  cpuSeats(state: DuelGameState = this.state()): DuelCpuId[] {
+    return state.seats.filter((seat): seat is DuelCpuId => seat !== 'player');
+  }
+
+  /** Display name of a seat. A lone computer opponent is just "CPU". */
+  seatName(seat: DuelPlayerId, state: DuelGameState = this.state()): string {
+    if (seat === 'player') return 'Du';
+    return this.cpuSeats(state).length > 1 ? `CPU ${this.cpuSeats(state).indexOf(seat) + 1}` : 'CPU';
+  }
+
+  private seat(state: DuelGameState, owner: DuelPlayerId): DuelPlayer {
+    const player = state.players[owner];
+    if (!player) throw new Error(`No seat ${owner} in this match.`);
+    return player;
+  }
+
+  private rivalsOf(state: DuelGameState, owner: DuelPlayerId): DuelPlayerId[] {
+    return state.seats.filter((seat) => seat !== owner);
   }
 
   private createIslets(): CanalIslet[] {
@@ -515,7 +541,7 @@ export class DuelGameService {
   /** A new royal contract, scaled to how far the leader has come. */
   private createContract(state: DuelGameState): RoyalContract {
     const template = ROYAL_CONTRACTS[Math.floor(Math.random() * ROYAL_CONTRACTS.length)];
-    const stage = Math.max(state.players.player.goalIndex, state.players.cpu.goalIndex);
+    const stage = Math.max(...state.seats.map((seat) => this.seat(state, seat).goalIndex));
     const scale = 1 + stage * 0.35;
     const scaled = (amounts: ResourceAmounts) => Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * scale)])) as ResourceAmounts;
@@ -524,6 +550,7 @@ export class DuelGameService {
 
   private reachesIslet(state: DuelGameState, islet: CanalIslet, owner: DuelPlayerId): boolean {
     const column = SHORE_COLUMN[owner];
+    if (column === undefined) return false;
     return [islet.row - 1, islet.row, islet.row + 1].some((row) => {
       const tile = state.grid[row]?.[column];
       return !!tile?.building && tile.owner === owner;
@@ -532,18 +559,18 @@ export class DuelGameService {
 
   private contractFor(state: DuelGameState, owner: DuelPlayerId): void {
     const contract = state.contract!;
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     this.pay(player, contract.request);
     for (const [key, amount] of Object.entries(contract.reward) as [ResourceKey, number][]) player.resources[key] += amount;
-    state.contractsWon[owner] += 1;
+    state.contractsWon[owner] = (state.contractsWon[owner] ?? 0) + 1;
     state.contract = null;
     player.actionsRemaining -= 1;
   }
 
   private isletFor(state: DuelGameState, index: number, owner: DuelPlayerId): { roll: number | null; won: boolean } {
     const islet = state.islets[index];
-    this.pay(state.players[owner], this.isletClaimCost(index, state));
-    state.players[owner].actionsRemaining -= 1;
+    this.pay(this.seat(state, owner), this.isletClaimCost(index, state));
+    this.seat(state, owner).actionsRemaining -= 1;
     const roll = islet.owner ? this.rollDie() : null;
     const won = roll === null || ISLET_WIN_FACES.includes(roll);
     if (won) {
@@ -686,7 +713,7 @@ export class DuelGameService {
   }
 
   private canBuildTypeIn(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): boolean {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const definition = DUEL_BUILDINGS[type];
     if (state.phase === 'ended' || tile.building || player.actionsRemaining < 1) return false;
     if (owner === 'player' && state.phase !== 'player') return false;
@@ -709,7 +736,7 @@ export class DuelGameService {
 
   private buildFor(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): boolean {
     if (!this.canBuildTypeIn(state, tile, type, owner)) return false;
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     this.pay(player, DUEL_BUILDINGS[type].cost);
     if (type === 'bridge') {
       for (const col of [4, 5]) {
@@ -727,14 +754,14 @@ export class DuelGameService {
 
   private upgradeFor(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): void {
     const building = tile.building!;
-    this.pay(state.players[owner], this.upgradeCostFor(building.type, building.level));
+    this.pay(this.seat(state, owner), this.upgradeCostFor(building.type, building.level));
     building.level += 1;
     building.damaged = false;
-    state.players[owner].actionsRemaining -= 1;
+    this.seat(state, owner).actionsRemaining -= 1;
   }
 
   private researchFor(state: DuelGameState, key: TechKey, owner: DuelPlayerId): void {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     this.pay(player, DUEL_TECHS[key].cost);
     player.techs[key] = true;
     player.actionsRemaining -= 1;
@@ -745,7 +772,7 @@ export class DuelGameService {
   }
 
   private shipFor(state: DuelGameState, id: number, owner: DuelPlayerId): void {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const index = player.ships.findIndex((ship) => ship.id === id);
     const ship = player.ships[index];
     const reward = this.shipRewardIn(state, ship, owner);
@@ -757,7 +784,7 @@ export class DuelGameService {
   }
 
   private shipRewardIn(state: DuelGameState, ship: ShipOrder, owner: DuelPlayerId): ResourceAmounts {
-    const multiplier = (this.hasBuiltBuilding(state, owner, 'harbor') ? 1.3 : 1) * (state.players[owner].techs.coastal_navigation ? 1.2 : 1);
+    const multiplier = (this.hasBuiltBuilding(state, owner, 'harbor') ? 1.3 : 1) * (this.seat(state, owner).techs.coastal_navigation ? 1.2 : 1);
     return Object.fromEntries((Object.entries(ship.reward) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier)])) as ResourceAmounts;
   }
@@ -765,7 +792,7 @@ export class DuelGameService {
   private buildFailure(state: DuelGameState, tile: DuelTile, type: BuildingType, owner: DuelPlayerId): string {
     const definition = DUEL_BUILDINGS[type];
     if (tile.building) return 'Rutan är redan bebyggd.';
-    if (definition.requiresTech && !state.players[owner].techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
+    if (definition.requiresTech && !this.seat(state, owner).techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
     if (type === 'bridge') {
       if (tile.terrain !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
       if (ISLET_ROWS.includes(tile.row)) return 'Holmen ligger i vägen. Bygg bron på en annan rad.';
@@ -788,7 +815,7 @@ export class DuelGameService {
    * buildings rest, and from dygn 3 the Natt 2 storm damages unlit buildings. Returns a report.
    */
   private collectProduction(state: DuelGameState, owner: DuelPlayerId, applyStorm: boolean): string[] {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const night = state.cycleStep >= 5;
     const report: string[] = [];
     let supplied = true;
@@ -802,7 +829,7 @@ export class DuelGameService {
         report.push(`Proviant saknades (${this.formatCost(upkeep)}). Hela nattskiftet stod still.`);
       }
     }
-    const productionBoost = owner === 'cpu' ? DIFFICULTIES[state.difficulty].production : 1;
+    const productionBoost = owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1;
     let resting = 0;
     let damagedNow = 0;
     const stalled = new Set<string>();
@@ -849,7 +876,7 @@ export class DuelGameService {
     const type = building.type;
     const level = 1 + (building.level - 1) * 0.35;
     const focus = night && ['library', 'smithy', 'bakery', 'cottage'].includes(type) ? 1.25 : 1;
-    const veins = state.players[owner].techs.deep_veins && ['quarry', 'iron_mine'].includes(type) ? 1.35 : 1;
+    const veins = this.seat(state, owner).techs.deep_veins && ['quarry', 'iron_mine'].includes(type) ? 1.35 : 1;
     const terrain = ['quarry', 'iron_mine'].includes(type) && tile.terrain === 'iron_vein' ? 1.3 : 1;
     const windmill = ['wheat_farm', 'bakery'].includes(type) && this.hasNeighbor(state, tile, owner, 'windmill') ? 1.25 : 1;
     const damage = building.damaged ? 0.5 : 1;
@@ -866,7 +893,7 @@ export class DuelGameService {
   private isProtected(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): boolean {
     const lighthouse = state.grid.flat().find((candidate) => candidate.owner === owner && candidate.building?.type === 'lighthouse');
     if (lighthouse?.building) {
-      const bonusRadius = state.players[owner].techs.oil_lamps ? 1 : 0;
+      const bonusRadius = this.seat(state, owner).techs.oil_lamps ? 1 : 0;
       const radius = Math.min(5, lighthouse.building.level + bonusRadius);
       if (Math.abs(lighthouse.row - tile.row) <= radius && Math.abs(lighthouse.column - tile.column) <= radius) return true;
     }
@@ -880,52 +907,67 @@ export class DuelGameService {
   // ---------------------------------------------------------------------------
 
   /** Adaptive tempo: the CPU gets an extra action when it trails and may ease off when it leads. */
-  private cpuActionsFor(state: DuelGameState): { actions: number; tempo: string } {
+  /**
+   * Adaptive tempo: a CPU gets an extra action when it trails the human and may ease off when it
+   * leads. Only the human's progress counts, so the bots never gang up on each other's pace.
+   */
+  private cpuActionsFor(state: DuelGameState, cpuId: DuelCpuId): { actions: number; tempo: string } {
     const profile = DIFFICULTIES[state.difficulty];
-    const lead = state.players.cpu.goalIndex - state.players.player.goalIndex;
-    if (lead < 0 && profile.catchUpAction) return { actions: BASE_ACTIONS + 1, tempo: 'CPU ligger efter och pressar på med en extra handling.' };
-    if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: BASE_ACTIONS - 1, tempo: 'CPU leder och tar det lugnare.' };
+    const name = this.seatName(cpuId, state);
+    const lead = this.seat(state, cpuId).goalIndex - state.players.player.goalIndex;
+    if (lead < 0 && profile.catchUpAction) return { actions: BASE_ACTIONS + 1, tempo: `${name} ligger efter och pressar på med en extra handling.` };
+    if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: BASE_ACTIONS - 1, tempo: `${name} leder och tar det lugnare.` };
     return { actions: BASE_ACTIONS, tempo: '' };
   }
 
+  /** Every CPU plays its whole turn, one after the other, until someone wins. */
   private runCpuTurn(state: DuelGameState): void {
-    const cpu = state.players.cpu;
-    const { actions, tempo } = this.cpuActionsFor(state);
-    state.cpuTempo = tempo;
+    const tempos: string[] = [];
+    for (const cpuId of this.cpuSeats(state)) {
+      tempos.push(this.runCpuSeat(state, cpuId));
+      if (state.winner) break;
+    }
+    state.cpuTempo = tempos.filter(Boolean).join(' ');
+  }
+
+  private runCpuSeat(state: DuelGameState, cpuId: DuelCpuId): string {
+    const cpu = this.seat(state, cpuId);
+    const { actions, tempo } = this.cpuActionsFor(state, cpuId);
     cpu.actionsRemaining = actions;
     for (let step = 0; step < actions + 2 && cpu.actionsRemaining > 0; step += 1) {
-      this.repairForAi(state, 'cpu');
-      if (!this.takeAiAction(state, 'cpu')) break;
-      this.checkGoals(state, 'cpu');
-      if (state.winner) return;
+      this.repairForAi(state, cpuId);
+      if (!this.takeAiAction(state, cpuId)) break;
+      this.checkGoals(state, cpuId);
+      if (state.winner) return tempo;
     }
-    this.repairForAi(state, 'cpu');
-    const discards = this.aiDiscards(state, 'cpu');
+    this.repairForAi(state, cpuId);
+    const discards = this.aiDiscards(state, cpuId);
     if (discards.length) {
       const discardSet = new Set(discards);
       cpu.hand = cpu.hand.filter((_, index) => !discardSet.has(index));
-      this.logCpu(state, `Bytte ${discards.length} kort.`);
+      this.logCpu(state, `Bytte ${discards.length} kort.`, undefined, cpuId);
     }
-    this.collectProduction(state, 'cpu', true);
+    this.collectProduction(state, cpuId, true);
     cpu.actionsRemaining = 0;
-    this.checkGoals(state, 'cpu');
+    this.checkGoals(state, cpuId);
+    return tempo;
   }
 
   private repairForAi(state: DuelGameState, owner: DuelPlayerId): void {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     for (const tile of state.grid.flat()) {
       if (tile.owner !== owner || !tile.building?.damaged) continue;
       const cost = this.repairCostFor(tile.building.type);
       if (!this.hasFunds(player, cost)) continue;
       this.pay(player, cost);
       tile.building.damaged = false;
-      if (owner === 'cpu') this.logCpu(state, `Reparerade ${DUEL_BUILDINGS[tile.building.type].name}.`, tile);
+      if (owner !== 'player') this.logCpu(state, `Reparerade ${DUEL_BUILDINGS[tile.building.type].name}.`, tile, owner);
     }
   }
 
   /** How badly the owner needs each resource right now, given its next lighthouse step and the coming night. */
   private resourceNeeds(state: DuelGameState, owner: DuelPlayerId): Record<ResourceKey, number> {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const level = this.lighthouseLevel(state, owner);
     const target: ResourceAmounts = {};
     const add = (cost: ResourceAmounts, weight = 1) => {
@@ -954,9 +996,9 @@ export class DuelGameService {
   private dayIncome(state: DuelGameState, owner: DuelPlayerId): DuelResources {
     const copy = structuredClone(state);
     copy.cycleStep = 1;
-    const before = { ...copy.players[owner].resources };
+    const before = { ...this.seat(copy, owner).resources };
     this.collectProduction(copy, owner, false);
-    return Object.fromEntries(RESOURCE_KEYS.map((key) => [key, copy.players[owner].resources[key] - before[key]])) as DuelResources;
+    return Object.fromEntries(RESOURCE_KEYS.map((key) => [key, this.seat(copy, owner).resources[key] - before[key]])) as DuelResources;
   }
 
   private productionValue(state: DuelGameState, owner: DuelPlayerId, type: BuildingType, tile: DuelTile, needs: Record<ResourceKey, number>): number {
@@ -974,14 +1016,14 @@ export class DuelGameService {
 
   /** Picks and performs the best action for an owner. Returns false when nothing useful can be done. */
   private takeAiAction(state: DuelGameState, owner: DuelPlayerId): boolean {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     if (player.actionsRemaining < 1) return false;
     const moves: AiMove[] = [];
     const needs = this.resourceNeeds(state, owner);
     const level = this.lighthouseLevel(state, owner);
     const lighthouseTile = state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'lighthouse');
     const nextTech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
-    const log = (text: string, at?: DuelTile) => { if (owner === 'cpu') this.logCpu(state, text, at); };
+    const log = (text: string, at?: DuelTile) => { if (owner !== 'player') this.logCpu(state, text, at, owner); };
 
     if (lighthouseTile && level < 6 && (!nextTech || player.techs[nextTech]) && this.hasFunds(player, LIGHTHOUSE_UPGRADE_COSTS[level + 1])) {
       moves.push({ score: 1000, label: `Uppgraderade fyrtornet till nivå ${level + 1}.`, at: lighthouseTile, run: () => this.upgradeFor(state, lighthouseTile, owner) });
@@ -1060,10 +1102,10 @@ export class DuelGameService {
     // Royal contract: a race, so it is worth more when the rival could deliver it too.
     const contract = state.contract;
     if (contract && this.hasFunds(player, contract.request)) {
-      const rival = state.players[owner === 'cpu' ? 'player' : 'cpu'];
+      const rivalCanDeliver = this.rivalsOf(state, owner).some((rival) => this.hasFunds(this.seat(state, rival), contract.request));
       const gain = (Object.entries(contract.reward) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 1.5), 0);
       const loss = (Object.entries(contract.request) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.3 + needs[key] * 2), 0);
-      const urgency = this.hasFunds(rival, contract.request) ? 14 : 6;
+      const urgency = rivalCanDeliver ? 14 : 6;
       if (gain + urgency > loss) moves.push({ score: gain - loss + urgency + 10, label: `Levererade kungens uppdrag: ${contract.name}.`, run: () => this.contractFor(state, owner) });
     }
 
@@ -1080,9 +1122,10 @@ export class DuelGameService {
       const move: AiMove = {
         score, label: `Tog ${islet.name}.`, at,
         run: () => {
+          const defender = islet.owner;
           const result = this.isletFor(state, index, owner);
           if (result.roll !== null) move.label = result.won
-            ? `Anföll ${islet.name}, slog ${result.roll} och tog den från dig.`
+            ? `Anföll ${islet.name}, slog ${result.roll} och tog den från ${defender === 'player' ? 'dig' : this.seatName(defender!)}.`
             : `Anföll ${islet.name} men slog ${result.roll} och misslyckades.`;
         },
       };
@@ -1091,7 +1134,7 @@ export class DuelGameService {
 
     const viable = moves.filter((move) => move.score > 0).sort((a, b) => b.score - a.score);
     if (!viable.length) return false;
-    const mistake = owner === 'cpu' && viable.length > 1 && viable[0].score < 900 && Math.random() < DIFFICULTIES[state.difficulty].mistakeChance;
+    const mistake = owner !== 'player' && viable.length > 1 && viable[0].score < 900 && Math.random() < DIFFICULTIES[state.difficulty].mistakeChance;
     const chosen = mistake ? viable[1] : viable[0];
     chosen.run();
     log(chosen.label, chosen.at);
@@ -1099,9 +1142,10 @@ export class DuelGameService {
   }
 
   /** Records a CPU move, with the tile it happened on so the replay can point at it. */
-  private logCpu(state: DuelGameState, text: string, at?: DuelTile): void {
+  private logCpu(state: DuelGameState, text: string, at: DuelTile | undefined, actor: DuelCpuId): void {
     state.cpuLog.push(text);
     (state.cpuSpots ??= []).push(at ? { row: at.row, column: at.column } : null);
+    (state.cpuActors ??= []).push(actor);
   }
 
   private openSites(state: DuelGameState, owner: DuelPlayerId): number {
@@ -1110,7 +1154,7 @@ export class DuelGameService {
 
   /** Cards the AI would rather swap: unbuildable or currently useless ones (max two). */
   private aiDiscards(state: DuelGameState, owner: DuelPlayerId): number[] {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const needs = this.resourceNeeds(state, owner);
     return player.hand
       .map((card, index) => {
@@ -1128,12 +1172,12 @@ export class DuelGameService {
   }
 
   private checkGoals(state: DuelGameState, owner: DuelPlayerId): void {
-    const player = state.players[owner];
+    const player = this.seat(state, owner);
     const level = this.lighthouseLevel(state, owner);
     while (player.goalIndex < DUEL_GOALS.length && level >= player.goalIndex + 2) {
       player.goalIndex += 1;
       for (const [key, amount] of Object.entries(GOAL_REWARD) as [ResourceKey, number][]) player.resources[key] += amount;
-      if (owner === 'cpu') this.logCpu(state, `Klarade etapp ${player.goalIndex}/5.`);
+      if (owner !== 'player') this.logCpu(state, `Klarade etapp ${player.goalIndex}/5.`, undefined, owner);
       if (player.goalIndex >= DUEL_GOALS.length) {
         state.winner = owner;
         state.phase = 'ended';
@@ -1177,10 +1221,12 @@ export class DuelGameService {
       contract: state.contract ? { ...state.contract } : null,
       contractsWon: { ...state.contractsWon },
       islets: state.islets.map((islet) => ({ ...islet })),
-      players: {
-        player: { ...state.players.player, resources: { ...state.players.player.resources }, hand: state.players.player.hand.slice(), ships: state.players.player.ships.slice(), techs: { ...state.players.player.techs } },
-        cpu: { ...state.players.cpu, resources: { ...state.players.cpu.resources }, hand: state.players.cpu.hand.slice(), ships: state.players.cpu.ships.slice(), techs: { ...state.players.cpu.techs } },
-      },
+      cpuActors: (state.cpuActors ?? []).slice(),
+      seats: state.seats.slice(),
+      players: Object.fromEntries(state.seats.map((seat) => {
+        const player = this.seat(state, seat);
+        return [seat, { ...player, resources: { ...player.resources }, hand: player.hand.slice(), ships: player.ships.slice(), techs: { ...player.techs } }];
+      })) as DuelGameState['players'],
       grid: state.grid.map((row) => row.map((tile) => ({ ...tile, building: tile.building ? { ...tile.building } : null }))),
     });
     this.persist();
