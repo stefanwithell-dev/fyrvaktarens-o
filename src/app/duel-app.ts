@@ -6,6 +6,9 @@ import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECH
 import { DuelCpuId, DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
+import { OnlineBar } from './online/online-bar';
+import { OnlinePanel } from './online/online-panel';
+import { OnlineService } from './online/online.service';
 
 type PanelTab = 'goals' | 'research' | 'trade' | 'rivalry' | 'cpu';
 type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'cpu';
@@ -35,7 +38,7 @@ interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } |
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule],
+  imports: [CommonModule, OnlinePanel, OnlineBar],
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -46,6 +49,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   private readonly platformId = inject(PLATFORM_ID);
   readonly game = inject(DuelGameService);
+  readonly online = inject(OnlineService);
   readonly scene = inject(IslandSceneService);
   readonly state = this.game.state;
   readonly status = this.game.status;
@@ -79,7 +83,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
   readonly stormsComing = computed(() => this.state().turnNumber >= STORM_START_DAY);
   readonly titleOpen = signal(true);
-  readonly titleStage = signal<'menu' | 'mode' | 'difficulty'>('menu');
+  readonly titleStage = signal<'menu' | 'mode' | 'difficulty' | 'online'>('menu');
   /** Players in the next match: 2 is a duel, 3 or 4 share the round island. */
   readonly newMatchSeats = signal(2);
   readonly matchModes = [
@@ -182,6 +186,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       this.scene.setNightActivity((row, column) => this.game.isWorkingAtNight(row, column));
     });
     effect(() => this.reactToState(this.state()));
+    // Online: the match starting closes the title, and the others' turns replay when yours comes back.
+    effect(() => { if (this.online.inMatch()) this.titleOpen.set(false); });
+    effect(() => { const run = this.game.onlineReplay(); if (run) this.startReplay(run.before); });
+    effect(() => { const roll = this.game.onlineDice(); if (roll) this.rollDice(roll.roll, roll.won, roll.name); });
     effect(() => {
       const state = this.sceneView();
       const selected = this.selectedTile();

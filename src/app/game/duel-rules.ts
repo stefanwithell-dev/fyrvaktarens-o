@@ -30,6 +30,8 @@ const DUEL_ISLET_COLUMN = 4.5;
 const DEFAULT_ISLET_REACH = 1.5;
 /** Extra value the AI puts on Kungsholmen, for the action it gives every round. */
 const KING_ISLET_VALUE = 30;
+/** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
+const ONLINE_LOG_LINES = 60;
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -530,11 +532,6 @@ export class DuelRules {
   endSeatTurn(seat: DuelPlayerId, mode: 'done' | 'timeout' | 'cpu', discardIndices: number[] = []): boolean {
     const state = this.state();
     if (state.phase !== 'player' || state.winner || !state.seats.includes(seat)) return false;
-    if (seat === state.seats[0]) {
-      state.cpuLog = [];
-      state.cpuSpots = [];
-      state.cpuActors = [];
-    }
     const holder = this.seat(state, seat);
     if (mode === 'done') {
       const unique = Array.from(new Set(discardIndices)).filter((index) => Number.isInteger(index) && index >= 0 && index < holder.hand.length);
@@ -546,6 +543,14 @@ export class DuelRules {
       this.checkGoals(state, seat);
     } else {
       this.runCpuSeat(state, seat as DuelCpuId, mode === 'timeout' ? holder.actionsRemaining : undefined);
+    }
+    // Online the log keeps rolling, so each phone can replay what happened since its own turn.
+    const extra = state.cpuLog.length - ONLINE_LOG_LINES;
+    if (extra > 0) {
+      state.cpuLog = state.cpuLog.slice(extra);
+      state.cpuSpots = (state.cpuSpots ?? []).slice(extra);
+      state.cpuActors = (state.cpuActors ?? []).slice(extra);
+      state.logStart = (state.logStart ?? 0) + extra;
     }
     if (state.winner) state.phase = 'ended';
     else if (seat === state.seats[state.seats.length - 1]) this.startNextRound(state);
@@ -581,6 +586,9 @@ export class DuelRules {
     this.status.set(`Ny expedition på nivå ${DIFFICULTIES[difficulty].label}. Bygg vidare från ditt fyrtorn och din stuga.`);
     this.persist();
   }
+
+  /** The match saved on this phone, or a fresh one. */
+  protected reloadSaved(): DuelGameState { return this.loadState(); }
 
   private loadState(): DuelGameState {
     try {
@@ -640,6 +648,8 @@ export class DuelRules {
   /** Display name of a seat. A lone computer opponent is just "CPU". */
   seatName(seat: DuelPlayerId, state: DuelGameState = this.state()): string {
     if (seat === 'player') return 'Du';
+    const named = state.names?.[seat];
+    if (named) return named;
     return this.cpuSeats(state).length > 1 ? `CPU ${this.cpuSeats(state).indexOf(seat) + 1}` : 'CPU';
   }
 
@@ -1478,7 +1488,7 @@ export class DuelRules {
     this.persist();
   }
 
-  private persist(): void {
+  protected persist(): void {
     if (!this.storage) return;
     try { this.storage.setItem(DUEL_SAVE_KEY, JSON.stringify(this.state())); }
     catch { this.status.set('Spelet kunde inte sparas i webbläsaren.'); }

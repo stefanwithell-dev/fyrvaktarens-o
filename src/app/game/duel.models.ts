@@ -69,6 +69,8 @@ export interface DuelGameState {
   seats: DuelPlayerId[];
   /** Seats that people play. Missing means only 'player' (a match on one phone). */
   humans?: DuelPlayerId[];
+  /** Names to show for seats online. Missing on the phone, where seats are "Du" and "CPU". */
+  names?: Partial<Record<DuelPlayerId, string>>;
   players: DuelPlayers;
   grid: DuelTile[][];
   lastMove: string;
@@ -76,6 +78,8 @@ export interface DuelGameState {
   cpuLog: string[];
   /** Where each CPU move in cpuLog happened, or null for moves without a tile. */
   cpuSpots?: ({ row: number; column: number } | null)[];
+  /** Online only: how many log lines were dropped before cpuLog[0], so phones can tell what is new. */
+  logStart?: number;
   /** Which CPU made each move in cpuLog. */
   cpuActors?: DuelCpuId[];
   /** Short note about the adaptive tempo the CPU played with last turn. */

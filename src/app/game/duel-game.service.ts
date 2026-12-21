@@ -1,10 +1,182 @@
 import { Injectable, signal } from '@angular/core';
+import { TechKey } from './game.models';
+import { DuelAction } from './duel-engine';
 import { DuelRules } from './duel-rules';
+import { DuelGameState, DuelTile } from './duel.models';
 
-/** The rules for a match on this phone, published through Angular signals and saved in localStorage. */
+/** Where moves go while an online match is open. */
+export interface OnlineLink {
+  move(action: DuelAction): void;
+  done(discards: number[]): void;
+  /** A tile on this phone as the server numbers it (the second duel seat sees a mirrored board). */
+  serverTile(row: number, column: number): { row: number; column: number };
+}
+
+/**
+ * The rules for a match on this phone, published through Angular signals and saved in
+ * localStorage. During an online match the same rules check each move here first, so the
+ * person sees at once what works, and the move is then sent to the server, whose answer
+ * replaces the board. Nothing online is saved over the match kept on the phone.
+ */
 @Injectable({ providedIn: 'root' })
 export class DuelGameService extends DuelRules {
+  /** Set while an online match is shown. */
+  private link: OnlineLink | null = null;
+  /** Ask the app to replay what the others did since you pressed Klar. */
+  readonly onlineReplay = signal<{ id: number; before: DuelTile[][] } | null>(null);
+  /** An attack on an islet that the server rolled for. */
+  readonly onlineDice = signal<{ id: number; roll: number; won: boolean; name: string } | null>(null);
+  private boardAtDone: DuelTile[][] | null = null;
+  private awaitingMove = false;
+  private pendingIslet: { index: number; name: string } | null = null;
+  /** Absolute index of the first log line this phone has not replayed yet. */
+  private logSeen = 0;
+
   constructor() {
     super({ cell: signal });
+  }
+
+  get isOnline(): boolean { return this.link !== null; }
+
+  enterOnline(link: OnlineLink): void {
+    this.link = link;
+    this.boardAtDone = null;
+    this.awaitingMove = false;
+    this.pendingIslet = null;
+    this.logSeen = 0;
+    this.undoCount.set(0);
+  }
+
+  /** Back to the match kept on the phone. */
+  leaveOnline(): void {
+    if (!this.link) return;
+    this.link = null;
+    this.state.set(this.reloadSaved());
+    this.status.set('Tillbaka på din egen ö.');
+  }
+
+  /** Shows the server's board. myTurn decides whether the actions are open. */
+  applyOnline(next: DuelGameState, myTurn: boolean): void {
+    if (!this.link) return;
+    const start = next.logStart ?? 0;
+    const end = start + next.cpuLog.length;
+    if (this.logSeen === 0 && !this.boardAtDone) this.logSeen = end;
+    const from = Math.max(0, this.logSeen - start);
+    next.cpuLog = next.cpuLog.slice(from);
+    next.cpuSpots = (next.cpuSpots ?? []).slice(from);
+    next.cpuActors = (next.cpuActors ?? []).slice(from);
+    next.phase = next.winner ? 'ended' : myTurn ? 'player' : 'cpu';
+
+    if (this.awaitingMove) {
+      this.awaitingMove = false;
+      if (next.lastMove) this.status.set(next.lastMove);
+      const islet = this.pendingIslet;
+      this.pendingIslet = null;
+      const roll = islet ? /slog (\d)/.exec(next.lastMove ?? '') : null;
+      if (islet && roll) this.onlineDice.set({ id: Date.now(), roll: Number(roll[1]), won: next.islets[islet.index]?.owner === 'player', name: islet.name });
+    }
+    const before = this.boardAtDone;
+    if (myTurn && before) {
+      this.boardAtDone = null;
+      this.state.set(next);
+      this.status.set(next.winner ? this.status() : 'Din tur. Välj ett kort eller en handling.');
+      this.onlineReplay.set({ id: Date.now(), before });
+      return;
+    }
+    this.state.set(next);
+  }
+
+  /** Online, a refused move puts the server's board back as it was. */
+  onlineRefused(text: string): void {
+    this.awaitingMove = false;
+    this.pendingIslet = null;
+    this.status.set(text);
+  }
+
+  override buildAt(row: number, column: number, cardIndex: number): boolean {
+    if (!this.link) return super.buildAt(row, column, cardIndex);
+    return this.send(super.buildAt(row, column, cardIndex), { type: 'build', ...this.link.serverTile(row, column), card: cardIndex });
+  }
+
+  override upgradeAt(row: number, column: number): boolean {
+    if (!this.link) return super.upgradeAt(row, column);
+    return this.send(super.upgradeAt(row, column), { type: 'upgrade', ...this.link.serverTile(row, column) });
+  }
+
+  override repairAt(row: number, column: number): boolean {
+    if (!this.link) return super.repairAt(row, column);
+    return this.send(super.repairAt(row, column), { type: 'repair', ...this.link.serverTile(row, column) });
+  }
+
+  override demolishAt(row: number, column: number): void {
+    if (!this.link) return super.demolishAt(row, column);
+    const before = this.state();
+    super.demolishAt(row, column);
+    this.send(this.state() !== before, { type: 'demolish', ...this.link.serverTile(row, column) });
+  }
+
+  override unlockTech(key: TechKey): boolean {
+    if (!this.link) return super.unlockTech(key);
+    return this.send(super.unlockTech(key), { type: 'research', tech: key });
+  }
+
+  override deliverContract(): boolean {
+    if (!this.link) return super.deliverContract();
+    return this.send(super.deliverContract(), { type: 'contract' });
+  }
+
+  override fulfillShip(id: number): void {
+    if (!this.link) return super.fulfillShip(id);
+    const before = this.state();
+    super.fulfillShip(id);
+    this.send(this.state() !== before, { type: 'ship', id });
+  }
+
+  /** Online the server rolls the die; the result comes back with its answer. */
+  override claimIslet(index: number): { roll: number | null; won: boolean } | false {
+    if (!this.link) return super.claimIslet(index);
+    const state = this.state();
+    if (state.phase !== 'player') return false;
+    const blocker = this.isletBlocker(index, 'player', state);
+    if (blocker) { this.status.set(blocker); return false; }
+    this.pendingIslet = { index, name: state.islets[index]?.name ?? '' };
+    this.status.set('Tärningen kastas…');
+    this.send(true, { type: 'islet', index });
+    return false;
+  }
+
+  override endTurn(discardIndices: number[] = []): boolean {
+    if (!this.link) return super.endTurn(discardIndices);
+    const state = this.state();
+    if (state.phase !== 'player' || state.winner) return false;
+    this.boardAtDone = state.grid;
+    this.logSeen = (state.logStart ?? 0) + state.cpuLog.length;
+    this.link.done(discardIndices.slice(0, 2));
+    this.state.set({ ...state, phase: 'cpu' });
+    this.status.set('Klar. De andra spelar sina turer.');
+    return false;
+  }
+
+  override undo(): boolean {
+    return this.link ? false : super.undo();
+  }
+
+  override startNewMatch(...args: Parameters<DuelRules['startNewMatch']>): void {
+    if (this.link) this.leaveOnline();
+    super.startNewMatch(...args);
+  }
+
+  /** Online moves are kept on the server, never over the phone's own match. */
+  protected override persist(): void {
+    if (!this.link) super.persist();
+  }
+
+  private send(ok: boolean, action: DuelAction): boolean {
+    if (ok && this.link) {
+      this.awaitingMove = true;
+      this.undoCount.set(0);
+      this.link.move(action);
+    }
+    return ok;
   }
 }
