@@ -7,7 +7,10 @@ import { DuelDifficulty, DuelGameState } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
-type PanelTab = 'goals' | 'research' | 'trade';
+type PanelTab = 'goals' | 'research' | 'trade' | 'cpu';
+type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'cpu';
+
+interface PhaseBanner { id: number; title: string; sub: string; tone: BannerTone }
 type LightMode = 'auto' | 'on' | 'off';
 
 interface FloatingDelta { key: ResourceKey; label: string; negative: boolean }
@@ -30,7 +33,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'game.isNight', '(document:keydown)': 'onKeydown($event)' },
+  host: { '[class.night-theme]': 'game.isNight', '[class.dusk-theme]': 'state().cycleStep === 4', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
@@ -69,7 +72,20 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly siteCounts = computed(() => this.state().players.player.hand.map((card) => this.game.siteCount(card.buildingType)));
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
   readonly stormsComing = computed(() => this.state().turnNumber >= STORM_START_DAY);
+  readonly titleOpen = signal(true);
+  readonly titleStage = signal<'menu' | 'difficulty'>('menu');
+  readonly dockOpen = signal(false);
+  readonly banner = signal<PhaseBanner | null>(null);
+  readonly replay = signal<{ lines: string[]; shown: number; tempo: string } | null>(null);
+  readonly hasProgress = computed(() => {
+    const state = this.state();
+    return !state.winner && (state.turnNumber > 1 || state.cycleStep > 1 || state.grid.flat().filter((tile) => tile.owner === 'player' && tile.building).length > 2);
+  });
+  readonly dayPhases = [0, 1, 2, 3, 4, 5];
+  private replayTimer?: ReturnType<typeof setInterval>;
+  private bannerTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
+  readonly Math = Math;
   readonly introStep = signal<number | null>(null);
   readonly soundOn = signal(true);
   readonly lightMode = signal<LightMode>('auto');
@@ -151,9 +167,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.scene.showLight(this.lightVisible() ? (row, column) => this.game.isProtectedAt(row, column) : null);
     try {
       this.soundOn.set(localStorage.getItem(SOUND_KEY) !== 'off');
-      if (!localStorage.getItem(INTRO_KEY)) this.introStep.set(0);
     } catch {
-      this.introStep.set(0);
+      // Storage is optional.
     }
   }
 
@@ -175,7 +190,70 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.selectedCardIndex() !== null && card) this.game.status.set(`Valt kort: ${DUEL_BUILDINGS[card.buildingType].name}. Välj en markerad ruta.`);
     this.refreshScene();
   }
-  setTab(tab: PanelTab): void { this.activeTab.set(tab); }
+  setTab(tab: PanelTab): void {
+    if (this.activeTab() === tab && this.dockOpen()) this.dockOpen.set(false);
+    else { this.activeTab.set(tab); this.dockOpen.set(true); }
+  }
+
+  // Title screen -------------------------------------------------------------
+  continueGame(): void {
+    this.titleOpen.set(false);
+    this.showPhaseBanner();
+    this.maybeShowIntro();
+  }
+  startFromTitle(difficulty: DuelDifficulty): void {
+    this.newMatch(difficulty);
+    this.titleOpen.set(false);
+    this.titleStage.set('menu');
+    this.showPhaseBanner();
+    this.maybeShowIntro();
+  }
+  openTitle(): void {
+    this.titleStage.set('menu');
+    this.titleOpen.set(true);
+  }
+  private maybeShowIntro(): void {
+    try { if (!localStorage.getItem(INTRO_KEY)) this.introStep.set(0); } catch { this.introStep.set(0); }
+  }
+
+  /** Big centered banner for the phase that just began. */
+  private showPhaseBanner(): void {
+    const state = this.state();
+    const step = state.cycleStep;
+    let banner: Omit<PhaseBanner, 'id'>;
+    if (step === 5) banner = { title: 'Natten faller', sub: `Dygn ${state.turnNumber} · bara upplysta byggnader arbetar`, tone: 'night' };
+    else if (step === 6) banner = state.turnNumber >= 3
+      ? { title: 'Stormnatt', sub: 'Oupplysta byggnader skadas när rundan slutar', tone: 'storm' }
+      : { title: 'Natt 2', sub: 'Sista nattrundan innan gryningen', tone: 'night' };
+    else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
+    else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? 'Gryningen bryter · ny dag på ön' : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
+    this.banner.set({ id: Date.now(), ...banner });
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => this.banner.set(null), 1700);
+  }
+
+  /** Plays the CPU's moves back one line at a time, then announces the new phase. */
+  private startReplay(): void {
+    const state = this.state();
+    if (state.winner) return;
+    const lines = state.cpuLog.length ? state.cpuLog : ['CPU passade.'];
+    this.replay.set({ lines, shown: 0, tempo: state.cpuTempo });
+    clearInterval(this.replayTimer);
+    this.replayTimer = setInterval(() => {
+      const current = this.replay();
+      if (!current) return clearInterval(this.replayTimer);
+      if (current.shown < current.lines.length) {
+        this.replay.set({ ...current, shown: current.shown + 1 });
+        this.playTones([294 + current.shown * 30], 0.05, 'sine');
+      } else this.finishReplay();
+    }, 420);
+  }
+  finishReplay(): void {
+    if (!this.replay()) return;
+    clearInterval(this.replayTimer);
+    this.replay.set(null);
+    this.showPhaseBanner();
+  }
   upgrade(): void { const { row, column } = this.selectedTile(); this.game.upgradeAt(row, column); this.refreshScene(); }
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
   research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
@@ -206,7 +284,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
     const before = { ...this.player.resources };
-    if (this.game.endTurn(indices)) this.showFloats(before);
+    if (this.game.endTurn(indices)) {
+      this.showFloats(before);
+      this.startReplay();
+    }
     this.refreshScene();
   }
 
@@ -333,9 +414,23 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return value > 0 ? `+${this.formatNumber(value)}` : `−${this.formatNumber(-value)}`;
   }
 
+  onPointerDown(event: PointerEvent): void {
+    const button = (event.target as HTMLElement | null)?.closest?.('button');
+    if (button && !button.disabled) this.playTones([880], 0.025, 'sine');
+  }
+
   onKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (this.titleOpen()) {
+      if (event.key === 'Enter' && this.titleStage() === 'menu' && target?.tagName !== 'BUTTON') {
+        if (this.hasProgress()) this.continueGame();
+        else this.titleStage.set('difficulty');
+      }
+      if (event.key === 'Escape') this.titleStage.set('menu');
+      return;
+    }
+    if (this.replay()) { this.finishReplay(); return; }
     if (event.key === 'Escape') {
       if (this.introStep() !== null) this.closeIntro();
       else if (this.showDiscardDialog()) this.cancelEndTurnDialog();
@@ -391,6 +486,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   formatNumber(value: number): string { return value >= 100 ? Math.floor(value).toString() : value.toFixed(value % 1 === 0 ? 0 : 1); }
   outputLabel(output: Partial<Record<ResourceKey, number>>): string {
     return (Object.entries(output) as [ResourceKey, number][]).map(([key, amount]) => `+${this.formatNumber(amount)} ${RESOURCES[key].name}`).join(' · ');
+  }
+  resourceGlyph(key: ResourceKey): string {
+    const glyphs: Record<ResourceKey, string> = { wood: '♣', stone: '◆', iron: '⚒', grain: '✿', bread: '◒', tools: '⚙', coins: '¤', science: '✦' };
+    return glyphs[key] + '\uFE0E';
   }
   researchName(key: TechKey): string { return DUEL_TECHS[key].name; }
   resourceName(resource: string): string { return RESOURCES[resource as ResourceKey]?.name ?? resource; }
