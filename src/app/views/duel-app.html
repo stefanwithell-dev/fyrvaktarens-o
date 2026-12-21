@@ -70,7 +70,7 @@
   <div class="dock-tabs" role="tablist">
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
-    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" title="Handel"><span>⚓</span><small>Handel</small></button>
+    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" [class.tab-locked]="!hasHarbor" [title]="hasHarbor ? 'Handel' : 'Handel kräver en handelshamn'"><span>⚓</span><small>Handel</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'cpu'" [class.active]="dockOpen() && activeTab() === 'cpu'" (click)="setTab('cpu')" title="Motståndaren"><span>⚔</span><small>CPU</small></button>
   </div>
   @if (dockOpen()) {<div class="dock-panel frame">
@@ -95,13 +95,14 @@
       }
       @case ('trade') {
         <h3 class="panel-title">Handel</h3>
+        @if (!hasHarbor) {<div class="trade-locked"><span aria-hidden="true">⚓</span><p><b>Ingen hamn än.</b> Bygg en handelshamn på en kustruta så kan skeppen lägga till och handla med dig.</p></div>}
         @for (ship of player.ships; track ship.id) {
-          <article class="row-card ship">
+          <article class="row-card ship" [class.locked]="!hasHarbor">
             <div><strong>⛵ {{ ship.name }}</strong><p>Vill ha <b>{{ formatCost(ship.request) }}</b></p><p class="reward">Ger {{ formatCost(game.shipReward(ship)) }}</p></div>
-            <button type="button" class="btn btn-gold btn-small" [disabled]="!affordable(ship.request) || player.actionsRemaining === 0" (click)="fulfillShip(ship.id)">Leverera</button>
+            <button type="button" class="btn btn-gold btn-small" [disabled]="!hasHarbor || !affordable(ship.request) || player.actionsRemaining === 0" (click)="fulfillShip(ship.id)">{{ hasHarbor ? 'Leverera' : '🔒 Hamn krävs' }}</button>
           </article>
         }
-        <p class="panel-note">{{ player.shipsFulfilled }} leveranser@if (hasHarbor) { · hamnbonus +30 %}</p>
+        @if (hasHarbor) {<p class="panel-note">{{ player.shipsFulfilled }} leveranser</p>}
       }
       @case ('cpu') {
         <h3 class="panel-title">Motståndaren · {{ difficulties[state().difficulty].label }}</h3>

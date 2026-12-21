@@ -15,6 +15,8 @@ export interface SceneModelAnimations {
   windmillRotors: THREE.Group[];
   cropStalks: { mesh: THREE.Mesh; phase: number }[];
   harborBoats: { group: THREE.Group; baseY: number; phase: number }[];
+  /** Ships sailing a loop out from a harbour pier and back. Positions are in the harbour's local frame. */
+  harborVoyages: { ship: THREE.Group; dockX: number; dockZ: number; reachX: number; reachZ: number; baseY: number; phase: number }[];
   alchemyRings: THREE.Group[];
   alchemyCrystals: { mesh: THREE.Mesh; baseY: number; phase: number }[];
   emberGlows: { material: THREE.MeshStandardMaterial; baseIntensity: number; phase: number }[];
@@ -31,6 +33,7 @@ export function createModelAnimations(): SceneModelAnimations {
     windmillRotors: [],
     cropStalks: [],
     harborBoats: [],
+    harborVoyages: [],
     alchemyRings: [],
     alchemyCrystals: [],
     emberGlows: [],
@@ -329,6 +332,21 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
   }
 
   return null;
+}
+
+/** Turn (around y) that points a harbour's local +z at its nearest water: the canal first, then the open sea. */
+export function harborWaterAngle(row: number, column: number): number {
+  if (column === 3) return Math.PI / 2;
+  if (column === 6) return -Math.PI / 2;
+  if (row === 0) return Math.PI;
+  if (row === 9) return 0;
+  if (column === 0) return -Math.PI / 2;
+  if (column === 9) return Math.PI / 2;
+  return 0;
+}
+
+function harborToOuter(x: number, z: number, angle: number): { x: number; z: number } {
+  return { x: x * Math.cos(angle) + z * Math.sin(angle), z: -x * Math.sin(angle) + z * Math.cos(angle) };
 }
 
 export function buildBuildingModel(
@@ -767,47 +785,115 @@ export function buildBuildingModel(
 
   if (type === 'harbor') {
     const sailMat = makeMat(0xfaf5e6, 0.72, 0.0);
+    const stripeMat = makeMat(owner === 'cpu' ? 0xd0613b : 0x2f9c74, 0.7, 0.02);
     const hullMat = makeMat(0x7c4b2b, 0.78, 0.05);
     const crateMat = makeMat(0xc39457, 0.85, 0.02);
-    place(group, new THREE.BoxGeometry(0.84, 0.06, 0.34), plank, 0, 0.14, -0.18);
-    place(group, new THREE.BoxGeometry(0.3, 0.06, 0.46), plank, -0.24, 0.14, 0.18);
-    for (let rib = -3; rib <= 3; rib += 1) place(group, new THREE.BoxGeometry(0.012, 0.062, 0.34), wood, rib * 0.12, 0.141, -0.18, false);
-    [-0.36, 0, 0.36].forEach((px) => {
-      place(group, new THREE.CylinderGeometry(0.032, 0.032, 0.26, 5), darkWood, px, 0.06, -0.3);
-      place(group, new THREE.CylinderGeometry(0.032, 0.032, 0.26, 5), darkWood, px, 0.06, -0.04);
-    });
-    // Harbour master's shed with lit window.
-    gabledHouse(group, 0.2, -0.26, 0.3, 0.2, 0.2, 0.12, makeMat(0x3f6f8c, 0.8, 0.03), redRoof, 0.17);
-    litDoor(group, 0.14, -0.158, 0, 0.08, 0.15, 0.17);
-    litWindow(group, 0.28, 0.27, -0.158, 0, 0.06, 0.06, whiteTrim, 0.17);
-    place(group, new THREE.BoxGeometry(0.15, 0.13, 0.15), crateMat, -0.26, 0.235, -0.18);
-    place(group, new THREE.BoxGeometry(0.12, 0.11, 0.12), wood, -0.1, 0.225, -0.2);
-    place(group, new THREE.CylinderGeometry(0.06, 0.06, 0.14, 7), darkWood, -0.26, 0.24, 0.06);
-    // Dock lantern post.
-    place(group, new THREE.CylinderGeometry(0.014, 0.016, 0.34, 5), darkWood, -0.36, 0.34, 0.36);
-    place(group, new THREE.IcosahedronGeometry(0.032, 0), pane, -0.36, 0.52, 0.36, false, false);
-    spill(group, 0.5, 0.5, -0.3, 0.18, 0.3, true, 0.55);
+    const rope = makeMat(0xd8c49a, 0.9, 0.0);
 
-    const boat = new THREE.Group();
-    place(boat, new THREE.BoxGeometry(0.44, 0.1, 0.19), hullMat, 0, 0.05, 0);
-    const bow = place(boat, new THREE.ConeGeometry(0.095, 0.17, 4), hullMat, 0.27, 0.055, 0);
+    // Everything is built facing local +z, then turned so the pier reaches out over the nearest water.
+    const canal = tile.column === 3 || tile.column === 6;
+    const angle = harborWaterAngle(tile.row, tile.column);
+    const harbour = new THREE.Group();
+    harbour.rotation.y = angle;
+    group.add(harbour);
+    const deckY = 0.1;
+    const waterY = canal ? -0.08 : -0.125;
+    const pierEnd = canal ? 0.86 : 1.02;
+
+    // Stone quay along the waterside edge, level with the pier.
+    place(harbour, new THREE.BoxGeometry(1.0, deckY, 0.3), stone, 0, deckY / 2, 0.36);
+    place(harbour, new THREE.BoxGeometry(1.02, 0.025, 0.05), darkStone, 0, deckY + 0.012, 0.5);
+    [-0.4, 0.4].forEach((bx) => place(harbour, new THREE.CylinderGeometry(0.026, 0.032, 0.06, 6), darkStone, bx, deckY + 0.03, 0.46));
+
+    // Long wooden pier on stilts, out over the water, with a T-head where ships moor.
+    const pierLen = pierEnd - 0.48;
+    place(harbour, new THREE.BoxGeometry(0.2, 0.035, pierLen), plank, 0, deckY + 0.006, 0.48 + pierLen / 2);
+    for (let plankZ = 0.54; plankZ < pierEnd; plankZ += 0.08) place(harbour, new THREE.BoxGeometry(0.205, 0.038, 0.008), wood, 0, deckY + 0.007, plankZ, false);
+    place(harbour, new THREE.BoxGeometry(0.62, 0.035, 0.13), plank, 0, deckY + 0.006, pierEnd);
+    const pileH = deckY - waterY + 0.08;
+    [0.62, (0.62 + pierEnd) / 2].forEach((pz) => [-0.1, 0.1].forEach((px) => place(harbour, new THREE.CylinderGeometry(0.022, 0.022, pileH, 5), darkWood, px, deckY - pileH / 2, pz)));
+    [-0.29, 0, 0.29].forEach((px) => place(harbour, new THREE.CylinderGeometry(0.024, 0.024, pileH + 0.06, 5), darkWood, px, deckY + 0.03 - pileH / 2, pierEnd + 0.06));
+    [-0.22, 0.22].forEach((bx) => place(harbour, new THREE.CylinderGeometry(0.018, 0.024, 0.05, 6), darkWood, bx, deckY + 0.045, pierEnd + 0.045));
+    // Lantern at the end of the pier, lit while the harbour works at night.
+    place(harbour, new THREE.CylinderGeometry(0.012, 0.014, 0.28, 5), darkWood, 0.27, deckY + 0.16, pierEnd - 0.04);
+    place(harbour, new THREE.BoxGeometry(0.05, 0.06, 0.05), pane, 0.27, deckY + 0.32, pierEnd - 0.04, false, false);
+    place(harbour, new THREE.ConeGeometry(0.044, 0.04, 4), darkWood, 0.27, deckY + 0.37, pierEnd - 0.04).rotation.y = Math.PI / 4;
+    spill(harbour, 0.7, 0.7, 0.2, waterY + 0.03, pierEnd + 0.06, true, 0.5);
+    spill(harbour, 0.18, 0.18, 0.27, deckY + 0.32, pierEnd - 0.01, false, 0.45);
+
+    // Harbour master's office at the back, its door and window facing the pier.
+    gabledHouse(harbour, -0.2, -0.22, 0.38, 0.26, 0.22, 0.13, makeMat(0x3f6f8c, 0.8, 0.03), redRoof, 0.02);
+    litDoor(harbour, -0.26, -0.088, 0, 0.08, 0.15, 0.02);
+    litWindow(harbour, -0.1, 0.13, -0.088, 0, 0.06, 0.06, whiteTrim, 0.02);
+    // Warehouse with a cargo crane swinging over the quay.
+    place(harbour, new THREE.BoxGeometry(0.26, 0.2, 0.3), wood, 0.3, 0.1, -0.24);
+    place(harbour, prism(0.3, 0.34, 0.1), slateRoof, 0.3, 0.2, -0.24);
+    litWindow(harbour, 0.3, 0.12, -0.088, 0, 0.07, 0.07, darkWood, 0.0);
+    place(harbour, new THREE.CylinderGeometry(0.022, 0.03, 0.42, 6), darkWood, 0.34, deckY + 0.21, 0.32);
+    const jib = place(harbour, new THREE.BoxGeometry(0.03, 0.03, 0.36), darkWood, 0.34, deckY + 0.4, 0.42);
+    jib.rotation.x = 0.28;
+    place(harbour, new THREE.CylinderGeometry(0.004, 0.004, 0.18, 4), rope, 0.34, deckY + 0.24, 0.58, false);
+    place(harbour, new THREE.BoxGeometry(0.08, 0.06, 0.08), crateMat, 0.34, deckY + 0.13, 0.58);
+    // Cargo waiting on the quay.
+    place(harbour, new THREE.BoxGeometry(0.1, 0.09, 0.1), crateMat, -0.34, deckY + 0.045, 0.32);
+    place(harbour, new THREE.BoxGeometry(0.08, 0.07, 0.08), wood, -0.24, deckY + 0.035, 0.36);
+    place(harbour, new THREE.CylinderGeometry(0.04, 0.04, 0.1, 7), darkWood, -0.36, deckY + 0.14, 0.32);
+    place(harbour, new THREE.CylinderGeometry(0.04, 0.04, 0.1, 7), darkWood, 0.12, deckY + 0.05, 0.3).rotation.z = Math.PI / 2;
+
+    // A rowing boat moored beside the pier, rocking on the swell.
+    const dinghy = new THREE.Group();
+    place(dinghy, new THREE.BoxGeometry(0.26, 0.05, 0.11), hullMat, 0, 0.025, 0);
+    place(dinghy, new THREE.BoxGeometry(0.2, 0.012, 0.08), plank, 0, 0.05, 0, false);
+    dinghy.position.set(0.17, waterY - 0.01, 0.66);
+    dinghy.rotation.y = Math.PI / 2 + 0.08;
+    harbour.add(dinghy);
+    animations.harborBoats.push({ group: dinghy, baseY: waterY - 0.01, phase: key * 0.9 });
+
+    // A merchant ship that sails in, lies at the pier head for a while and sails out again.
+    const ship = new THREE.Group();
+    place(ship, new THREE.BoxGeometry(0.4, 0.09, 0.16), hullMat, 0, 0.045, 0);
+    place(ship, new THREE.BoxGeometry(0.41, 0.022, 0.17), stripeMat, 0, 0.09, 0, false);
+    const bow = place(ship, new THREE.ConeGeometry(0.08, 0.15, 4), hullMat, 0.27, 0.05, 0);
     bow.rotation.z = -Math.PI / 2;
     bow.rotation.x = Math.PI / 4;
-    place(boat, new THREE.CylinderGeometry(0.016, 0.02, 0.54, 5), darkWood, 0, 0.32, 0);
-    const sailShape = new THREE.Shape();
-    sailShape.moveTo(0, 0);
-    sailShape.lineTo(0.24, 0.04);
-    sailShape.lineTo(0, 0.42);
-    sailShape.closePath();
-    const sail = new THREE.Mesh(new THREE.ExtrudeGeometry(sailShape, { depth: 0.012, bevelEnabled: false }), sailMat);
-    sail.position.set(0.02, 0.15, -0.006);
-    sail.castShadow = true;
-    boat.add(sail);
-    const boatBaseY = 0.04;
-    boat.position.set(0.16, boatBaseY, 0.24);
-    boat.rotation.y = -0.18;
-    group.add(boat);
-    animations.harborBoats.push({ group: boat, baseY: boatBaseY, phase: tile.row * 0.9 + tile.column });
+    place(ship, new THREE.BoxGeometry(0.1, 0.07, 0.12), plank, -0.13, 0.13, 0);
+    place(ship, new THREE.BoxGeometry(0.07, 0.06, 0.07), crateMat, 0.08, 0.125, 0.0);
+    place(ship, new THREE.CylinderGeometry(0.014, 0.018, 0.48, 5), darkWood, 0.02, 0.32, 0);
+    // Main sail aft of the mast and a jib forward, both trimmed at an angle so they read from any side.
+    const mainShape = new THREE.Shape();
+    mainShape.moveTo(0, 0);
+    mainShape.lineTo(-0.22, 0.03);
+    mainShape.lineTo(0, 0.36);
+    mainShape.closePath();
+    const mainSail = new THREE.Mesh(new THREE.ExtrudeGeometry(mainShape, { depth: 0.012, bevelEnabled: false }), sailMat);
+    mainSail.position.set(0.0, 0.16, 0);
+    mainSail.rotation.y = 0.45;
+    mainSail.castShadow = true;
+    ship.add(mainSail);
+    const jibShape = new THREE.Shape();
+    jibShape.moveTo(0, 0);
+    jibShape.lineTo(0.24, 0);
+    jibShape.lineTo(0, 0.32);
+    jibShape.closePath();
+    const jib2 = new THREE.Mesh(new THREE.ExtrudeGeometry(jibShape, { depth: 0.01, bevelEnabled: false }), sailMat);
+    jib2.position.set(0.04, 0.15, 0);
+    jib2.rotation.y = -0.4;
+    jib2.castShadow = true;
+    ship.add(jib2);
+    ship.scale.setScalar(1.15);
+    harbour.add(ship);
+    animations.harborVoyages.push({
+      ship,
+      dockX: -0.04,
+      dockZ: pierEnd + 0.15,
+      reachX: canal ? 0.3 : 0.42,
+      reachZ: canal ? 0.2 : 0.34,
+      baseY: waterY - 0.015,
+      phase: (key * 0.137) % 1,
+    });
+
+    const flagPos = harborToOuter(0.46, 0.22, angle);
+    pennant(flagPos.x, flagPos.z, 0.5);
     return group;
   }
 

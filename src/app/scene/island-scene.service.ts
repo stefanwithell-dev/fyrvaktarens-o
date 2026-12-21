@@ -531,6 +531,16 @@ export class IslandSceneService {
       boat.group.position.y = boat.baseY + Math.sin(time * 0.0024 + boat.phase) * 0.018;
       boat.group.rotation.z = Math.sin(time * 0.002 + boat.phase) * 0.04;
     }
+    for (const voyage of anim.harborVoyages) {
+      // One trip takes about 26 s. The time warp makes the ship slow down and lie at the pier head between trips.
+      const t = (time / 26000 + voyage.phase) % 1;
+      const theta = (t - Math.sin(Math.PI * 2 * t) / (Math.PI * 2) * 0.88) * Math.PI * 2;
+      const x = voyage.dockX + voyage.reachX * Math.sin(theta);
+      const z = voyage.dockZ + voyage.reachZ * (1 - Math.cos(theta));
+      voyage.ship.position.set(x, voyage.baseY + Math.sin(time * 0.0024 + voyage.phase * 9) * 0.012, z);
+      voyage.ship.rotation.y = Math.atan2(-voyage.reachZ * Math.sin(theta), voyage.reachX * Math.cos(theta));
+      voyage.ship.rotation.x = Math.sin(time * 0.002 + voyage.phase * 7) * 0.05;
+    }
     for (const ring of anim.alchemyRings) {
       ring.rotation.y += deltaSeconds * 0.6;
       ring.rotation.x += deltaSeconds * 0.28;

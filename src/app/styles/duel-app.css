@@ -410,3 +410,8 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+.trade-locked { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); font-size: 13px; line-height: 1.4; }
+.trade-locked span { font-size: 22px; opacity: 0.6; }
+.row-card.ship.locked { opacity: 0.5; }
+.dock-tabs button.tab-locked span { opacity: 0.45; }

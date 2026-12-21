@@ -61,6 +61,28 @@ describe('DuelGameService', () => {
     expect(game.isWorkingAtNight(5, 2)).toBe(false);
   });
 
+  it('only lets a player trade with ships after building a harbour', () => {
+    game.state.update((state) => {
+      for (const key of Object.keys(state.players.player.resources) as (keyof typeof state.players.player.resources)[]) state.players.player.resources[key] = 99;
+      return { ...state };
+    });
+    const ship = game.state().players.player.ships[0];
+    expect(game.canTrade()).toBe(false);
+    game.fulfillShip(ship.id);
+    expect(game.status()).toContain('handelshamn');
+    expect(game.state().players.player.shipsFulfilled).toBe(0);
+
+    game.state.update((state) => {
+      state.grid[0][0].terrain = 'coast';
+      state.grid[0][0].building = { type: 'harbor', level: 1 };
+      state.grid[0][0].owner = 'player';
+      return { ...state };
+    });
+    expect(game.canTrade()).toBe(true);
+    game.fulfillShip(ship.id);
+    expect(game.state().players.player.shipsFulfilled).toBe(1);
+  });
+
   it('requires orthogonal adjacency, a smithy, and research before bridges can cross the canal', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
