@@ -5,7 +5,10 @@ export type DuelCpuId = 'cpu' | 'cpu2' | 'cpu3';
 export type DuelPlayerId = 'player' | DuelCpuId;
 /** Every seat's state. The human and the first CPU always play; the others only in larger matches. */
 export type DuelPlayers = Record<'player' | 'cpu', DuelPlayer> & Partial<Record<'cpu2' | 'cpu3', DuelPlayer>>;
-export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half';
+/** A duel splits the board in halves. The round island has wedges ('land'), canal arms and open sea. */
+export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half' | 'land' | 'sea';
+/** 'duel': the 10 × 10 board for two. 'ring': the round island split into 3 or 4 wedges. */
+export type DuelLayout = 'duel' | 'ring';
 export type DuelCycleStep = 1 | 2 | 3 | 4 | 5 | 6;
 export type DuelResources = Record<ResourceKey, number>;
 export type DuelDifficulty = 'easy' | 'normal' | 'hard';
@@ -14,6 +17,8 @@ export interface DuelTile extends IslandTile {
   zone: DuelTileZone;
   isBorderEdge: boolean;
   owner: DuelPlayerId | null;
+  /** Whose half or wedge the land belongs to. Unset on canal and sea tiles. */
+  home?: DuelPlayerId;
 }
 
 export interface DuelPlayer {
@@ -51,6 +56,8 @@ export interface DuelGameState {
   phase: 'player' | 'cpu' | 'ended';
   winner: DuelPlayerId | null;
   difficulty: DuelDifficulty;
+  /** Which board the match is played on. Saves from before the round island have none (a duel). */
+  layout?: DuelLayout;
   /** Seats in turn order: the human first, then every CPU. */
   seats: DuelPlayerId[];
   players: DuelPlayers;

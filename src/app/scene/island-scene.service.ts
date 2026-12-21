@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CENTER_INDEX, GRID_SIZE, TERRAINS } from '../game/game-data';
+import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
 import { DuelGameState } from '../game/duel.models';
 type SceneState = GameState | DuelGameState;
@@ -13,7 +13,12 @@ import {
   buildTerrainProps,
   createModelAnimations,
   getSmokeTexture,
+  ModelPlacement,
+  SEAT_COLORS,
 } from './island-models';
+
+/** Ground tint under each seat's buildings. */
+const SEAT_TINTS: Record<string, number> = { player: 0x2d7657, cpu: 0xb35e3e, cpu2: 0x3b6aa8, cpu3: 0x7a4f9e };
 
 type EntranceKind = 'build' | 'upgrade' | 'refresh';
 
@@ -34,6 +39,10 @@ interface EntranceAnimation {
 const TERRAIN_SIDES: Record<string, number> = {
   meadow: 0x6e5035, forest: 0x5a4230, fertile: 0x7a5a36, coast: 0xb09a68, mountain: 0x5d6570, iron_vein: 0x6b5848, canal: 0x56656c,
 };
+
+/** Map key for a tile. Boards are at most 100 tiles wide; the building models use the same key. */
+const KEY_STRIDE = 100;
+const tileKey = (row: number, column: number) => row * KEY_STRIDE + column;
 
 interface PlacementBeacon {
   mesh: THREE.Mesh;
@@ -63,8 +72,17 @@ export class IslandSceneService {
   private scaffold?: THREE.Group;
   private canvas?: HTMLCanvasElement;
   private envTexture?: THREE.Texture;
+  /** Tile meshes by tileKey. Sea tiles have none, so the array has holes. */
   private readonly tileMeshes: THREE.Mesh[] = [];
+  /** Size of the current board and its middle, in tiles. */
+  private gridSize = 10;
+  private center = 4.5;
   private readonly buildingLayer = new THREE.Group();
+  /** Island bed, terrain tiles, water tiles, quays and islets. Rebuilt when a new match brings a new board. */
+  private readonly boardLayer = new THREE.Group();
+  private boardSignature = '';
+  /** On the round island: unit vector (scene x, z) from the centre towards the human's lighthouse. */
+  private homeDirection: { x: number; z: number } | null = null;
   private readonly placementLayer = new THREE.Group();
   private readonly hoverLayer = new THREE.Group();
   private readonly lightLayer = new THREE.Group();
@@ -157,6 +175,7 @@ export class IslandSceneService {
     this.scene.add(sun);
 
     this.addWater();
+    this.scene.add(this.boardLayer);
     this.createBoard(state);
     this.rememberBuildingSignatures(state);
     this.scene.add(this.buildingLayer);
@@ -165,6 +184,7 @@ export class IslandSceneService {
     this.scene.add(this.lightLayer);
     this.scene.add(this.effectLayer);
     this.sync(state, null, null);
+    this.resetView();
     this.previousFrameTime = 0;
     this.renderer.setAnimationLoop((time) => {
       const deltaSeconds = this.previousFrameTime ? Math.min((time - this.previousFrameTime) / 1000, 0.05) : 0;
@@ -195,6 +215,17 @@ export class IslandSceneService {
     matchesTerrain?: (row: number, column: number) => boolean,
   ): void {
     if (!this.scene) return;
+    if (this.computeBoardSignature(state) !== this.boardSignature) {
+      // A new match on another board: lay out the new island and frame it.
+      const previousHome = JSON.stringify(this.homeDirection);
+      const previousSize = this.gridSize;
+      this.clearBoard();
+      this.createBoard(state);
+      this.lastGridSignature = '';
+      this.buildingSignatures.clear();
+      this.lightSignature = '';
+      if (previousSize !== this.gridSize || previousHome !== JSON.stringify(this.homeDirection)) this.resetView();
+    }
     this.updateHighlights(state, selected, cardType, canPlaceAt, matchesTerrain);
     const gridSignature = this.computeGridSignature(state);
     if (gridSignature === this.lastGridSignature) return;
@@ -202,7 +233,7 @@ export class IslandSceneService {
     this.clearBuildings();
     for (const row of state.grid) for (const tile of row) {
       if (tile.building) {
-        const key = tile.row * GRID_SIZE + tile.column;
+        const key = tileKey(tile.row, tile.column);
         const signature = `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}`;
         const previous = this.buildingSignatures.get(key) ?? '';
         let kind: EntranceKind | null = null;
@@ -239,14 +270,15 @@ export class IslandSceneService {
 
     if ('islets' in state) for (const islet of state.islets) {
       const entry = this.isletFlags.find((candidate) => candidate.row === islet.row);
-      entry?.material.color.setHex(islet.owner === 'player' ? 0x2f9c74 : islet.owner === 'cpu' ? 0xd0613b : 0xf1ead8);
+      entry?.material.color.setHex(islet.owner ? SEAT_COLORS[islet.owner] : 0xf1ead8);
     }
     this.clearPlacementMarkers();
     const dimColor = new THREE.Color(0x4b6366);
     const validTint = new THREE.Color(0xf6e086);
 
     state.grid.forEach((row) => row.forEach((tile) => {
-      const mesh = this.tileMeshes[tile.row * GRID_SIZE + tile.column];
+      const mesh = this.tileMeshes[tileKey(tile.row, tile.column)];
+      if (!mesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
       const canPlace = !!cardType && !!canPlaceAt?.(tile.row, tile.column);
       const terrainMatch = !!cardType && !canPlace && !!matchesTerrain?.(tile.row, tile.column);
@@ -273,9 +305,9 @@ export class IslandSceneService {
           material.emissiveIntensity = 0;
         }
       } else {
-        const owner = 'owner' in tile ? tile.owner : null;
+        const owner = 'owner' in tile ? tile.owner as string | null : null;
         const zone = 'zone' in tile ? tile.zone : null;
-        const ownerTint = owner === 'player' ? new THREE.Color(0x2d7657) : owner === 'cpu' ? new THREE.Color(0xb35e3e) : null;
+        const ownerTint = owner ? new THREE.Color(SEAT_TINTS[owner] ?? 0xb35e3e) : null;
         baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color)).multiplyScalar(mesh.userData['tint'] ?? 1);
         if (tile.terrain === 'canal') {
           material.roughness = 0.22;
@@ -304,7 +336,7 @@ export class IslandSceneService {
   showLight(isLit: ((row: number, column: number) => boolean) | null): void {
     if (!this.scene) return;
     const lit: number[] = [];
-    if (isLit) for (let row = 0; row < GRID_SIZE; row += 1) for (let column = 0; column < GRID_SIZE; column += 1) if (isLit(row, column)) lit.push(row * GRID_SIZE + column);
+    if (isLit) for (let row = 0; row < this.gridSize; row += 1) for (let column = 0; column < this.gridSize; column += 1) if (isLit(row, column)) lit.push(tileKey(row, column));
     const signature = lit.join(',');
     if (signature === this.lightSignature) return;
     this.lightSignature = signature;
@@ -332,6 +364,17 @@ export class IslandSceneService {
 
   resetView(): void {
     if (!this.camera || !this.controls) return;
+    if (this.homeDirection) {
+      // Round island: look in over the human's own wedge from outside the shore, with the rest of the island beyond it.
+      const { x, z } = this.homeDirection;
+      const [lift, back, ahead] = this.portraitView ? [24, 15, 3.2] : [21, 22, 1.2];
+      this.controls.maxDistance = 46;
+      this.controls.target.set(x * ahead, 0.2, z * ahead);
+      this.camera.position.set(x * (ahead + back), lift, z * (ahead + back));
+      this.controls.update();
+      return;
+    }
+    this.controls.maxDistance = 30;
     if (this.portraitView) {
       // Portrait: look across the canal from behind the player's island, so
       // the player's own tiles are closest and the board fits the narrow screen.
@@ -345,7 +388,7 @@ export class IslandSceneService {
   }
 
   projectTile(row: number, column: number): { x: number; y: number } | null {
-    const mesh = this.tileMeshes[row * GRID_SIZE + column];
+    const mesh = this.tileMeshes[tileKey(row, column)];
     if (!mesh || !this.camera || !this.canvas) return null;
     const point = new THREE.Vector3(mesh.position.x, mesh.position.y + 0.28, mesh.position.z);
     point.project(this.camera);
@@ -381,7 +424,7 @@ export class IslandSceneService {
       });
       this.scaffold = undefined;
     }
-    const mesh = tile ? this.tileMeshes[tile.row * GRID_SIZE + tile.column] : undefined;
+    const mesh = tile ? this.tileMeshes[tileKey(tile.row, tile.column)] : undefined;
     const state = tile ? this.latestState?.grid[tile.row]?.[tile.column] : undefined;
     if (!tile || !mesh || !state || !this.scene) return;
     const topY = mesh.position.y + TERRAINS[state.terrain].height / 2;
@@ -428,6 +471,8 @@ export class IslandSceneService {
     });
     this.renderer?.dispose();
     this.lightLayer.clear();
+    this.boardLayer.clear();
+    this.boardSignature = '';
     this.lightSignature = '';
     this.tileMeshes.length = 0;
     this.placementPads.length = 0;
@@ -636,71 +681,147 @@ export class IslandSceneService {
   private createBoard(state: SceneState): void {
     this.tileMeshes.length = 0;
     this.waterTiles.length = 0;
+    this.gridSize = state.grid.length;
+    this.center = (this.gridSize - 1) / 2;
+    this.boardSignature = this.computeBoardSignature(state);
+    const ring = 'layout' in state && state.layout === 'ring';
+    const home = ring ? state.grid.flat().find((tile) => tile.owner === 'player' && tile.building?.type === 'lighthouse') : undefined;
+    const length = home ? Math.hypot(home.column - this.center, home.row - this.center) : 0;
+    this.homeDirection = home && length ? { x: (home.column - this.center) / length, z: (home.row - this.center) / length } : null;
+    const isWater = (row: number, column: number) => {
+      const tile = state.grid[row]?.[column];
+      return !tile || ('zone' in tile && tile.zone === 'sea');
+    };
+    // The square foam line belongs to the square duel island only.
+    if (this.shoreFoamGroup) this.shoreFoamGroup.visible = !ring;
 
-    // Island base strictly tucked underneath the 10x10 grid so water surrounds it cleanly
-    const islandBed = new THREE.Mesh(
-      new THREE.BoxGeometry(11.16, 0.28, 11.16),
-      new THREE.MeshStandardMaterial({ color: 0x5c645a, roughness: 0.92 }),
-    );
+    // Island base tucked underneath the land so water surrounds it cleanly: square for a duel, round for the ring.
+    const bedMaterial = new THREE.MeshStandardMaterial({ color: 0x5c645a, roughness: 0.92 });
+    const islandBed = ring
+      ? new THREE.Mesh(new THREE.CylinderGeometry(this.ringRadius(state) * 1.12 + 0.5, this.ringRadius(state) * 1.12 + 0.62, 0.28, 64), bedMaterial)
+      : new THREE.Mesh(new THREE.BoxGeometry(11.16, 0.28, 11.16), bedMaterial);
     islandBed.position.y = -0.04;
     islandBed.receiveShadow = true;
-    this.scene!.add(islandBed);
+    this.boardLayer.add(islandBed);
+    if (ring) {
+      const foam = new THREE.Mesh(
+        new THREE.RingGeometry(this.ringRadius(state) * 1.12 + 0.6, this.ringRadius(state) * 1.12 + 0.72, 96),
+        new THREE.MeshBasicMaterial({ color: 0xd9efe8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.y = 0.145;
+      this.boardLayer.add(foam);
+    }
 
-    // Animated water tiles surrounding the 10x10 island in a circular apron
+    // Animated water tiles in a circular apron around the island, and on the open sea inside the ring board.
     const waterTileGeo = new THREE.BoxGeometry(1.04, 0.07, 1.04);
     const waterTileMatA = new THREE.MeshStandardMaterial({ color: 0x2a7f91, roughness: 0.22, metalness: 0.16 });
     const waterTileMatB = new THREE.MeshStandardMaterial({ color: 0x31899c, roughness: 0.22, metalness: 0.16 });
-    for (let row = -2; row <= GRID_SIZE + 1; row += 1) {
-      for (let col = -2; col <= GRID_SIZE + 1; col += 1) {
-        if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) continue;
-        if (Math.hypot(col - CENTER_INDEX, row - CENTER_INDEX) > 7.15) continue;
-        const baseX = (col - CENTER_INDEX) * 1.12;
-        const baseZ = (row - CENTER_INDEX) * 1.12;
+    const apron = ring ? this.ringRadius(state) + 2.6 : 7.15;
+    const margin = Math.ceil(apron - this.center);
+    for (let row = -margin; row < this.gridSize + margin; row += 1) {
+      for (let col = -margin; col < this.gridSize + margin; col += 1) {
+        if (!isWater(row, col)) continue;
+        if (Math.hypot(col - this.center, row - this.center) > apron) continue;
+        const baseX = (col - this.center) * 1.12;
+        const baseZ = (row - this.center) * 1.12;
         const baseY = 0.08;
         const mesh = new THREE.Mesh(waterTileGeo, (row + col) % 2 === 0 ? waterTileMatA : waterTileMatB);
         mesh.position.set(baseX, baseY, baseZ);
         mesh.receiveShadow = true;
-        this.scene!.add(mesh);
+        this.boardLayer.add(mesh);
         this.waterTiles.push({ mesh, baseX, baseZ, baseY });
       }
     }
     for (const row of state.grid) for (const tile of row) {
+      if (isWater(tile.row, tile.column)) continue;
       const height = TERRAINS[tile.terrain].height;
       const mesh = new THREE.Mesh(
         this.tileGeometry(tile.terrain, height),
         new THREE.MeshStandardMaterial({ color: TERRAINS[tile.terrain].color, roughness: 0.88, vertexColors: true, flatShading: true }),
       );
-      mesh.position.set((tile.column - CENTER_INDEX) * 1.12, height / 2 + 0.1, (tile.row - CENTER_INDEX) * 1.12);
+      mesh.position.set((tile.column - this.center) * 1.12, height / 2 + 0.1, (tile.row - this.center) * 1.12);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // A small per-tile shade shift so large fields don't look like one flat sheet.
       const tint = 0.95 + (((tile.row * 37 + tile.column * 61) % 11) / 10) * 0.1;
       (mesh.material as THREE.MeshStandardMaterial).color.multiplyScalar(tint);
       mesh.userData = { row: tile.row, column: tile.column, tint };
-      this.tileMeshes.push(mesh);
-      this.scene!.add(mesh);
+      this.tileMeshes[tileKey(tile.row, tile.column)] = mesh;
+      this.boardLayer.add(mesh);
     }
     const canalQuayMaterial = new THREE.MeshStandardMaterial({ color: 0x76828a, roughness: 0.88 });
     const canalCapMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa4aa, roughness: 0.8 });
-    for (const boundary of [-1.12, 1.12]) {
-      const quayWall = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 11.2), canalQuayMaterial);
-      quayWall.position.set(boundary, 0.21, 0);
-      quayWall.castShadow = true;
-      quayWall.receiveShadow = true;
-      this.scene!.add(quayWall);
+    if (ring) {
+      // A quay wall on every land edge that faces the canal.
+      for (const tile of state.grid.flat()) {
+        if (!('zone' in tile) || tile.zone !== 'land') continue;
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const next = state.grid[tile.row + dr]?.[tile.column + dc];
+          if (!next || !('zone' in next) || next.zone !== 'canal') continue;
+          const x = (tile.column - this.center + dc * 0.5) * 1.12;
+          const z = (tile.row - this.center + dr * 0.5) * 1.12;
+          const along = dr !== 0;
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(along ? 1.16 : 0.11, 0.22, along ? 0.11 : 1.16), canalQuayMaterial);
+          wall.position.set(x, 0.21, z);
+          wall.castShadow = true;
+          wall.receiveShadow = true;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(along ? 1.2 : 0.14, 0.04, along ? 0.14 : 1.2), canalCapMaterial);
+          cap.position.set(x, 0.32, z);
+          cap.receiveShadow = true;
+          this.boardLayer.add(wall, cap);
+        }
+      }
+    } else {
+      for (const boundary of [-1.12, 1.12]) {
+        const quayWall = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 11.2), canalQuayMaterial);
+        quayWall.position.set(boundary, 0.21, 0);
+        quayWall.castShadow = true;
+        quayWall.receiveShadow = true;
+        this.boardLayer.add(quayWall);
 
-      const capstone = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 11.24), canalCapMaterial);
-      capstone.position.set(boundary, 0.32, 0);
-      capstone.receiveShadow = true;
-      this.scene!.add(capstone);
+        const capstone = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 11.24), canalCapMaterial);
+        capstone.position.set(boundary, 0.32, 0);
+        capstone.receiveShadow = true;
+        this.boardLayer.add(capstone);
+      }
     }
     if ('islets' in state) for (const islet of state.islets) this.addIslet(islet.row);
+  }
+
+  /** Radius of the round island in tiles: the farthest land tile from the centre. */
+  private ringRadius(state: SceneState): number {
+    return Math.max(...state.grid.flat().filter((tile) => !('zone' in tile) || tile.zone !== 'sea')
+      .map((tile) => Math.hypot(tile.row - this.center, tile.column - this.center))) + 0.5;
+  }
+
+  /** Changes only when a new match brings a different board: its size, zones or terrain. */
+  private computeBoardSignature(state: SceneState): string {
+    return state.grid.map((row) => row.map((tile) => `${'zone' in tile ? tile.zone : ''}${tile.terrain}`).join(',')).join(';');
+  }
+
+  /** Throws away the board meshes so a new match can lay out its own. */
+  private clearBoard(): void {
+    this.boardLayer.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        if (!this.isSharedTileGeometry(object.geometry)) object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+    });
+    this.boardLayer.clear();
+    this.tileMeshes.length = 0;
+    this.waterTiles.length = 0;
+    this.isletFlags.length = 0;
+  }
+
+  private isSharedTileGeometry(geometry: THREE.BufferGeometry): boolean {
+    return Array.from(this.tileGeometries.values()).includes(geometry);
   }
 
   /** A small rocky islet in the middle of the canal with a flag that shows who holds it. */
   private addIslet(row: number): void {
     const group = new THREE.Group();
-    group.position.set(0, 0.16, (row - CENTER_INDEX) * 1.12);
+    group.position.set(0, 0.16, (row - this.center) * 1.12);
     const mat = (color: number, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
     const rockMat = mat(0x7f8a90);
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), rockMat);
@@ -736,7 +857,7 @@ export class IslandSceneService {
     flag.castShadow = true;
     group.add(flag);
     group.traverse((object) => { if (object instanceof THREE.Mesh && object !== foam) { object.castShadow = true; object.receiveShadow = true; } });
-    this.scene!.add(group);
+    this.boardLayer.add(group);
     this.isletFlags.push({ row, flag, material: flagMat, phase: row * 1.7 });
   }
 
@@ -792,14 +913,14 @@ export class IslandSceneService {
   private isNightActive(key: number): boolean {
     let value = this.nightActiveCache.get(key);
     if (value === undefined) {
-      value = this.nightActive(Math.floor(key / GRID_SIZE), key % GRID_SIZE);
+      value = this.nightActive(Math.floor(key / KEY_STRIDE), key % KEY_STRIDE);
       this.nightActiveCache.set(key, value);
     }
     return value;
   }
 
   private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate: EntranceKind | null = null, damaged = false): void {
-    const group = buildBuildingModel(tile, type, level, this.modelAnimations);
+    const group = buildBuildingModel(tile, type, level, this.modelAnimations, this.placementOnRing(tile, type));
     if (damaged) {
       // Storm damage: the building leans and a pile of dark debris lies beside it.
       group.rotation.z = 0.14;
@@ -811,18 +932,37 @@ export class IslandSceneService {
     const baseY = TERRAINS[tile.terrain].height + 0.1;
     const scale = 1 + (level - 1) * 0.08;
     group.scale.setScalar(scale);
-    group.position.set((tile.column - CENTER_INDEX) * 1.12, baseY, (tile.row - CENTER_INDEX) * 1.12);
+    group.position.set((tile.column - this.center) * 1.12, baseY, (tile.row - this.center) * 1.12);
     this.buildingLayer.add(group);
     if (animate) this.startEntrance(group, tile, baseY, scale, animate);
+  }
+
+  /** On the round island, harbours and bridges face their water by looking at the tiles around them. */
+  private placementOnRing(tile: IslandTile, type: BuildingType): ModelPlacement {
+    const state = this.latestState;
+    if (!state || !('layout' in state) || state.layout !== 'ring' || (type !== 'harbor' && type !== 'bridge')) return {};
+    const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+    const at = (dr: number, dc: number) => state.grid[tile.row + dr]?.[tile.column + dc];
+    if (type === 'harbor') {
+      const canal = sides.find(([dr, dc]) => at(dr, dc)?.zone === 'canal');
+      const sea = sides.find(([dr, dc]) => { const next = at(dr, dc); return !next || next.zone === 'sea'; });
+      const [dr, dc] = canal ?? sea ?? [1, 0];
+      return { waterAngle: Math.atan2(dc, dr), canalSide: !!canal };
+    }
+    const owner = 'owner' in tile ? tile.owner : null;
+    const partner = sides.find(([dr, dc]) => { const next = at(dr, dc); return next?.building?.type === 'bridge' && next.owner === owner; });
+    const shore = sides.find(([dr, dc]) => at(dr, dc)?.zone === 'land');
+    const [dr, dc] = partner ?? (shore ? [-shore[0], -shore[1]] : [0, 1]);
+    return { bridgeAngle: Math.atan2(-dr, dc) };
   }
 
   private addTerrainDetails(tile: IslandTile): void {
     const group = buildTerrainProps(tile);
     if (!group) return;
     group.position.set(
-      (tile.column - CENTER_INDEX) * 1.12,
+      (tile.column - this.center) * 1.12,
       TERRAINS[tile.terrain].height + 0.1,
-      (tile.row - CENTER_INDEX) * 1.12,
+      (tile.row - this.center) * 1.12,
     );
     this.buildingLayer.add(group);
   }
@@ -844,7 +984,7 @@ export class IslandSceneService {
 
   private addPlacementMarker(tile: IslandTile, tileMesh: THREE.Mesh, affordableNow: boolean): void {
     const topY = tileMesh.position.y + TERRAINS[tile.terrain].height / 2;
-    const phase = (tile.row * GRID_SIZE + tile.column) * 0.22;
+    const phase = (tile.row * this.gridSize + tile.column) * 0.22;
 
     if (affordableNow) {
       const pad = new THREE.Mesh(
@@ -959,7 +1099,7 @@ export class IslandSceneService {
 
     const { row, column } = this.hoveredTile;
     const tile = this.latestState.grid[row]?.[column];
-    const tileMesh = this.tileMeshes[row * GRID_SIZE + column];
+    const tileMesh = this.tileMeshes[tileKey(row, column)];
     if (!tile || !tileMesh) {
       this.canvas.style.cursor = '';
       return;
@@ -1015,7 +1155,7 @@ export class IslandSceneService {
     this.buildingSignatures.clear();
     for (const row of state.grid) for (const tile of row) {
       const signature = tile.building ? `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}` : '';
-      this.buildingSignatures.set(tile.row * GRID_SIZE + tile.column, signature);
+      this.buildingSignatures.set(tileKey(tile.row, tile.column), signature);
     }
   }
 
@@ -1114,7 +1254,7 @@ export class IslandSceneService {
 
   private spawnBurstOnTile(row: number, column: number, colorHex: string, includeMotes: boolean): void {
     const tile = this.latestState?.grid[row]?.[column];
-    const tileMesh = this.tileMeshes[row * GRID_SIZE + column];
+    const tileMesh = this.tileMeshes[tileKey(row, column)];
     if (!tile || !tileMesh) return;
 
     const topY = tileMesh.position.y + TERRAINS[tile.terrain].height / 2;
@@ -1246,7 +1386,7 @@ export class IslandSceneService {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hit = this.raycaster.intersectObjects(this.tileMeshes, false)[0];
+    const hit = this.raycaster.intersectObjects(this.tileMeshes.filter(Boolean), false)[0];
     if (!hit) return null;
     return {
       row: hit.object.userData['row'] as number,

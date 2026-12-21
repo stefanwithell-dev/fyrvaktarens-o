@@ -83,13 +83,16 @@ button:disabled { cursor: not-allowed; }
 .hud-right { display: flex; align-items: center; gap: 8px; }
 .rival { display: grid; gap: 5px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(10px); }
 .race-row { display: flex; align-items: center; gap: 8px; }
-.race-name { width: 30px; font: 700 11px 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.8px; text-transform: uppercase; }
+.race-name { min-width: 30px; font: 700 11px 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.8px; text-transform: uppercase; }
 .race-name.you { color: var(--you); }
 .race-name.foe { color: var(--foe); }
 .pips { display: flex; gap: 4px; }
 .pips i { width: 16px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
 .pips i.on { background: var(--you); box-shadow: 0 0 8px var(--you); }
 .pips.foe i.on { background: var(--foe); box-shadow: 0 0 8px var(--foe); }
+/* Each extra CPU has its own colour, matching its flags on the board. */
+[data-seat='cpu2'] { --foe: #7fb0ec; }
+[data-seat='cpu3'] { --foe: #c39be6; }
 
 .herald { position: absolute; z-index: 9; top: 78px; left: 50%; max-width: min(620px, calc(100% - 32px)); padding: 6px 16px; transform: translateX(-50%); border-radius: 999px; background: rgba(8, 18, 25, 0.62); color: #f3ead2; font-size: 13px; font-weight: 600; text-align: center; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transition: opacity 300ms ease; }
 

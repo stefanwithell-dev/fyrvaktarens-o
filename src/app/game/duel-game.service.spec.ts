@@ -381,6 +381,91 @@ describe('DuelGameService', () => {
     expect(state.players.cpu2?.actionsRemaining).toBe(3);
   });
 
+  describe('the round island', () => {
+    for (const seats of [3, 4]) {
+      it(`splits it into ${seats} equal wedges with a lighthouse and cottage each`, () => {
+        game.startNewMatch('normal', seats);
+        const state = game.state();
+        expect(state.layout).toBe('ring');
+        expect(state.seats).toHaveLength(seats);
+        expect(state.grid).toHaveLength(16);
+        const sizes = state.seats.map((seat) => state.grid.flat().filter((tile) => tile.home === seat).length);
+        expect(new Set(sizes).size).toBe(1);
+        expect(sizes[0]).toBeGreaterThanOrEqual(38);
+        for (const seat of state.seats) {
+          const own = state.grid.flat().filter((tile) => tile.owner === seat).map((tile) => tile.building?.type).sort();
+          expect(own).toEqual(['cottage', 'lighthouse']);
+          const coast = state.grid.flat().filter((tile) => tile.home === seat && tile.terrain === 'coast');
+          expect(coast.length).toBeGreaterThanOrEqual(4);
+        }
+        // No two wedges touch: canal or sea always lies between them.
+        for (const tile of state.grid.flat()) {
+          for (const [dr, dc] of [[0, 1], [1, 0]]) {
+            const next = state.grid[tile.row + dr]?.[tile.column + dc];
+            if (tile.home && next?.home) expect(next.home).toBe(tile.home);
+          }
+        }
+        // Coast only where land meets water.
+        const water = (row: number, column: number) => { const t = state.grid[row]?.[column]; return !t || t.zone === 'canal' || t.zone === 'sea'; };
+        for (const tile of state.grid.flat().filter((candidate) => candidate.terrain === 'coast')) {
+          expect([[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dr, dc]) => water(tile.row + dr, tile.column + dc))).toBe(true);
+        }
+      });
+    }
+
+    it('gives all four wedges exactly the same terrain, turned around the centre', () => {
+      game.startNewMatch('normal', 4);
+      const grid = game.state().grid;
+      for (const tile of grid.flat().filter((candidate) => candidate.home === 'player')) {
+        // A quarter turn on a 16 × 16 board maps (row, column) to (column, 15 − row).
+        expect(grid[tile.column][15 - tile.row].terrain).toBe(tile.terrain);
+      }
+    });
+
+    it('lets a bridge span the canal arm between two neighbours in one action', () => {
+      game.startNewMatch('normal', 4);
+      game.state.update((state) => {
+        state.players.player.techs.border_expedition = true;
+        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+        // A smithy and a row of buildings out to the canal arm north of the human's wedge.
+        const home = game.homeTile(state);
+        for (let row = home.row - 1; row >= 9; row -= 1) state.grid[row][home.column] = { ...state.grid[row][home.column], owner: 'player', building: { type: 'smithy', level: 1 } };
+        state.players.player.hand[0].buildingType = 'bridge';
+        return { ...state };
+      });
+      const home = game.homeTile();
+      expect(game.state().grid[8][home.column].zone).toBe('canal');
+      expect(game.canBuildAt(8, home.column, 0)).toBe(true);
+      expect(game.buildAt(8, home.column, 0)).toBe(true);
+      const grid = game.state().grid;
+      expect(grid[8][home.column].building?.type).toBe('bridge');
+      expect(grid[7][home.column].building?.type).toBe('bridge');
+      expect([grid[7][home.column], grid[8][home.column]].filter((tile) => tile.building?.bridgeTail)).toHaveLength(1);
+      expect(grid[6][home.column].home).toBe('cpu');
+      expect(game.player.actionsRemaining).toBe(2);
+    });
+
+    it('lets four seats play a whole match without stalling', () => {
+      game.startNewMatch('hard', 4);
+      let rounds = 0;
+      while (!game.state().winner && rounds < 200) {
+        game.endTurn();
+        rounds += 1;
+      }
+      expect(game.state().winner).not.toBeNull();
+      expect(rounds).toBeLessThan(200);
+    });
+
+    it('starts a new match with the same number of seats by default', () => {
+      game.startNewMatch('easy', 3);
+      game.startNewMatch('normal');
+      expect(game.state().seats).toEqual(['player', 'cpu', 'cpu2']);
+      game.startNewMatch('normal', 2);
+      expect(game.state().layout).toBe('duel');
+      expect(game.state().grid).toHaveLength(10);
+    });
+  });
+
   it('lets the CPU finish a match on its own without stalling', () => {
     game.startNewMatch('hard');
     let rounds = 0;

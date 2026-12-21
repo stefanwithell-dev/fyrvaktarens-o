@@ -334,6 +334,13 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
   return null;
 }
 
+/** Flag and pennant colour of each seat: green for the human, then terracotta, blue and violet for the CPUs. */
+export const SEAT_COLORS: Record<string, number> = { player: 0x2f9c74, cpu: 0xd0613b, cpu2: 0x3f7fc0, cpu3: 0x8e5bb5 };
+
+function seatColor(owner: string | null | undefined): number {
+  return SEAT_COLORS[owner ?? 'player'] ?? SEAT_COLORS['player'];
+}
+
 /** Turn (around y) that points a harbour's local +z at its nearest water: the canal first, then the open sea. */
 export function harborWaterAngle(row: number, column: number): number {
   if (column === 3) return Math.PI / 2;
@@ -349,15 +356,25 @@ function harborToOuter(x: number, z: number, angle: number): { x: number; z: num
   return { x: x * Math.cos(angle) + z * Math.sin(angle), z: -x * Math.sin(angle) + z * Math.cos(angle) };
 }
 
+/** How a model sits on boards other than the duel board, where it cannot be told from the column alone. */
+export interface ModelPlacement {
+  /** Harbour: turn that points the pier at the water, and whether that water is the canal. */
+  waterAngle?: number;
+  canalSide?: boolean;
+  /** Bridge: turn that points the deck's +x along the span. */
+  bridgeAngle?: number;
+}
+
 export function buildBuildingModel(
   tile: IslandTile,
   type: BuildingType,
   level: number,
   animations: SceneModelAnimations,
+  placement: ModelPlacement = {},
 ): THREE.Group {
   const group = new THREE.Group();
-  const key = tile.row * 10 + tile.column;
-  const owner = 'owner' in tile ? tile.owner : null;
+  const key = tile.row * 100 + tile.column;
+  const owner = 'owner' in tile ? tile.owner as string | null : null;
 
   const wood = makeMat(0x875835, 0.86, 0.04);
   const darkWood = makeMat(0x5a3a22, 0.9, 0.04);
@@ -427,7 +444,7 @@ export function buildBuildingModel(
   /** Owner pennant: shows who owns the building and grows with its level. */
   const pennant = (x: number, z: number, height: number) => {
     if (level < 2 || !owner) return;
-    const ownerMat = makeMat(owner === 'cpu' ? 0xd0613b : 0x2f9c74, 0.6, 0.05);
+    const ownerMat = makeMat(seatColor(owner), 0.6, 0.05);
     place(group, new THREE.CylinderGeometry(0.01, 0.012, height, 5), darkWood, x, height / 2, z);
     const flagShape = new THREE.Shape();
     flagShape.moveTo(0, 0);
@@ -785,14 +802,14 @@ export function buildBuildingModel(
 
   if (type === 'harbor') {
     const sailMat = makeMat(0xfaf5e6, 0.72, 0.0);
-    const stripeMat = makeMat(owner === 'cpu' ? 0xd0613b : 0x2f9c74, 0.7, 0.02);
+    const stripeMat = makeMat(seatColor(owner), 0.7, 0.02);
     const hullMat = makeMat(0x7c4b2b, 0.78, 0.05);
     const crateMat = makeMat(0xc39457, 0.85, 0.02);
     const rope = makeMat(0xd8c49a, 0.9, 0.0);
 
     // Everything is built facing local +z, then turned so the pier reaches out over the nearest water.
-    const canal = tile.column === 3 || tile.column === 6;
-    const angle = harborWaterAngle(tile.row, tile.column);
+    const canal = placement.canalSide ?? (tile.column === 3 || tile.column === 6);
+    const angle = placement.waterAngle ?? harborWaterAngle(tile.row, tile.column);
     const harbour = new THREE.Group();
     harbour.rotation.y = angle;
     group.add(harbour);
@@ -916,9 +933,10 @@ export function buildBuildingModel(
   }
 
   if (type === 'bridge') {
-    const isEastHalf = tile.column === 5;
+    const isEastHalf = placement.bridgeAngle === undefined && tile.column === 5;
     const dir = isEastHalf ? -1 : 1;
-    const ownerColor = owner === 'cpu' ? 0xc45835 : 0x2d8a6d;
+    if (placement.bridgeAngle !== undefined) group.rotation.y = placement.bridgeAngle;
+    const ownerColor = owner === 'cpu' ? 0xc45835 : owner === 'player' || !owner ? 0x2d8a6d : seatColor(owner);
     const bannerMat = makeMat(ownerColor, 0.65, 0.08);
     const lanternMat = makeMat(0xffe194, 0.2, 0.0, { emissive: 0xffa830, emissiveIntensity: 0.2 });
     animations.nightEmissives.push({ material: lanternMat, dayIntensity: 0.2, nightIntensity: 2.2 });
