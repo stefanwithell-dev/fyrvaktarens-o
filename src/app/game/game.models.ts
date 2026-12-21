@@ -32,6 +32,8 @@ export interface BuildingInstance {
   level: number;
   /** Duel mode: storm-damaged buildings produce half until repaired. */
   damaged?: boolean;
+  /** Duel mode: a bridge tile that is not the head of its span. Only the head earns the toll. */
+  bridgeTail?: boolean;
 }
 
 export interface IslandTile {

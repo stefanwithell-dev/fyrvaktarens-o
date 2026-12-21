@@ -3,7 +3,7 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_ROWS, STORM_START_DAY } from './game/duel-data';
-import { DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
+import { DuelCpuId, DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
@@ -28,7 +28,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
-interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } | null)[]; shown: number; tempo: string }
+interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } | null)[]; actors: DuelCpuId[]; shown: number; tempo: string }
 
 @Component({
   selector: 'app-root',
@@ -46,7 +46,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly scene = inject(IslandSceneService);
   readonly state = this.game.state;
   readonly status = this.game.status;
-  readonly selectedTile = signal({ row: 5, column: 1 });
+  readonly selectedTile = signal(this.game.homeTile());
   readonly selectedCardIndex = signal<number | null>(null);
   readonly activeTab = signal<PanelTab>('goals');
   readonly showDiscardDialog = signal(false);
@@ -76,7 +76,36 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
   readonly stormsComing = computed(() => this.state().turnNumber >= STORM_START_DAY);
   readonly titleOpen = signal(true);
-  readonly titleStage = signal<'menu' | 'difficulty'>('menu');
+  readonly titleStage = signal<'menu' | 'mode' | 'difficulty'>('menu');
+  /** Players in the next match: 2 is a duel, 3 or 4 share the round island. */
+  readonly newMatchSeats = signal(2);
+  readonly matchModes = [
+    { seats: 2, name: 'Duell', note: 'Du mot en CPU på var sin sida av kanalen.' },
+    { seats: 3, name: 'Tre öar', note: 'En rund ö i tre bitar. Du mot två CPU.' },
+    { seats: 4, name: 'Fyra öar', note: 'En rund ö i fyra bitar. Du mot tre CPU.' },
+  ];
+  /** Every CPU in the match with its name and progress, for the race pips and the rival panel. */
+  readonly rivals = computed(() => {
+    const state = this.state();
+    return this.game.cpuSeats(state).map((id, index) => ({
+      id, index, name: this.game.seatName(id, state), goal: state.players[id]?.goalIndex ?? 0,
+      level: this.game.lighthouseLevelOf(id), contracts: state.contractsWon[id] ?? 0,
+    }));
+  });
+  /** The CPU log, with the mover's name in front when there are several CPUs. */
+  readonly cpuLines = computed(() => {
+    const state = this.state();
+    const several = this.game.cpuSeats(state).length > 1;
+    return state.cpuLog.map((line, index) => {
+      const actor = state.cpuActors?.[index];
+      return several && actor ? `${this.game.seatName(actor, state)}: ${line}` : line;
+    });
+  });
+  /** True when any CPU already holds the goods for the royal contract. */
+  readonly rivalCanDeliver = computed(() => {
+    const contract = this.state().contract;
+    return !!contract && this.game.cpuSeats().some((id) => this.game.canAfford(contract.request, id));
+  });
   readonly dockOpen = signal(false);
   // On small screens the quest tracker starts folded so the board stays visible.
   readonly questOpen = signal(typeof window === 'undefined' || (window.innerWidth > 860 && window.innerHeight > 560));
@@ -85,7 +114,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** The board as it was before the CPU moved, so its builds can appear one by one. */
   private readonly replayBefore = signal<DuelTile[][] | null>(null);
   /** A label floating over the tile the CPU just built on. */
-  readonly cpuPing = signal<{ id: number; x: number; y: number; text: string } | null>(null);
+  readonly cpuPing = signal<{ id: number; x: number; y: number; text: string; who: string; seat: DuelCpuId } | null>(null);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
   readonly sceneView = computed<DuelGameState>(() => {
     const state = this.state();
@@ -181,10 +210,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   get hasHarbor() { return this.state().grid.flat().some((tile) => tile.owner === 'player' && tile.building?.type === 'harbor'); }
   get selectedOwnerLabel() {
-    if (this.selectedTileData.owner === 'cpu') return 'CPU';
-    if (this.selectedTileData.owner === 'player') return 'Du';
-    if (this.selectedTileData.zone === 'canal') return 'Kanal';
-    return this.selectedTileData.zone === 'cpu_half' ? 'Östra stranden' : 'Västra stranden';
+    const tile = this.selectedTileData;
+    if (tile.owner) return this.game.seatName(tile.owner);
+    if (tile.zone === 'canal') return 'Kanal';
+    if (tile.zone === 'sea') return 'Hav';
+    if (tile.zone === 'land') return tile.home === 'player' ? 'Din bit av ön' : `${this.game.seatName(tile.home ?? 'cpu')}:s bit`;
+    return tile.zone === 'cpu_half' ? 'Östra stranden' : 'Västra stranden';
   }
 
   ngAfterViewInit(): void {
@@ -203,7 +234,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
     const cardIndex = this.selectedCardIndex();
-    if (cardIndex === null && (column === 4 || column === 5) && ISLET_ROWS.includes(row) && !this.state().grid[row][column].building) {
+    if (cardIndex === null && this.state().layout !== 'ring' && (column === 4 || column === 5) && ISLET_ROWS.includes(row) && !this.state().grid[row][column].building) {
       this.activeTab.set('rivalry');
       this.dockOpen.set(true);
       return;
@@ -253,7 +284,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.maybeShowIntro();
   }
   startFromTitle(difficulty: DuelDifficulty): void {
-    this.newMatch(difficulty);
+    this.newMatch(difficulty, this.newMatchSeats());
     this.titleOpen.set(false);
     this.titleStage.set('menu');
     this.showPhaseBanner();
@@ -287,11 +318,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private startReplay(before: DuelTile[][]): void {
     const state = this.state();
     if (state.winner) return;
-    const lines = state.cpuLog.length ? state.cpuLog : ['CPU passade.'];
+    const lines = state.cpuLog.length ? this.cpuLines() : [this.game.cpuSeats(state).length > 1 ? 'Datorerna passade.' : 'CPU passade.'];
+    const actors = state.cpuLog.length ? lines.map((_, index) => state.cpuActors?.[index] ?? 'cpu') : ['cpu' as const];
     const spots = state.cpuLog.length ? lines.map((_, index) => state.cpuSpots?.[index] ?? null) : [null];
     clearTimeout(this.replayTimer);
     this.replayBefore.set(before);
-    this.replay.set({ lines, spots, shown: 0, tempo: state.cpuTempo });
+    this.replay.set({ lines, spots, actors, shown: 0, tempo: state.cpuTempo });
     this.refreshScene();
     this.replayTimer = setTimeout(() => this.stepReplay(), 650);
   }
@@ -306,7 +338,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       this.refreshScene();
       this.scene.triggerPlacementEffect(spot.row, spot.column, '#e0603c');
       const point = this.scene.projectTile(spot.row, spot.column);
-      if (point) this.cpuPing.set({ id: Date.now(), x: point.x, y: point.y, text: current.lines[current.shown].replace(/\.$/, '') });
+      const actor = current.actors[current.shown];
+      const text = current.lines[current.shown].replace(/\.$/, '').replace(/^CPU \d: /, '');
+      if (point) this.cpuPing.set({ id: Date.now(), x: point.x, y: point.y, text, who: this.game.seatName(actor), seat: actor });
       this.playTones([220, 294], 0.07, 'triangle');
     } else {
       this.playTones([294 + current.shown * 30], 0.05, 'sine');
@@ -551,7 +585,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.titleOpen()) {
       if (event.key === 'Enter' && this.titleStage() === 'menu' && target?.tagName !== 'BUTTON') {
         if (this.hasProgress()) this.continueGame();
-        else this.titleStage.set('difficulty');
+        else this.titleStage.set('mode');
       }
       if (event.key === 'Escape') this.titleStage.set('menu');
       return;
@@ -597,10 +631,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   resetView(): void { this.scene.resetView(); }
-  newMatch(difficulty: DuelDifficulty = this.state().difficulty): void {
+  newMatch(difficulty: DuelDifficulty = this.state().difficulty, seats: number = this.state().seats.length): void {
     this.showNewMatchDialog.set(false);
-    this.game.startNewMatch(difficulty);
-    this.selectedTile.set({ row: 5, column: 1 });
+    this.game.startNewMatch(difficulty, seats);
+    this.selectedTile.set(this.game.homeTile());
     this.selectedCardIndex.set(null);
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);

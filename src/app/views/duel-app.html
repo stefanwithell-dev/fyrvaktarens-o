@@ -29,9 +29,11 @@
   </nav>
 
   <div class="hud-right">
-    <div class="rival" title="Kapplöpningen mot CPU">
+    <div class="rival" title="Kapplöpningen mot datorerna">
       <div class="race-row"><span class="race-name you">Du</span><span class="pips">@for (pip of [1,2,3,4,5]; track pip) {<i [class.on]="pip <= player.goalIndex"></i>}</span></div>
-      <div class="race-row"><span class="race-name foe">CPU</span><span class="pips foe">@for (pip of [1,2,3,4,5]; track pip) {<i [class.on]="pip <= cpu.goalIndex"></i>}</span></div>
+      @for (rival of rivals(); track rival.id) {
+        <div class="race-row" [attr.data-seat]="rival.id"><span class="race-name foe">{{ rival.name }}</span><span class="pips foe">@for (pip of [1,2,3,4,5]; track pip) {<i [class.on]="pip <= rival.goal"></i>}</span></div>
+      }
     </div>
     <button class="round-icon" type="button" (click)="openIntro()" title="Så spelar du (?)" aria-label="Så spelar du">?</button>
     <button class="round-icon" type="button" (click)="toggleSound()" [attr.aria-pressed]="soundOn()" [title]="soundOn() ? 'Stäng av ljud' : 'Slå på ljud'" [attr.aria-label]="soundOn() ? 'Stäng av ljud' : 'Slå på ljud'">{{ soundOn() ? '♪' : '✕' }}</button>
@@ -110,11 +112,12 @@
         @if (state().contract; as contract) {
           <article class="row-card royal">
             <div><strong>♛ {{ contract.name }}</strong><p>Vill ha <b>{{ formatCost(contract.request) }}</b></p><p class="reward">Ger {{ formatCost(contract.reward) }}</p>
-              <small>Först till leverans vinner · försvinner när dygnet slutar@if (game.canAfford(contract.request, 'cpu')) { · <b class="warn">CPU har varorna!</b>}</small></div>
+              <small>Först till leverans vinner · försvinner när dygnet slutar@if (rivalCanDeliver()) { · <b class="warn">{{ rivals().length > 1 ? 'En CPU' : 'CPU' }} har varorna!</b>}</small></div>
             <button type="button" class="btn btn-gold btn-small" [disabled]="!affordable(contract.request) || player.actionsRemaining === 0" (click)="deliverContract()">Leverera</button>
           </article>
         } @else {<p class="panel-note">{{ state().turnNumber < contractStartDay ? 'Kungen skickar sitt första uppdrag i gryningen dygn ' + contractStartDay + '.' : 'Nästa uppdrag kommer i gryningen.' }}</p>}
-        <p class="panel-note">Vunna uppdrag: du {{ state().contractsWon.player }} · CPU {{ state().contractsWon.cpu }}</p>
+        <p class="panel-note">Vunna uppdrag: du {{ state().contractsWon.player ?? 0 }}@for (rival of rivals(); track rival.id) { · {{ rival.name }} {{ rival.contracts }}}</p>
+        @if (state().islets.length) {
         <h3 class="panel-title small">Kanalholmarna</h3>
         @for (islet of state().islets; track islet.row; let index = $index) {
           <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="islet.owner === 'cpu'">
@@ -124,12 +127,13 @@
           </article>
         }
         <p class="panel-note">En holme som CPU håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
+        }
       }
       @case ('cpu') {
-        <h3 class="panel-title">Motståndaren · {{ difficulties[state().difficulty].label }}</h3>
-        <p class="panel-note">{{ cpu.goalIndex }} / 5 etapper · fyrtorn nivå {{ cpuLevel() }}</p>
+        <h3 class="panel-title">{{ rivals().length > 1 ? 'Motståndarna' : 'Motståndaren' }} · {{ difficulties[state().difficulty].label }}</h3>
+        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.goal }} / 5 etapper · fyrtorn nivå {{ rival.level }}</p>}
         @if (state().cpuTempo) {<p class="panel-note foe-note">{{ state().cpuTempo }}</p>}
-        @if (state().cpuLog.length) {<ol class="log">@for (line of state().cpuLog; track $index) {<li>{{ line }}</li>}</ol>} @else {<p class="panel-note">CPU har inte gjort något drag än.</p>}
+        @if (cpuLines().length) {<ol class="log">@for (line of cpuLines(); track $index) {<li>{{ line }}</li>}</ol>} @else {<p class="panel-note">Ingen CPU har gjort något drag än.</p>}
         @if (state().roundReport.length) {<h3 class="panel-title small">Din senaste runda</h3><ul class="log">@for (line of state().roundReport; track $index) {<li>{{ line }}</li>}</ul>}
       }
     }
@@ -252,7 +256,7 @@
     <ol class="log">@for (line of run.lines.slice(0, run.shown); track $index) {<li [class.spot]="!!run.spots[$index]" [class.latest]="$index === run.shown - 1">{{ line }}</li>}</ol>
   </div>
 </div>}
-@if (cpuPing(); as ping) {@for (p of [ping.id]; track p) {<div class="cpu-ping" [style.left.px]="ping.x" [style.top.px]="ping.y" aria-hidden="true"><span>CPU</span>{{ ping.text }}</div>}}
+@if (cpuPing(); as ping) {@for (p of [ping.id]; track p) {<div class="cpu-ping" [attr.data-seat]="ping.seat" [style.left.px]="ping.x" [style.top.px]="ping.y" aria-hidden="true"><span>{{ ping.who }}</span>{{ ping.text }}</div>}}
 
 <!-- Dialogs -------------------------------------------------------------------- -->
 @if (showDiscardDialog()) {<div class="modal-backdrop discard-backdrop" tabindex="-1" (click)="cancelEndTurnDialog()" (keydown.escape)="cancelEndTurnDialog()">
@@ -289,7 +293,7 @@
     <h2 id="finale-title">{{ state().winner === 'player' ? 'Seger!' : 'Förlust' }}</h2>
     <p>{{ state().winner === 'player' ? 'Ditt fyrtorn lyser först över skärgården.' : 'CPU:s fyrtorn nådde nivå 6 före ditt.' }}</p>
     <p class="kicker">{{ state().turnNumber }} dygn · nivå {{ difficulties[state().difficulty].label }} · {{ player.shipsFulfilled }} leveranser</p>
-    <div class="dialog-actions"><button class="btn btn-ghost" type="button" (click)="openTitle(); titleStage.set('difficulty')">Byt nivå</button><button class="btn btn-gold" type="button" (click)="newMatch()">Spela igen</button></div>
+    <div class="dialog-actions"><button class="btn btn-ghost" type="button" (click)="openTitle(); newMatchSeats.set(state().seats.length); titleStage.set('difficulty')">Byt nivå</button><button class="btn btn-gold" type="button" (click)="newMatch()">Spela igen</button></div>
   </section>
 </div>}
 
@@ -311,15 +315,22 @@
     @if (titleStage() === 'menu') {
       <div class="title-menu">
         @if (hasProgress()) {<button class="btn btn-gold btn-large" type="button" (click)="continueGame()">Fortsätt expeditionen <small>Dygn {{ state().turnNumber }} · {{ game.cycleLabel }}</small></button>}
-        <button class="btn btn-large" [class.btn-gold]="!hasProgress()" type="button" (click)="titleStage.set('difficulty')">Ny expedition</button>
+        <button class="btn btn-large" [class.btn-gold]="!hasProgress()" type="button" (click)="titleStage.set('mode')">Ny expedition</button>
         <button class="btn btn-ghost btn-large" type="button" (click)="titleOpen.set(false); openIntro()">Så spelar du</button>
+      </div>
+    } @else if (titleStage() === 'mode') {
+      <div class="title-menu">
+        @for (mode of matchModes; track mode.seats) {
+          <button class="btn btn-large difficulty" [class.btn-gold]="mode.seats === newMatchSeats()" type="button" (click)="newMatchSeats.set(mode.seats); titleStage.set('difficulty')"><span>{{ mode.name }}</span><small>{{ mode.note }}</small></button>
+        }
+        <button class="btn btn-ghost" type="button" (click)="titleStage.set('menu')">Tillbaka</button>
       </div>
     } @else {
       <div class="title-menu">
         @for (key of difficultyKeys; track key) {
           <button class="btn btn-large difficulty" [class.btn-gold]="key === 'normal'" type="button" (click)="startFromTitle(key)"><span>{{ difficulties[key].label }}</span><small>{{ difficulties[key].description }}</small></button>
         }
-        <button class="btn btn-ghost" type="button" (click)="titleStage.set('menu')">Tillbaka</button>
+        <button class="btn btn-ghost" type="button" (click)="titleStage.set('mode')">Tillbaka</button>
         @if (hasProgress()) {<p class="title-note">En ny expedition ersätter den pågående.</p>}
       </div>
     }

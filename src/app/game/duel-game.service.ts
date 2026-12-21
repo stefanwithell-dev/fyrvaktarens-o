@@ -5,8 +5,9 @@ import {
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_WIN_FACES, LIGHTHOUSE_UPGRADE_COSTS,
   LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY,
 } from './duel-data';
+import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, nearestTile, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
-  CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   RoyalContract,
 } from './duel.models';
 import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
@@ -115,7 +116,7 @@ export class DuelGameService {
   buildingOutput(row: number, column: number): ResourceAmounts {
     const state = this.state();
     const tile = state.grid[row]?.[column];
-    if (!tile?.building || !tile.owner || (tile.building.type === 'bridge' && tile.column === 5)) return {};
+    if (!tile?.building || !tile.owner || tile.building.bridgeTail) return {};
     const multiplier = this.outputMultiplier(state, tile, tile.owner, false) * (tile.owner !== 'player' ? DIFFICULTIES[state.difficulty].production : 1);
     return Object.fromEntries((Object.entries(DUEL_BUILDINGS[tile.building.type].produces ?? {}) as [ResourceKey, number][])
       .map(([key, amount]) => [key, Math.round(amount * multiplier * 10) / 10])) as ResourceAmounts;
@@ -140,7 +141,7 @@ export class DuelGameService {
     if (definition.requiresTech && !state.players.player.techs[definition.requiresTech]) return 0;
     if (type === 'bridge') {
       if (!this.hasBuiltBuilding(state, 'player', 'smithy')) return 0;
-      return state.grid.filter((row) => !ISLET_ROWS.includes(row[4].row) && !row[4].building && !row[5].building && this.isAdjacentToBuilt(state, row[4].row, 4, 'player')).length;
+      return this.spans(state).filter((span) => this.spanOpen(state, span, 'player')).length;
     }
     return state.grid.flat().filter((tile) => !tile.building && definition.terrains.includes(tile.terrain)
       && this.isAdjacentToBuilt(state, tile.row, tile.column, 'player')).length;
@@ -291,12 +292,12 @@ export class DuelGameService {
       state.players.player.resources[key] += Math.floor(amount * 0.5);
     }
     if (type === 'bridge') {
-      for (const col of [4, 5]) {
-        const spanTile = state.grid[row]?.[col];
-        if (spanTile?.building?.type === 'bridge' && spanTile.owner === 'player') {
-          spanTile.building = null;
-          spanTile.owner = null;
-        }
+      const span = this.spans(state).find((candidate) => candidate.tiles.some((spot) => spot.row === row && spot.column === column)
+        && candidate.tiles.every((spot) => state.grid[spot.row][spot.column].building?.type === 'bridge' && state.grid[spot.row][spot.column].owner === 'player'));
+      for (const spot of span?.tiles ?? [{ row, column }]) {
+        const spanTile = state.grid[spot.row][spot.column];
+        spanTile.building = null;
+        spanTile.owner = null;
       }
     } else {
       tile.building = null;
@@ -475,9 +476,10 @@ export class DuelGameService {
     return true;
   }
 
-  startNewMatch(difficulty: DuelDifficulty = this.state().difficulty): void {
+  /** Starts over. seatCount 2 is a duel; 3 or 4 share the round island. */
+  startNewMatch(difficulty: DuelDifficulty = this.state().difficulty, seatCount: number = this.state().seats.length): void {
     this.clearHistory();
-    this.state.set(this.createFreshState(difficulty));
+    this.state.set(this.createFreshState(difficulty, Math.min(4, Math.max(2, seatCount))));
     this.status.set(`Ny expedition på nivå ${DIFFICULTIES[difficulty].label}. Bygg vidare från ditt fyrtorn och din stuga.`);
     this.persist();
   }
@@ -487,12 +489,21 @@ export class DuelGameService {
       const saved = localStorage.getItem(DUEL_SAVE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as DuelGameState;
-        if (parsed.grid?.length === GRID_SIZE && parsed.players?.player?.hand?.length && parsed.players?.cpu && parsed.difficulty) {
+        const size = parsed.layout === 'ring' ? RING_SIZE : GRID_SIZE;
+        if (parsed.grid?.length === size && parsed.players?.player?.hand?.length && parsed.players?.cpu && parsed.difficulty) {
           // Saves from before the rivalry rules get an empty contract slot and neutral islets.
           parsed.contract ??= null;
           parsed.contractsWon ??= { player: 0, cpu: 0 };
           parsed.seats ??= ['player', 'cpu'];
-          parsed.islets ??= this.createIslets();
+          parsed.islets ??= this.createIslets('duel');
+          if (!parsed.layout) {
+            // Duel saves from before the round island: name each half's owner and mark the east bridge halves.
+            parsed.layout = 'duel';
+            for (const tile of parsed.grid.flat()) {
+              if (tile.zone !== 'canal') tile.home ??= tile.zone === 'player_half' ? 'player' : 'cpu';
+              if (tile.building?.type === 'bridge' && tile.column === 5) tile.building.bridgeTail = true;
+            }
+          }
           return parsed;
         }
       }
@@ -502,15 +513,23 @@ export class DuelGameService {
     return this.createFreshState('normal');
   }
 
-  private createFreshState(difficulty: DuelDifficulty): DuelGameState {
+  private createFreshState(difficulty: DuelDifficulty, seatCount = 2): DuelGameState {
+    const layout: DuelLayout = seatCount > 2 ? 'ring' : 'duel';
+    const seats = layout === 'ring' ? RING_SEATS.slice(0, seatCount) : (['player', 'cpu'] as DuelPlayerId[]);
+    const players = Object.fromEntries(seats.map((seat) => [seat, this.createPlayer()])) as DuelGameState['players'];
     return {
-      cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty,
-      seats: ['player', 'cpu'],
-      players: { player: this.createPlayer(), cpu: this.createPlayer() },
-      grid: this.generateGrid(), lastMove: 'Expeditionen har börjat.',
+      cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty, layout, seats, players,
+      grid: layout === 'ring' ? this.generateRingGrid(seatCount as RingSeatCount) : this.generateGrid(),
+      lastMove: 'Expeditionen har börjat.',
       cpuLog: [], cpuSpots: [], cpuActors: [], cpuTempo: '', roundReport: [],
-      contract: null, contractsWon: { player: 0, cpu: 0 }, islets: this.createIslets(),
+      contract: null, contractsWon: Object.fromEntries(seats.map((seat) => [seat, 0])), islets: this.createIslets(layout),
     };
+  }
+
+  /** Where the human's lighthouse stands. */
+  homeTile(state: DuelGameState = this.state()): { row: number; column: number } {
+    const tile = state.grid.flat().find((candidate) => candidate.owner === 'player' && candidate.building?.type === 'lighthouse');
+    return tile ? { row: tile.row, column: tile.column } : { row: 5, column: 1 };
   }
 
   /** Every CPU seat in the match, in turn order. */
@@ -534,7 +553,8 @@ export class DuelGameService {
     return state.seats.filter((seat) => seat !== owner);
   }
 
-  private createIslets(): CanalIslet[] {
+  private createIslets(layout: DuelLayout): CanalIslet[] {
+    if (layout === 'ring') return [];
     return ISLET_ROWS.map((row, index) => ({ row, name: ISLET_NAMES[index], owner: null, claims: 0 }));
   }
 
@@ -601,6 +621,7 @@ export class DuelGameService {
         row, column, zone, terrain,
         isBorderEdge: column === 3 || column === 6,
         owner: null,
+        home: zone === 'canal' ? undefined : zone === 'player_half' ? 'player' : 'cpu',
         building: null,
       } as DuelTile;
     }));
@@ -645,6 +666,75 @@ export class DuelGameService {
     return grid;
   }
 
+  /**
+   * The round island. The human's wedge gets random terrain; every other wedge is a copy turned
+   * around the centre, so all seats start with the same land, shore and harbour sites.
+   */
+  private generateRingGrid(seatCount: RingSeatCount): DuelTile[][] {
+    const grid: DuelTile[][] = Array.from({ length: RING_SIZE }, (_, row) => Array.from({ length: RING_SIZE }, (_, column) => {
+      const cell = classifyRingTile(row, column, seatCount);
+      const zone = cell === 'sea' || cell === 'canal' ? cell : 'land';
+      return {
+        row, column, zone, terrain: 'canal', owner: null, building: null, isBorderEdge: false,
+        home: zone === 'land' ? cell as DuelPlayerId : undefined,
+      } as DuelTile;
+    }));
+    const landOf = (seat: DuelPlayerId) => grid.flat().filter((tile) => tile.home === seat);
+    const shore = (tile: DuelTile) => isShoreTile(grid, tile.row, tile.column);
+    for (const tile of grid.flat()) {
+      tile.isBorderEdge = tile.zone === 'land' && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dr, dc]) => grid[tile.row + dr]?.[tile.column + dc]?.zone === 'canal');
+    }
+
+    const home = landOf('player');
+    for (const tile of home) tile.terrain = this.randomTerrain(shore(tile));
+    const start = ringStartTiles(grid, 'player', seatCount);
+    const starters = [start.lighthouse, start.cottage];
+    for (const tile of starters) tile.terrain = 'meadow';
+    // Around the start: a forest, a quarry site, a field and an iron vein, with a harbour site if the shore is near.
+    const around = home.filter((tile) => !starters.includes(tile)
+      && starters.some((starter) => Math.abs(starter.row - tile.row) + Math.abs(starter.column - tile.column) === 1));
+    const nearShore = around.find(shore);
+    if (nearShore) nearShore.terrain = 'coast';
+    const startKit: TerrainKey[] = ['forest', 'mountain', 'fertile', 'iron_vein', 'meadow', 'forest'];
+    around.filter((tile) => tile !== nearShore).forEach((tile, index) => { tile.terrain = startKit[index % startKit.length]; });
+    this.ensureCoast(home.filter((tile) => !starters.includes(tile) && !around.includes(tile)), shore);
+
+    for (const seat of RING_SEATS.slice(1, seatCount)) {
+      const turn = seatDirection(seat, seatCount) - seatDirection('player', seatCount);
+      for (const tile of landOf(seat)) {
+        const back = rotatePosition(tile.row, tile.column, -turn);
+        const source = nearestTile(home, back.row, back.column);
+        tile.terrain = source.terrain === 'coast' && !shore(tile) ? 'meadow' : source.terrain;
+      }
+    }
+    for (const seat of RING_SEATS.slice(0, seatCount)) {
+      const turn = seatDirection(seat, seatCount) - seatDirection('player', seatCount);
+      const land = landOf(seat);
+      const at = (tile: DuelTile) => { const spot = rotatePosition(tile.row, tile.column, turn); return nearestTile(land, spot.row, spot.column); };
+      const lighthouse = seat === 'player' ? start.lighthouse : at(start.lighthouse);
+      const cottageSpots = land.filter((tile) => Math.abs(tile.row - lighthouse.row) + Math.abs(tile.column - lighthouse.column) === 1);
+      const target = rotatePosition(start.cottage.row, start.cottage.column, turn);
+      const cottage = seat === 'player' ? start.cottage : nearestTile(cottageSpots, target.row, target.column);
+      lighthouse.terrain = 'meadow';
+      cottage.terrain = 'meadow';
+      lighthouse.owner = seat;
+      lighthouse.building = { type: 'lighthouse', level: 1 };
+      cottage.owner = seat;
+      cottage.building = { type: 'cottage', level: 1 };
+      this.ensureCoast(land.filter((tile) => !tile.building), shore);
+    }
+    return grid;
+  }
+
+  /** Every island gets at least four harbour sites along its shore. */
+  private ensureCoast(tiles: DuelTile[], shore: (tile: DuelTile) => boolean): void {
+    const candidates = tiles.filter(shore);
+    while (candidates.filter((tile) => tile.terrain === 'coast').length < Math.min(4, candidates.length)) {
+      const open = candidates.filter((tile) => tile.terrain !== 'coast');
+      open[Math.floor(Math.random() * open.length)].terrain = 'coast';
+    }
+  }
+
   /** Coast only exists where land meets water: the outer edge of the board or the canal. */
   private isShoreline(row: number, column: number): boolean {
     return row === 0 || row === GRID_SIZE - 1 || column === 0 || column === GRID_SIZE - 1 || column === 3 || column === 6;
@@ -680,6 +770,35 @@ export class DuelGameService {
   }
 
   private createId(): string { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+
+  private layoutOf(state: DuelGameState): DuelLayout { return state.layout ?? 'duel'; }
+
+  private readonly spanCache = new Map<string, BridgeSpan[]>();
+
+  /** Every bridge site on this board. Islet rows in a duel are kept clear. */
+  private spans(state: DuelGameState): BridgeSpan[] {
+    const layout = this.layoutOf(state);
+    const key = `${layout}:${state.seats.length}`;
+    let spans = this.spanCache.get(key);
+    if (!spans) {
+      spans = bridgeSpans(state.grid).filter((span) => layout !== 'duel' || span.tiles.every((spot) => !ISLET_ROWS.includes(spot.row)));
+      this.spanCache.set(key, spans);
+    }
+    return spans;
+  }
+
+  /** A span is open to an owner when all of it is free water and it touches the owner's buildings. */
+  private spanOpen(state: DuelGameState, span: BridgeSpan, owner: DuelPlayerId): boolean {
+    if (span.tiles.some((spot) => state.grid[spot.row][spot.column].building)) return false;
+    return span.tiles.some((spot) => this.isAdjacentToBuilt(state, spot.row, spot.column, owner));
+  }
+
+  /** The shortest open span through a canal tile, or null. */
+  private spanAt(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId): BridgeSpan | null {
+    return this.spans(state)
+      .filter((span) => span.tiles.some((spot) => spot.row === tile.row && spot.column === tile.column) && this.spanOpen(state, span, owner))
+      .sort((a, b) => a.tiles.length - b.tiles.length)[0] ?? null;
+  }
 
   private isAdjacentToBuilt(state: DuelGameState, row: number, column: number, owner: DuelPlayerId): boolean {
     const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -719,14 +838,8 @@ export class DuelGameService {
     if (owner === 'player' && state.phase !== 'player') return false;
     if (definition.requiresTech && !player.techs[definition.requiresTech]) return false;
     if (type === 'bridge') {
-      if (tile.terrain !== 'canal' || ISLET_ROWS.includes(tile.row)) return false;
-      if (!this.hasBuiltBuilding(state, owner, 'smithy')) return false;
-      const west = state.grid[tile.row]?.[4];
-      const east = state.grid[tile.row]?.[5];
-      if (!west || !east || west.building || east.building) return false;
-      const touchesNetwork = this.isAdjacentToBuilt(state, tile.row, 4, owner)
-        || this.isAdjacentToBuilt(state, tile.row, 5, owner);
-      return touchesNetwork && this.hasFunds(player, definition.cost);
+      if (tile.zone !== 'canal' || !this.hasBuiltBuilding(state, owner, 'smithy')) return false;
+      return !!this.spanAt(state, tile, owner) && this.hasFunds(player, definition.cost);
     }
     if (tile.terrain === 'canal') return false;
     if (!definition.terrains.includes(tile.terrain)) return false;
@@ -739,11 +852,11 @@ export class DuelGameService {
     const player = this.seat(state, owner);
     this.pay(player, DUEL_BUILDINGS[type].cost);
     if (type === 'bridge') {
-      for (const col of [4, 5]) {
-        const spanTile = state.grid[tile.row][col];
-        spanTile.building = { type: 'bridge', level: 1 };
+      this.spanAt(state, tile, owner)!.tiles.forEach((spot, index) => {
+        const spanTile = state.grid[spot.row][spot.column];
+        spanTile.building = index === 0 ? { type: 'bridge', level: 1 } : { type: 'bridge', level: 1, bridgeTail: true };
         spanTile.owner = owner;
-      }
+      });
     } else {
       tile.building = { type, level: 1 };
       tile.owner = owner;
@@ -794,12 +907,12 @@ export class DuelGameService {
     if (tile.building) return 'Rutan är redan bebyggd.';
     if (definition.requiresTech && !this.seat(state, owner).techs[definition.requiresTech]) return `Forskning krävs för ${definition.name}.`;
     if (type === 'bridge') {
-      if (tile.terrain !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
-      if (ISLET_ROWS.includes(tile.row)) return 'Holmen ligger i vägen. Bygg bron på en annan rad.';
+      if (tile.zone !== 'canal') return 'Kanalbro kan bara byggas över vattenkanalen.';
+      if (this.layoutOf(state) === 'duel' && ISLET_ROWS.includes(tile.row)) return 'Holmen ligger i vägen. Bygg bron på en annan rad.';
       if (!this.hasBuiltBuilding(state, owner, 'smithy')) return 'Du måste först bygga en Smedja innan du kan bygga en Kanalbro.';
-      const west = state.grid[tile.row]?.[4];
-      const east = state.grid[tile.row]?.[5];
-      if (west?.building || east?.building) return 'Kanalen är redan upptagen på den raden.';
+      const spans = this.spans(state).filter((span) => span.tiles.some((spot) => spot.row === tile.row && spot.column === tile.column));
+      if (!spans.length) return 'Här är kanalen för bred för en bro. Välj ett smalare ställe.';
+      if (spans.every((span) => span.tiles.some((spot) => state.grid[spot.row][spot.column].building))) return 'Kanalen är redan upptagen här.';
       return 'Du måste först ha en ansluten byggnad vid kanalens strandkant.';
     }
     if (tile.terrain === 'canal') return 'Vattenkanalen kräver en Kanalbro för att korsa.';
@@ -836,7 +949,7 @@ export class DuelGameService {
     for (const tile of state.grid.flat()) {
       const building = tile.building;
       if (!building || tile.owner !== owner) continue;
-      if (building.type === 'bridge' && tile.column === 5) continue;
+      if (building.bridgeTail) continue;
       const lit = this.isProtected(state, tile, owner);
       if (night && (!lit || !supplied)) {
         if (!FIXTURES.includes(building.type)) resting += 1;
@@ -1049,9 +1162,14 @@ export class DuelGameService {
     player.hand.forEach((card, index) => {
       const type = card.buildingType;
       if (type === 'bridge') {
-        const tile = [5, 4, 6, 3, 7, 2, 8, 1, 9, 0].map((row) => state.grid[row][owner === 'cpu' ? 5 : 4])
-          .find((candidate) => this.canBuildTypeIn(state, candidate, 'bridge', owner));
-        if (tile && this.openSites(state, owner) < 6) {
+        // The open crossing closest to home.
+        const home = lighthouseTile ?? { row: 5, column: 5 };
+        const span = this.spans(state)
+          .filter((candidate) => this.spanOpen(state, candidate, owner))
+          .sort((a, b) => Math.abs(a.tiles[0].row - home.row) - Math.abs(b.tiles[0].row - home.row)
+            || Math.abs(a.tiles[0].column - home.column) - Math.abs(b.tiles[0].column - home.column))[0];
+        const tile = span && state.grid[span.tiles[0].row][span.tiles[0].column];
+        if (tile && this.canBuildTypeIn(state, tile, 'bridge', owner) && this.openSites(state, owner) < 6) {
           moves.push({ score: 40, label: 'Byggde Kanalbro över kanalen.', at: tile, run: () => { this.buildFor(state, tile, 'bridge', owner); player.hand[index] = this.drawCard(player.techs); } });
         }
         return;
@@ -1061,7 +1179,7 @@ export class DuelGameService {
         if (!this.canBuildTypeIn(state, tile, type, owner)) continue;
         let value = this.productionValue(state, owner, type, tile, needs);
         if (night && !this.isProtected(state, tile, owner)) value *= 0.7;
-        value -= Math.abs(tile.row - 5) * 0.05;
+        value -= Math.abs(tile.row - (lighthouseTile?.row ?? 5)) * 0.05;
         const nearIslet = tile.column === SHORE_COLUMN[owner] && state.islets.some((islet) => islet.owner !== owner && Math.abs(islet.row - tile.row) <= 1);
         if (nearIslet && state.turnNumber >= ISLET_START_DAY - 1) value += 1.5;
         if (!best || value > best.value) best = { tile, value };
