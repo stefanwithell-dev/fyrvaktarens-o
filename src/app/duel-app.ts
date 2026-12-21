@@ -3,7 +3,7 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, STORM_START_DAY } from './game/duel-data';
-import { DuelDifficulty, DuelGameState } from './game/duel.models';
+import { DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
@@ -26,6 +26,8 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
+
+interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } | null)[]; shown: number; tempo: string }
 
 @Component({
   selector: 'app-root',
@@ -78,13 +80,29 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   // On small screens the quest tracker starts folded so the board stays visible.
   readonly questOpen = signal(typeof window === 'undefined' || (window.innerWidth > 860 && window.innerHeight > 560));
   readonly banner = signal<PhaseBanner | null>(null);
-  readonly replay = signal<{ lines: string[]; shown: number; tempo: string } | null>(null);
+  readonly replay = signal<CpuReplay | null>(null);
+  /** The board as it was before the CPU moved, so its builds can appear one by one. */
+  private readonly replayBefore = signal<DuelTile[][] | null>(null);
+  /** A label floating over the tile the CPU just built on. */
+  readonly cpuPing = signal<{ id: number; x: number; y: number; text: string } | null>(null);
+  /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
+  readonly sceneView = computed<DuelGameState>(() => {
+    const state = this.state();
+    const run = this.replay();
+    const before = this.replayBefore();
+    if (!run || !before) return state;
+    const pending = new Set<number>();
+    run.spots.forEach((spot, index) => { if (spot && index >= run.shown) pending.add(spot.row * 10 + spot.column); });
+    for (let index = 0; index < run.shown; index += 1) { const spot = run.spots[index]; if (spot) pending.delete(spot.row * 10 + spot.column); }
+    if (!pending.size) return state;
+    return { ...state, grid: state.grid.map((row) => row.map((tile) => pending.has(tile.row * 10 + tile.column) ? before[tile.row][tile.column] : tile)) };
+  });
   readonly hasProgress = computed(() => {
     const state = this.state();
     return !state.winner && (state.turnNumber > 1 || state.cycleStep > 1 || state.grid.flat().filter((tile) => tile.owner === 'player' && tile.building).length > 2);
   });
   readonly dayPhases = [0, 1, 2, 3, 4, 5];
-  private replayTimer?: ReturnType<typeof setInterval>;
+  private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
   readonly Math = Math;
@@ -119,7 +137,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     });
     effect(() => this.reactToState(this.state()));
     effect(() => {
-      const state = this.state();
+      const state = this.sceneView();
       const selected = this.selectedTile();
       const cardIndex = this.selectedCardIndex();
       this.scene.updateHighlights(state, selected, this.selectedCardType,
@@ -178,6 +196,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
     const cardIndex = this.selectedCardIndex();
+    this.tileSheetOpen.set(cardIndex === null);
     if (cardIndex !== null) {
       if (this.game.canBuildAt(row, column, cardIndex)) {
         this.game.buildAt(row, column, cardIndex);
@@ -191,6 +210,23 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const card = this.player.hand[index];
     if (this.selectedCardIndex() !== null && card) this.game.status.set(`Valt kort: ${DUEL_BUILDINGS[card.buildingType].name}. Välj en markerad ruta.`);
     this.refreshScene();
+  }
+  /** On phones the building card opens as a sheet when a tile is tapped. */
+  readonly tileSheetOpen = signal(false);
+  maxLevel(type: BuildingType): number { return DUEL_BUILDINGS[type].maxLevel ?? 3; }
+  levelSteps(type: BuildingType): number[] { return Array.from({ length: this.maxLevel(type) }, (_, index) => index + 1); }
+  get nextOutput() { const { row, column } = this.selectedTile(); return this.game.nextLevelOutput(row, column); }
+  costItems(cost: Partial<Record<ResourceKey, number>>): { key: ResourceKey; have: number; need: number }[] {
+    return (Object.entries(cost) as [ResourceKey, number][]).filter(([, need]) => need > 0)
+      .map(([key, need]) => ({ key, need, have: this.player.resources[key] ?? 0 }));
+  }
+  outputItems(output: Partial<Record<ResourceKey, number>>): { key: ResourceKey; value: number }[] {
+    return (Object.entries(output) as [ResourceKey, number][]).map(([key, value]) => ({ key, value }));
+  }
+  resourceColor(key: string): string { return RESOURCES[key as ResourceKey]?.color ?? '#888'; }
+  previewRenovation(on: boolean): void {
+    const { row, column } = this.selectedTile();
+    this.scene.showScaffold(on && this.game.canUpgradeAt(row, column) ? { row, column } : null);
   }
   toggleQuest(): void { this.questOpen.update((open) => !open); }
   setTab(tab: PanelTab): void {
@@ -236,28 +272,53 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
-  private startReplay(): void {
+  private startReplay(before: DuelTile[][]): void {
     const state = this.state();
     if (state.winner) return;
     const lines = state.cpuLog.length ? state.cpuLog : ['CPU passade.'];
-    this.replay.set({ lines, shown: 0, tempo: state.cpuTempo });
-    clearInterval(this.replayTimer);
-    this.replayTimer = setInterval(() => {
-      const current = this.replay();
-      if (!current) return clearInterval(this.replayTimer);
-      if (current.shown < current.lines.length) {
-        this.replay.set({ ...current, shown: current.shown + 1 });
-        this.playTones([294 + current.shown * 30], 0.05, 'sine');
-      } else this.finishReplay();
-    }, 420);
+    const spots = state.cpuLog.length ? lines.map((_, index) => state.cpuSpots?.[index] ?? null) : [null];
+    clearTimeout(this.replayTimer);
+    this.replayBefore.set(before);
+    this.replay.set({ lines, spots, shown: 0, tempo: state.cpuTempo });
+    this.refreshScene();
+    this.replayTimer = setTimeout(() => this.stepReplay(), 650);
+  }
+  private stepReplay(): void {
+    const current = this.replay();
+    if (!current) return;
+    if (current.shown >= current.lines.length) { this.finishReplay(); return; }
+    const spot = current.spots[current.shown];
+    this.replay.set({ ...current, shown: current.shown + 1 });
+    if (spot) {
+      // Show the building landing on the CPU island with a burst and a label over it.
+      this.refreshScene();
+      this.scene.triggerPlacementEffect(spot.row, spot.column, '#e0603c');
+      const point = this.scene.projectTile(spot.row, spot.column);
+      if (point) this.cpuPing.set({ id: Date.now(), x: point.x, y: point.y, text: current.lines[current.shown].replace(/\.$/, '') });
+      this.playTones([220, 294], 0.07, 'triangle');
+    } else {
+      this.playTones([294 + current.shown * 30], 0.05, 'sine');
+    }
+    this.replayTimer = setTimeout(() => this.stepReplay(), spot ? 1150 : 520);
   }
   finishReplay(): void {
     if (!this.replay()) return;
-    clearInterval(this.replayTimer);
+    clearTimeout(this.replayTimer);
     this.replay.set(null);
+    this.replayBefore.set(null);
+    this.cpuPing.set(null);
+    this.refreshScene();
     this.showPhaseBanner();
   }
-  upgrade(): void { const { row, column } = this.selectedTile(); this.game.upgradeAt(row, column); this.refreshScene(); }
+  upgrade(): void {
+    const { row, column } = this.selectedTile();
+    this.scene.showScaffold(null);
+    if (this.game.upgradeAt(row, column)) {
+      this.scene.triggerPlacementEffect(row, column, '#f2c35c');
+      this.playTones([392, 523, 659, 784], 0.08, 'triangle');
+    }
+    this.refreshScene();
+  }
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
   research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
@@ -282,14 +343,30 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.discardSelection.set([]);
   }
 
+  /** True while discarded cards fly out of the hand before the round ends. */
+  readonly tossing = signal(false);
   confirmEndTurn(): void {
+    if (this.tossing()) return;
+    if (this.discardSelection().length && !this.reducedMotion()) {
+      this.tossing.set(true);
+      this.playTones([523, 392], 0.06, 'sine');
+      setTimeout(() => { this.tossing.set(false); this.finishEndTurn(); }, 420);
+      return;
+    }
+    this.finishEndTurn();
+  }
+  private reducedMotion(): boolean {
+    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  }
+  private finishEndTurn(): void {
     const indices = this.discardSelection();
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
     const before = { ...this.player.resources };
+    const boardBefore = this.state().grid;
     if (this.game.endTurn(indices)) {
       this.showFloats(before);
-      this.startReplay();
+      this.startReplay(boardBefore);
     }
     this.refreshScene();
   }
@@ -393,7 +470,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  repair(): void { const { row, column } = this.selectedTile(); this.game.repairAt(row, column); this.refreshScene(); }
+  repair(): void {
+    const { row, column } = this.selectedTile();
+    if (this.game.repairAt(row, column)) {
+      this.scene.triggerPlacementEffect(row, column, '#7fd49a');
+      this.playTones([330, 440, 554], 0.07, 'triangle');
+    }
+    this.refreshScene();
+  }
   get repairCost() { const { row, column } = this.selectedTile(); return this.game.repairCostAt(row, column); }
   get selectedOutput() { const { row, column } = this.selectedTile(); return this.game.buildingOutput(row, column); }
 
@@ -517,7 +601,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private refreshScene(): void {
     const cardIndex = this.selectedCardIndex();
     if (cardIndex === null) this.hoverTile.set(null);
-    this.scene.sync(this.state(), this.selectedTile(), this.selectedCardType,
+    this.scene.sync(this.sceneView(), this.selectedTile(), this.selectedCardType,
       (row, column) => cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
       (row, column) => cardIndex !== null && this.matchesSelectedCardTerrain(row, column));
   }

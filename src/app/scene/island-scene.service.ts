@@ -38,6 +38,7 @@ export class IslandSceneService {
   private renderer?: THREE.WebGLRenderer;
   private controls?: OrbitControls;
   private portraitView = false;
+  private scaffold?: THREE.Group;
   private canvas?: HTMLCanvasElement;
   private envTexture?: THREE.Texture;
   private readonly tileMeshes: THREE.Mesh[] = [];
@@ -146,6 +147,7 @@ export class IslandSceneService {
       this.updateEffectBursts(time);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
+      if (this.scaffold) this.scaffold.scale.setScalar(1 + Math.sin(time * 0.006) * 0.025);
       this.renderer?.render(this.scene!, this.camera!);
     });
 
@@ -173,7 +175,7 @@ export class IslandSceneService {
     for (const row of state.grid) for (const tile of row) {
       if (tile.building) {
         const key = tile.row * GRID_SIZE + tile.column;
-        const signature = `${tile.building.type}:${tile.building.level}`;
+        const signature = `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}`;
         const animate = this.buildingSignatures.get(key) !== signature;
         this.addBuilding(tile, tile.building.type, tile.building.level, animate, !!tile.building.damaged);
       } else {
@@ -325,7 +327,39 @@ export class IslandSceneService {
     }
   }
 
+  /** Shows golden scaffolding around a building while the player considers renovating it. */
+  showScaffold(tile: { row: number; column: number } | null): void {
+    if (this.scaffold) {
+      this.scene?.remove(this.scaffold);
+      this.scaffold.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+          child.geometry.dispose();
+          (child.material as THREE.Material).dispose();
+        }
+      });
+      this.scaffold = undefined;
+    }
+    const mesh = tile ? this.tileMeshes[tile.row * GRID_SIZE + tile.column] : undefined;
+    const state = tile ? this.latestState?.grid[tile.row]?.[tile.column] : undefined;
+    if (!tile || !mesh || !state || !this.scene) return;
+    const topY = mesh.position.y + TERRAINS[state.terrain].height / 2;
+    const group = new THREE.Group();
+    const gold = new THREE.LineBasicMaterial({ color: 0xf6d891, transparent: true, opacity: 0.9 });
+    const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, 1.25, 0.92)), gold);
+    frame.position.y = 0.625;
+    group.add(frame);
+    for (const y of [0.42, 0.84]) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.035, 0.96), new THREE.MeshStandardMaterial({ color: 0xb9894c, transparent: true, opacity: 0.55, roughness: 0.9 }));
+      plank.position.y = y;
+      group.add(plank);
+    }
+    group.position.set(mesh.position.x, topY, mesh.position.z);
+    this.scene.add(group);
+    this.scaffold = group;
+  }
+
   dispose(): void {
+    this.showScaffold(null);
     this.resizeObserver?.disconnect();
     if (this.canvas) {
       this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
@@ -799,7 +833,7 @@ export class IslandSceneService {
   private rememberBuildingSignatures(state: SceneState): void {
     this.buildingSignatures.clear();
     for (const row of state.grid) for (const tile of row) {
-      const signature = tile.building ? `${tile.building.type}:${tile.building.level}` : '';
+      const signature = tile.building ? `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}` : '';
       this.buildingSignatures.set(tile.row * GRID_SIZE + tile.column, signature);
     }
   }

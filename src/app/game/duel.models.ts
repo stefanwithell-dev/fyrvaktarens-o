@@ -33,6 +33,8 @@ export interface DuelGameState {
   lastMove: string;
   /** What the CPU did during its latest turn, in order. */
   cpuLog: string[];
+  /** Where each CPU move in cpuLog happened, or null for moves without a tile. */
+  cpuSpots?: ({ row: number; column: number } | null)[];
   /** Short note about the adaptive tempo the CPU played with last turn. */
   cpuTempo: string;
   /** Round summary for the player: what production, upkeep and damage did last turn. */
