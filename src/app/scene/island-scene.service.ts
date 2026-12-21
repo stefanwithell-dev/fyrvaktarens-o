@@ -37,6 +37,7 @@ export class IslandSceneService {
   private camera?: THREE.PerspectiveCamera;
   private renderer?: THREE.WebGLRenderer;
   private controls?: OrbitControls;
+  private portraitView = false;
   private canvas?: HTMLCanvasElement;
   private envTexture?: THREE.Texture;
   private readonly tileMeshes: THREE.Mesh[] = [];
@@ -86,7 +87,7 @@ export class IslandSceneService {
     this.onSelect = onSelect;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#a6d1d2');
-    this.scene.fog = new THREE.Fog('#a6d1d2', 17, 34);
+    this.scene.fog = new THREE.Fog('#a6d1d2', 30, 58);
 
     const bounds = canvas.getBoundingClientRect();
     this.camera = new THREE.PerspectiveCamera(36, Math.max(bounds.width, 1) / Math.max(bounds.height, 1), 0.1, 100);
@@ -286,9 +287,17 @@ export class IslandSceneService {
   }
 
   resetView(): void {
-    this.camera?.position.set(12, 14, 16);
-    this.controls?.target.set(0, 0.2, 0.2);
-    this.controls?.update();
+    if (!this.camera || !this.controls) return;
+    if (this.portraitView) {
+      // Portrait: look across the canal from behind the player's island, so
+      // the player's own tiles are closest and the board fits the narrow screen.
+      this.camera.position.set(-15.5, 15.5, 0.6);
+      this.controls.target.set(-0.8, 0.2, 0);
+    } else {
+      this.camera.position.set(12, 14, 16);
+      this.controls.target.set(0, 0.2, 0.2);
+    }
+    this.controls.update();
   }
 
   projectTile(row: number, column: number): { x: number; y: number } | null {
@@ -929,9 +938,16 @@ export class IslandSceneService {
     const { width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return;
     this.camera.aspect = width / height;
-    // On portrait screens, zoom out so the whole island still fits across.
-    this.camera.zoom = Math.min(1, Math.max(0.5, this.camera.aspect / 1.15));
+    const portrait = this.camera.aspect < 0.85;
+    // Narrow screens keep the board filling the width instead of shrinking it.
+    this.camera.zoom = portrait
+      ? Math.min(1, Math.max(0.56, this.camera.aspect / 0.74))
+      : height < 520 ? 1.3 : Math.min(1, Math.max(0.6, this.camera.aspect / 1.15));
     this.camera.updateProjectionMatrix();
+    if (portrait !== this.portraitView) {
+      this.portraitView = portrait;
+      this.resetView();
+    }
     this.renderer.setSize(width, height, false);
   }
 

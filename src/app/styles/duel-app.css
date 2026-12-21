@@ -98,6 +98,11 @@ button:disabled { cursor: not-allowed; }
 .quest > *:first-child { margin-top: 0; }
 .quest-head, .quest-step, .night-watch { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(10px); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); }
 .quest-head { padding-bottom: 10px; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+.quest-head { display: block; width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.quest-head .fold { float: right; margin-left: 8px; color: var(--gold-hi); font-style: normal; }
+.quest-folded .quest-step, .quest-folded .night-watch p { display: none; }
+.quest-folded .quest-head { border-radius: 12px; padding-bottom: 12px; }
+.quest-folded .night-watch { padding: 8px 12px; }
 .quest-head h2 { margin-top: 4px; color: var(--gold-hi); font: 700 20px/1.1 'Cinzel', serif; }
 .quest-step { display: grid; gap: 6px; margin-top: -6px; border-radius: 4px; }
 .quest-step:last-of-type { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
@@ -316,6 +321,39 @@ button:disabled { cursor: not-allowed; }
   .placement-banner { top: 112px; max-width: calc(100% - 16px); }
   .placement-banner span { display: none; }
   .intro-backdrop { padding-bottom: 180px; }
+}
+/* Phones on their side: little height, so everything shrinks toward the edges. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .hud-top { top: 6px; left: 8px; right: 8px; gap: 8px; }
+  .crest-copy > span, .day-dial, .rival { display: none; }
+  .crest { padding: 4px 10px 4px 4px; }
+  .crest-mark { width: 32px; height: 32px; font-size: 16px; }
+  .resource-bar { gap: 2px; padding: 3px 6px; }
+  .round-icon { width: 34px; height: 34px; font-size: 14px; }
+  .herald { display: none; }
+  .quest { top: 58px; left: 8px; width: 200px; gap: 6px; }
+  .quest-head h2 { font-size: 15px; }
+  .quest-head, .quest-step, .night-watch { padding: 7px 10px; }
+  .dock { top: 58px; right: 8px; bottom: 112px; }
+  .dock-tabs { gap: 4px; }
+  .dock-tabs button { width: 40px; height: 40px; }
+  .dock-tabs button small { display: none; }
+  .dock-panel { position: absolute; right: 48px; max-height: 100%; }
+  .tile-card { display: none; }
+  .board-tools { right: 8px; bottom: 108px; flex-direction: row; }
+  .hud-bottom { height: 104px; padding: 0 8px 6px; }
+  .card-hand { justify-content: flex-start; width: calc(100% - 210px); margin: 0 auto 0 0; overflow-x: auto; padding: 20px 4px 2px; pointer-events: auto; scrollbar-width: none; }
+  .play-card { flex: 0 0 72px; width: 72px; height: 92px; margin-left: 6px; padding: 5px; transform: none; }
+  .play-card:hover:not(:disabled) { transform: translateY(-4px); }
+  .play-card.card-selected { transform: translateY(-10px); }
+  .card-art { width: 30px; height: 30px; font-size: 15px; }
+  .card-name { font-size: 11px; }
+  .card-terrain, .card-cost { display: none; }
+  .turn-box { right: 8px; bottom: 6px; gap: 6px; }
+  .turn-box .btn { display: none; }
+  .end-turn { width: 74px; height: 74px; font-size: 11px; }
+  .placement-banner { top: 58px; }
+  .placement-banner span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

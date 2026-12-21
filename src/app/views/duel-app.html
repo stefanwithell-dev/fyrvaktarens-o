@@ -41,9 +41,9 @@
 <div class="herald" [class.hud-hidden]="titleOpen()" role="status" aria-live="polite">{{ status() }}</div>
 
 <!-- Left: quest tracker ------------------------------------------------------ -->
-<aside class="quest" [class.hud-hidden]="titleOpen()" aria-label="Nästa steg">
+<aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen()" aria-label="Nästa steg">
   @if (nextStep(); as step) {
-    <div class="quest-head"><span class="kicker">Uppdrag · etapp {{ player.goalIndex + 1 }} / 5</span><h2>Fyrtorn nivå {{ step.level }}</h2></div>
+    <button type="button" class="quest-head" [attr.aria-expanded]="questOpen()" (click)="toggleQuest()" title="Visa eller dölj uppdraget"><span class="kicker">Uppdrag · etapp {{ player.goalIndex + 1 }} / 5<i class="fold" aria-hidden="true">{{ questOpen() ? '▴' : '▾' }}</i></span><h2>Fyrtorn nivå {{ step.level }}</h2></button>
     @if (step.tech && !step.techDone) {
       <div class="quest-step">
         <div class="quest-title"><span class="check">1</span>Forska {{ researchName(step.tech) }}</div>
