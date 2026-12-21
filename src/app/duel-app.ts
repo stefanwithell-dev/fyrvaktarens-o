@@ -3,11 +3,26 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, STORM_START_DAY } from './game/duel-data';
-import { DuelDifficulty } from './game/duel.models';
+import { DuelDifficulty, DuelGameState } from './game/duel.models';
 import { BuildingType, ResourceKey, TechKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 
 type PanelTab = 'goals' | 'research' | 'trade';
+type LightMode = 'auto' | 'on' | 'off';
+
+interface FloatingDelta { key: ResourceKey; label: string; negative: boolean }
+
+const SOUND_KEY = 'fyrvaktarens_o_sound';
+const INTRO_KEY = 'fyrvaktarens_o_intro_seen';
+
+/** First-time walkthrough. Each step points at one part of the screen. */
+const INTRO_STEPS: { title: string; text: string }[] = [
+  { title: 'Välkommen, fyrvaktare', text: 'Du och CPU tävlar om att först bygga ert fyrtorn till nivå 6. Varje nivå är en etapp, och den som klarar fem etapper först vinner.' },
+  { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
+  { title: 'Följ "Nästa steg"', text: 'Under Etapper ser du vad nästa fyrnivå kräver. Gula resurser i listan överst behövs nu, och +/− visar vad du får när rundan slutar.' },
+  { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
+  { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
+];
 
 @Component({
   selector: 'app-root',
@@ -54,12 +69,37 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly siteCounts = computed(() => this.state().players.player.hand.map((card) => this.game.siteCount(card.buildingType)));
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
   readonly stormsComing = computed(() => this.state().turnNumber >= STORM_START_DAY);
+  readonly introSteps = INTRO_STEPS;
+  readonly introStep = signal<number | null>(null);
+  readonly soundOn = signal(true);
+  readonly lightMode = signal<LightMode>('auto');
+  readonly lightVisible = computed(() => this.lightMode() === 'on' || (this.lightMode() === 'auto' && this.state().cycleStep >= 4));
+  readonly hoverTile = signal<{ row: number; column: number } | null>(null);
+  readonly hoverPreview = computed(() => {
+    const tile = this.hoverTile();
+    const type = this.selectedCardType;
+    this.state();
+    if (!tile || !type) return null;
+    const preview = this.game.previewAt(tile.row, tile.column, type);
+    const point = this.scene.projectTile(tile.row, tile.column);
+    return preview && point ? { ...preview, ...point, name: DUEL_BUILDINGS[type].name } : null;
+  });
+  readonly floats = signal<{ id: number; items: FloatingDelta[] } | null>(null);
+  private audio?: AudioContext;
+  private previous?: { playerGoal: number; cpuGoal: number; damaged: number; buildings: number; cycle: number; winner: string | null };
+  private floatTimer?: ReturnType<typeof setTimeout>;
   readonly placementCount = computed(() => {
     const cardIndex = this.selectedCardIndex();
     return cardIndex === null ? 0 : this.state().grid.flat().filter((tile) => this.game.canBuildAt(tile.row, tile.column, cardIndex)).length;
   });
 
   constructor() {
+    effect(() => {
+      const visible = this.lightVisible();
+      this.state();
+      this.scene.showLight(visible ? (row, column) => this.game.isProtectedAt(row, column) : null);
+    });
+    effect(() => this.reactToState(this.state()));
     effect(() => {
       const state = this.state();
       const selected = this.selectedTile();
@@ -105,7 +145,16 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    if (isPlatformBrowser(this.platformId)) this.scene.initialize(this.boardCanvas.nativeElement, this.state(), (row, column) => this.chooseTile(row, column));
+    if (!isPlatformBrowser(this.platformId)) return;
+    this.scene.initialize(this.boardCanvas.nativeElement, this.state(), (row, column) => this.chooseTile(row, column));
+    this.scene.setHoverListener((tile) => this.hoverTile.set(tile));
+    this.scene.showLight(this.lightVisible() ? (row, column) => this.game.isProtectedAt(row, column) : null);
+    try {
+      this.soundOn.set(localStorage.getItem(SOUND_KEY) !== 'off');
+      if (!localStorage.getItem(INTRO_KEY)) this.introStep.set(0);
+    } catch {
+      this.introStep.set(0);
+    }
   }
 
   ngOnDestroy(): void { this.scene.dispose(); }
@@ -156,8 +205,108 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const indices = this.discardSelection();
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
-    this.game.endTurn(indices);
+    const before = { ...this.player.resources };
+    if (this.game.endTurn(indices)) this.showFloats(before);
     this.refreshScene();
+  }
+
+  undo(): void {
+    if (this.game.undo()) {
+      this.selectedCardIndex.set(null);
+      this.refreshScene();
+    }
+  }
+
+  // Introduction -------------------------------------------------------------
+  openIntro(): void { this.introStep.set(0); }
+  nextIntro(): void {
+    const step = this.introStep();
+    if (step === null) return;
+    if (step + 1 < INTRO_STEPS.length) this.introStep.set(step + 1);
+    else this.closeIntro();
+  }
+  closeIntro(): void {
+    this.introStep.set(null);
+    try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* private mode */ }
+  }
+
+  // Light, sound, floating numbers ------------------------------------------
+  cycleLightMode(): void {
+    const order: LightMode[] = ['auto', 'on', 'off'];
+    this.lightMode.set(order[(order.indexOf(this.lightMode()) + 1) % order.length]);
+  }
+  lightModeLabel(): string { return { auto: 'Fyrljus: auto', on: 'Fyrljus: på', off: 'Fyrljus: av' }[this.lightMode()]; }
+
+  toggleSound(): void {
+    this.soundOn.set(!this.soundOn());
+    try { localStorage.setItem(SOUND_KEY, this.soundOn() ? 'on' : 'off'); } catch { /* private mode */ }
+    if (this.soundOn()) this.playTones([660, 880], 0.09);
+  }
+
+  floatFor(key: ResourceKey): FloatingDelta | undefined { return this.floats()?.items.find((item) => item.key === key); }
+
+  private showFloats(before: Record<ResourceKey, number>): void {
+    const after = this.player.resources;
+    const items: FloatingDelta[] = [];
+    for (const [key] of this.resourceRows) {
+      const delta = Math.round((after[key] - before[key]) * 10) / 10;
+      if (delta !== 0) items.push({ key, negative: delta < 0, label: delta > 0 ? `+${this.formatNumber(delta)}` : `−${this.formatNumber(-delta)}` });
+    }
+    this.floats.set({ id: Date.now(), items });
+    clearTimeout(this.floatTimer);
+    this.floatTimer = setTimeout(() => this.floats.set(null), 2400);
+  }
+
+  /** Plays sounds and vibrates when something important happens in the match. */
+  private reactToState(state: DuelGameState): void {
+    const tiles = state.grid.flat();
+    const current = {
+      playerGoal: state.players.player.goalIndex,
+      cpuGoal: state.players.cpu.goalIndex,
+      damaged: tiles.filter((tile) => tile.owner === 'player' && tile.building?.damaged).length,
+      buildings: tiles.filter((tile) => tile.owner === 'player' && tile.building).length,
+      cycle: state.cycleStep,
+      winner: state.winner,
+    };
+    const previous = this.previous;
+    this.previous = current;
+    if (!previous || !isPlatformBrowser(this.platformId)) return;
+    if (current.winner && !previous.winner) {
+      if (current.winner === 'player') this.cue([523, 659, 784, 1047], 0.16, [80, 60, 80, 60, 200]);
+      else this.cue([392, 330, 262], 0.22, [300]);
+    } else if (current.playerGoal > previous.playerGoal) this.cue([523, 659, 784], 0.13, [60, 40, 120]);
+    else if (current.damaged > previous.damaged) this.cue([98, 82, 73], 0.25, [180, 60, 180], 'sawtooth');
+    else if (current.cpuGoal > previous.cpuGoal) this.cue([330, 262], 0.18, [120]);
+    else if (current.cycle === 5 && previous.cycle !== 5) this.cue([440, 349, 294], 0.2);
+    else if (current.buildings > previous.buildings) this.cue([392, 523], 0.08, [25]);
+  }
+
+  private cue(frequencies: number[], step: number, vibration?: number[], type: OscillatorType = 'triangle'): void {
+    this.playTones(frequencies, step, type);
+    if (this.soundOn() && vibration && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(vibration);
+  }
+
+  private playTones(frequencies: number[], step: number, type: OscillatorType = 'triangle'): void {
+    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
+    try {
+      this.audio ??= new AudioContext();
+      const start = this.audio.currentTime;
+      frequencies.forEach((frequency, index) => {
+        const oscillator = this.audio!.createOscillator();
+        const gain = this.audio!.createGain();
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        const at = start + index * step;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + step * 1.6);
+        oscillator.connect(gain).connect(this.audio!.destination);
+        oscillator.start(at);
+        oscillator.stop(at + step * 1.7);
+      });
+    } catch {
+      // Audio is optional.
+    }
   }
 
   repair(): void { const { row, column } = this.selectedTile(); this.game.repairAt(row, column); this.refreshScene(); }
@@ -188,7 +337,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (event.key === 'Escape') {
-      if (this.showDiscardDialog()) this.cancelEndTurnDialog();
+      if (this.introStep() !== null) this.closeIntro();
+      else if (this.showDiscardDialog()) this.cancelEndTurnDialog();
       else if (this.showNewMatchDialog()) this.showNewMatchDialog.set(false);
       else this.selectedCardIndex.set(null);
       this.refreshScene();
@@ -198,7 +348,18 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       this.confirmEndTurn();
       return;
     }
+    if (this.introStep() !== null) {
+      if (event.key === 'Enter' || event.key === 'ArrowRight') this.nextIntro();
+      return;
+    }
     if (this.showDiscardDialog() || this.showNewMatchDialog() || this.state().winner) return;
+    if ((event.key === 'z' || event.key === 'Z') && !event.altKey) {
+      this.undo();
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'l' || event.key === 'L') { this.cycleLightMode(); return; }
+    if (event.key === '?') { this.openIntro(); return; }
     const index = Number(event.key) - 1;
     if (Number.isInteger(index) && index >= 0 && index < this.player.hand.length && this.player.actionsRemaining > 0) {
       this.chooseCard(index);
@@ -228,6 +389,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   formatCost(cost: Partial<Record<ResourceKey, number>>): string { return this.game.formatCost(cost); }
   affordable(cost: Partial<Record<ResourceKey, number>>): boolean { return this.game.canAfford(cost); }
   formatNumber(value: number): string { return value >= 100 ? Math.floor(value).toString() : value.toFixed(value % 1 === 0 ? 0 : 1); }
+  outputLabel(output: Partial<Record<ResourceKey, number>>): string {
+    return (Object.entries(output) as [ResourceKey, number][]).map(([key, amount]) => `+${this.formatNumber(amount)} ${RESOURCES[key].name}`).join(' · ');
+  }
   researchName(key: TechKey): string { return DUEL_TECHS[key].name; }
   resourceName(resource: string): string { return RESOURCES[resource as ResourceKey]?.name ?? resource; }
   cardTerrainBadge(type: BuildingType): string {
@@ -250,6 +414,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   private refreshScene(): void {
     const cardIndex = this.selectedCardIndex();
+    if (cardIndex === null) this.hoverTile.set(null);
     this.scene.sync(this.state(), this.selectedTile(), this.selectedCardType,
       (row, column) => cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
       (row, column) => cardIndex !== null && this.matchesSelectedCardTerrain(row, column));

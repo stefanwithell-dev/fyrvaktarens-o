@@ -230,4 +230,35 @@ describe('DuelGameService', () => {
     expect(game.state().winner).toBe('cpu');
     expect(game.state().cpuLog.length).toBeGreaterThan(0);
   });
+
+  it('undoes the latest player action within the turn and forgets history when the turn ends', () => {
+    game.state.update((state) => {
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      return state;
+    });
+    expect(game.unlockTech('beacon_masonry')).toBe(true);
+    expect(game.upgradeAt(5, 1)).toBe(true);
+    expect(game.undoCount()).toBe(2);
+
+    expect(game.undo()).toBe(true);
+    expect(game.state().grid[5][1].building?.level).toBe(1);
+    expect(game.player.techs.beacon_masonry).toBe(true);
+    expect(game.player.actionsRemaining).toBe(2);
+
+    game.endTurn();
+    expect(game.undoCount()).toBe(0);
+    expect(game.undo()).toBe(false);
+  });
+
+  it('previews what a card would produce on a tile and whether it is lit', () => {
+    game.state.update((state) => {
+      state.grid[4][2].terrain = 'iron_vein';
+      return state;
+    });
+    const preview = game.previewAt(4, 2, 'quarry');
+    expect(preview?.buildable).toBe(true);
+    expect(preview?.lit).toBe(true);
+    expect(preview?.output).toEqual({ stone: 9.1, iron: 2.6 });
+    expect(game.previewAt(0, 0, 'quarry')?.buildable).toBe(false);
+  });
 });

@@ -2,8 +2,11 @@
   <div class="brand-lockup"><div class="brand-mark" aria-hidden="true"><span>F</span></div><div class="brand-copy">
     <div class="title-line"><h1>Fyrvaktarens Ö</h1><span class="day-tag">Dygn {{ state().turnNumber }}</span><span class="day-tag level-tag">{{ difficulties[state().difficulty].label }}</span></div><p>{{ status() }}</p>
   </div></div>
-  <div class="top-actions"><button class="ghost-button" type="button" (click)="openNewMatchDialog()" title="Starta en ny match">Ny match</button><div class="expedition-clock"><span>Spelfas</span><strong>{{ game.cycleLabel }}</strong></div>
+  <div class="top-actions"><button class="ghost-button icon-button" type="button" (click)="openIntro()" title="Så spelar du (?)" aria-label="Så spelar du">?</button>
+    <button class="ghost-button icon-button" type="button" (click)="toggleSound()" [attr.aria-pressed]="soundOn()" [title]="soundOn() ? 'Stäng av ljud' : 'Slå på ljud'" [attr.aria-label]="soundOn() ? 'Stäng av ljud' : 'Slå på ljud'">{{ soundOn() ? '♪' : '×' }}</button>
+    <button class="ghost-button" type="button" (click)="openNewMatchDialog()" title="Starta en ny match">Ny match</button><div class="expedition-clock"><span>Spelfas</span><strong>{{ game.cycleLabel }}</strong></div>
     <div class="action-counter" aria-label="Handlingar kvar"><strong>{{ player.actionsRemaining }}</strong><span>/ 3 HP</span></div>
+    <button class="ghost-button" type="button" (click)="undo()" [disabled]="game.undoCount() === 0 || state().phase !== 'player'" title="Ångra senaste handlingen (Z)">Ångra</button>
     <button class="new-day-button" type="button" [class.pulse]="player.actionsRemaining === 0" (click)="openEndTurnDialog()" [disabled]="state().phase !== 'player' || !!state().winner" title="Avsluta runda (E)">Avsluta runda <span aria-hidden="true">→</span></button>
   </div>
 </header>
@@ -14,7 +17,7 @@
 </nav>
 
 <nav class="resource-strip" aria-label="Dina resurser"><div class="resource-list">
-  @for (resource of resourceRows; track resource[0]) {<div class="resource-item" [class.resource-needed]="neededResources().has(resource[0])" [attr.title]="neededResources().has(resource[0]) ? 'Behövs för nästa fyrsteg' : null"><span class="resource-dot" [style.backgroundColor]="resource[1].color"></span><span class="resource-name">{{ resource[1].name }}</span><strong>{{ formatNumber(player.resources[resource[0]]) }}</strong>@if (forecastLabel(resource[0]); as delta) {<small class="resource-delta" [class.delta-negative]="forecast()[resource[0]] < 0">{{ delta }}</small>}</div>}
+  @for (resource of resourceRows; track resource[0]) {<div class="resource-item" [class.resource-needed]="neededResources().has(resource[0])" [attr.title]="neededResources().has(resource[0]) ? 'Behövs för nästa fyrsteg' : null"><span class="resource-dot" [style.backgroundColor]="resource[1].color"></span><span class="resource-name">{{ resource[1].name }}</span><strong>{{ formatNumber(player.resources[resource[0]]) }}</strong>@if (floatFor(resource[0]); as float) {@for (run of [floats()!.id]; track run) {<span class="float-chip" [class.float-negative]="float.negative" aria-hidden="true">{{ float.label }}</span>}}@if (forecastLabel(resource[0]); as delta) {<small class="resource-delta" [class.delta-negative]="forecast()[resource[0]] < 0">{{ delta }}</small>}</div>}
 </div><span class="forecast-note">+/− = prognos när rundan slutar</span></nav>
 
 <main class="workspace">
@@ -24,9 +27,14 @@
     <div class="scene-shell"><canvas #boardCanvas aria-label="Interaktiv 3D-karta över den gemensamma ön"></canvas>
       <div class="scene-label" [class.scene-label-warn]="roundsToNight() <= 1"><span class="live-dot"></span>{{ game.isNight ? 'Natt · bara upplysta byggnader arbetar' : roundsToNight() === 1 ? 'Skymning · natten kommer nästa runda' : 'Dag · natt om ' + roundsToNight() + ' rundor' }}</div>
       <button class="reset-view" type="button" title="Återställ kameravy" aria-label="Återställ kameravy" (click)="resetView()">⌖</button>
+      <button class="light-toggle" type="button" [class.light-on]="lightVisible()" (click)="cycleLightMode()" [title]="lightModeLabel() + ' (L)'" [attr.aria-label]="lightModeLabel()">☼ <span>{{ lightModeLabel() }}</span></button>
+      @if (hoverPreview(); as preview) {<div class="hover-preview" [class.hover-blocked]="!preview.buildable" [style.left.px]="preview.x" [style.top.px]="preview.y" role="status">
+        <strong>{{ preview.name }}</strong>
+        @if (preview.buildable) {<span><b>{{ outputLabel(preview.output) }}</b> per dagrunda</span>
+          <span [class.warn]="!preview.lit">{{ preview.lit ? 'I fyrljuset · arbetar på natten' : 'Utanför fyrljuset · vilar på natten' }}</span>} @else {<span>{{ preview.reason }}</span>}</div>}
       <div class="scene-coordinates">{{ selectedTile().row + 1 }} : {{ selectedTile().column + 1 }}</div>
       @if (selectedCardType; as type) {<div class="placement-banner" [class.placement-blocked]="placementCount() === 0" role="status">
-        <span class="placement-beacon-dot" aria-hidden="true"></span><div class="placement-copy"><strong>{{ buildingDefinitions[type].name }}</strong><span><b>{{ placementCount() }} giltiga rutor</b> · {{ formatCost(buildingDefinitions[type].cost) }}</span></div>
+        <span class="placement-beacon-dot" aria-hidden="true"></span><div class="placement-copy"><strong>{{ buildingDefinitions[type].name }}</strong><span><b>{{ placementCount() }} {{ placementCount() === 1 ? 'giltig ruta' : 'giltiga rutor' }}</b> · {{ formatCost(buildingDefinitions[type].cost) }}</span></div>
         <button class="placement-cancel" type="button" (click)="selectedCardIndex.set(null)">Avbryt</button></div>}
       <div class="hand-overlay"><div class="hand-heading"><div><span class="eyebrow">3 handlingar per tur</span><h3>Din hand <small>{{ player.hand.length }} kort</small></h3></div>
         <span class="hand-rule-note">Tangent 1–5 väljer kort · E avslutar rundan</span></div>
@@ -143,3 +151,12 @@
         <strong>{{ difficulties[key].label }}</strong><small>{{ difficulties[key].description }}</small></button>}</div>
     <div class="dialog-actions"><button class="demolish-action" type="button" (click)="showNewMatchDialog.set(false)">Avbryt</button><button class="new-day-button" type="button" (click)="newMatch(newMatchDifficulty())">Starta</button></div>
   </section></div>}
+
+@if (introStep() !== null) {<div class="intro-backdrop"><section class="intro-card" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+  <span class="eyebrow">Så spelar du · {{ introStep()! + 1 }} / {{ introSteps.length }}</span>
+  <h2 id="intro-title">{{ introSteps[introStep()!].title }}</h2>
+  <p>{{ introSteps[introStep()!].text }}</p>
+  <div class="intro-dots" aria-hidden="true">@for (step of introSteps; track step.title; let index = $index) {<i [class.dot-on]="index <= introStep()!"></i>}</div>
+  <div class="dialog-actions"><button class="demolish-action" type="button" (click)="closeIntro()">Hoppa över</button>
+    <button class="new-day-button" type="button" (click)="nextIntro()">{{ introStep()! + 1 < introSteps.length ? 'Nästa' : 'Börja spela' }}</button></div>
+</section></div>}
