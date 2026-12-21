@@ -327,7 +327,7 @@
         <button class="btn btn-ghost btn-large" type="button" (click)="titleOpen.set(false); openIntro()">Så spelar du</button>
       </div>
     } @else if (titleStage() === 'online') {
-      <app-online-panel (back)="titleStage.set('menu')" (resume)="continueGame()" />
+      <app-online-panel (back)="titleStage.set('menu')" (resumeMatch)="continueGame()" />
     } @else if (titleStage() === 'mode') {
       <div class="title-menu">
         @for (mode of matchModes; track mode.seats) {

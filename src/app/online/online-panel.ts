@@ -12,7 +12,7 @@ export class OnlinePanel implements OnInit {
   readonly online = inject(OnlineService);
   readonly back = output<void>();
   /** Close the menu and go back to the online match in progress. */
-  readonly resume = output<void>();
+  readonly resumeMatch = output<void>();
   readonly nameDraft = signal(this.online.name());
   readonly codeDraft = signal('');
   readonly modes = [

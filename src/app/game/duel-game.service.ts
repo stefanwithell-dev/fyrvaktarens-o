@@ -31,6 +31,8 @@ export class DuelGameService extends DuelRules {
   private pendingIslet: { index: number; name: string } | null = null;
   /** Absolute index of the first log line this phone has not replayed yet. */
   private logSeen = 0;
+  /** Absolute index just past the newest log line the server has sent. */
+  private logEnd = 0;
 
   constructor() {
     super({ cell: signal });
@@ -44,6 +46,7 @@ export class DuelGameService extends DuelRules {
     this.awaitingMove = false;
     this.pendingIslet = null;
     this.logSeen = 0;
+    this.logEnd = 0;
     this.undoCount.set(0);
   }
 
@@ -60,6 +63,7 @@ export class DuelGameService extends DuelRules {
     if (!this.link) return;
     const start = next.logStart ?? 0;
     const end = start + next.cpuLog.length;
+    this.logEnd = end;
     if (this.logSeen === 0 && !this.boardAtDone) this.logSeen = end;
     const from = Math.max(0, this.logSeen - start);
     next.cpuLog = next.cpuLog.slice(from);
@@ -150,7 +154,8 @@ export class DuelGameService extends DuelRules {
     const state = this.state();
     if (state.phase !== 'player' || state.winner) return false;
     this.boardAtDone = state.grid;
-    this.logSeen = (state.logStart ?? 0) + state.cpuLog.length;
+    // The local log is trimmed to what is new, so count from the server's own end of the log.
+    this.logSeen = this.logEnd;
     this.link.done(discardIndices.slice(0, 2));
     this.state.set({ ...state, phase: 'cpu' });
     this.status.set('Klar. De andra spelar sina turer.');

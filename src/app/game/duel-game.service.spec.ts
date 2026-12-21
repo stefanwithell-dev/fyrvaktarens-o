@@ -551,4 +551,24 @@ describe('DuelGameService', () => {
     expect(preview?.output).toEqual({ stone: 9.1, iron: 2.6 });
     expect(game.previewAt(0, 0, 'quarry')?.buildable).toBe(false);
   });
+
+  it('online, replays only the moves made since you pressed Klar', () => {
+    const link = { move: vi.fn(), done: vi.fn(), serverTile: (row: number, column: number) => ({ row, column }) };
+    const base = structuredClone(game.state());
+    const serverState = (lines: number) => ({
+      ...structuredClone(base),
+      cpuLog: Array.from({ length: lines }, (_, index) => `Drag ${index}.`),
+      cpuSpots: Array.from({ length: lines }, () => null),
+      cpuActors: Array.from({ length: lines }, () => 'cpu' as const),
+      logStart: 0,
+    });
+    game.enterOnline(link);
+    game.applyOnline(serverState(5), true);
+    expect(game.state().cpuLog).toHaveLength(0);
+    for (const total of [8, 11, 14]) {
+      game.endTurn();
+      game.applyOnline(serverState(total), true);
+      expect(game.state().cpuLog).toEqual([`Drag ${total - 3}.`, `Drag ${total - 2}.`, `Drag ${total - 1}.`]);
+    }
+  });
 });
