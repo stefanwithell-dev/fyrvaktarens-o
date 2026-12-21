@@ -7,11 +7,33 @@ import { BuildingType, GameState, IslandTile } from '../game/game.models';
 import { DuelGameState } from '../game/duel.models';
 type SceneState = GameState | DuelGameState;
 import {
+  NightGlow,
   SceneModelAnimations,
   buildBuildingModel,
   buildTerrainProps,
   createModelAnimations,
+  getSmokeTexture,
 } from './island-models';
+
+type EntranceKind = 'build' | 'upgrade' | 'refresh';
+
+interface EntranceAnimation {
+  group: THREE.Group;
+  baseY: number;
+  scale: number;
+  startedAt: number;
+  kind: EntranceKind;
+  row: number;
+  column: number;
+  scaffold?: THREE.Group;
+  dust: { sprite: THREE.Sprite; angle: number }[];
+  burst: boolean;
+}
+
+/** Side colour of each terrain block: earth under grass, rock under stone, darker sand under the beach. */
+const TERRAIN_SIDES: Record<string, number> = {
+  meadow: 0x6e5035, forest: 0x5a4230, fertile: 0x7a5a36, coast: 0xb09a68, mountain: 0x5d6570, iron_vein: 0x6b5848, canal: 0x56656c,
+};
 
 interface PlacementBeacon {
   mesh: THREE.Mesh;
@@ -52,7 +74,11 @@ export class IslandSceneService {
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
   private readonly buildingSignatures = new Map<number, string>();
-  private readonly entranceAnimations: { group: THREE.Group; baseY: number; scale: number; startedAt: number }[] = [];
+  private readonly entranceAnimations: EntranceAnimation[] = [];
+  private readonly tileGeometries = new Map<string, THREE.BufferGeometry>();
+  private nightActive: (row: number, column: number) => boolean = () => false;
+  private glowByKey = new Map<number, NightGlow>();
+  private readonly nightActiveCache = new Map<number, boolean>();
   private readonly effectBursts: EffectBurst[] = [];
   private readonly waveRings: { mesh: THREE.Mesh; phase: number }[] = [];
   private readonly waterTiles: { mesh: THREE.Mesh; baseX: number; baseZ: number; baseY: number }[] = [];
@@ -176,13 +202,23 @@ export class IslandSceneService {
       if (tile.building) {
         const key = tile.row * GRID_SIZE + tile.column;
         const signature = `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}`;
-        const animate = this.buildingSignatures.get(key) !== signature;
-        this.addBuilding(tile, tile.building.type, tile.building.level, animate, !!tile.building.damaged);
+        const previous = this.buildingSignatures.get(key) ?? '';
+        let kind: EntranceKind | null = null;
+        if (previous !== signature) {
+          const [prevType, prevLevel] = previous.split(':');
+          if (!previous || prevType !== tile.building.type) kind = 'build';
+          else if (Number(prevLevel) < tile.building.level) kind = 'upgrade';
+          else kind = 'refresh';
+        }
+        this.addBuilding(tile, tile.building.type, tile.building.level, kind, !!tile.building.damaged);
       } else {
         this.addTerrainDetails(tile);
       }
     }
     this.rememberBuildingSignatures(state);
+    this.glowByKey = new Map(this.modelAnimations.nightGlows.map((glow) => [glow.key, glow]));
+    this.nightActiveCache.clear();
+    for (const glow of this.modelAnimations.nightGlows) glow.level = this.isNightActive(glow.key) ? 1 : 0;
   }
 
   updateHighlights(
@@ -209,7 +245,7 @@ export class IslandSceneService {
       const canPlace = !!cardType && !!canPlaceAt?.(tile.row, tile.column);
       const terrainMatch = !!cardType && !canPlace && !!matchesTerrain?.(tile.row, tile.column);
       const isSelected = selected?.row === tile.row && selected.column === tile.column;
-      const baseColor = new THREE.Color(TERRAINS[tile.terrain].color);
+      const baseColor = new THREE.Color(TERRAINS[tile.terrain].color).multiplyScalar(mesh.userData['tint'] ?? 1);
 
       if (cardType) {
         if (canPlace) {
@@ -234,7 +270,7 @@ export class IslandSceneService {
         const owner = 'owner' in tile ? tile.owner : null;
         const zone = 'zone' in tile ? tile.zone : null;
         const ownerTint = owner === 'player' ? new THREE.Color(0x2d7657) : owner === 'cpu' ? new THREE.Color(0xb35e3e) : null;
-        baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color));
+        baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color)).multiplyScalar(mesh.userData['tint'] ?? 1);
         if (tile.terrain === 'canal') {
           material.roughness = 0.22;
           material.metalness = 0.16;
@@ -275,7 +311,7 @@ export class IslandSceneService {
     this.lightLayer.clear();
     if (!lit.length) return;
     const geometry = new THREE.PlaneGeometry(1.1, 1.1);
-    const material = new THREE.MeshBasicMaterial({ color: 0xffd877, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending });
+    const material = new THREE.MeshBasicMaterial({ color: 0xffd877, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending });
     for (const key of lit) {
       const mesh = this.tileMeshes[key];
       if (!mesh) continue;
@@ -433,8 +469,30 @@ export class IslandSceneService {
     for (const entry of anim.nightLights) {
       entry.light.intensity = entry.nightIntensity * this.currentNightFactor;
     }
+    const night = this.currentNightFactor;
+    // Dim the ambient environment at night so lit windows and doors stand out.
+    if (this.scene) this.scene.environmentIntensity = 0.45 - night * 0.33;
+    if (this.renderer) this.renderer.toneMappingExposure = 1.12 - night * 0.22;
+    for (const glow of anim.nightGlows) {
+      const target = this.isNightActive(glow.key) ? 1 : 0;
+      glow.level += (target - glow.level) * Math.min(1, deltaSeconds * 2.5);
+      const flicker = 1 + Math.sin(time * 0.009 + glow.key) * 0.06 + Math.sin(time * 0.023 + glow.key * 3) * 0.04;
+      for (const entry of glow.materials) {
+        const lit = entry.off + (entry.night - entry.off) * glow.level;
+        entry.material.emissiveIntensity = (entry.day * (1 - night) + lit * night) * (entry.day > 0 ? flicker : 1);
+      }
+      for (const entry of glow.spills) entry.material.opacity = Math.min(1, entry.opacity * 1.5 * night * glow.level * flicker);
+      for (const entry of glow.lights) entry.light.intensity = entry.night * night * glow.level;
+    }
+    for (const { mesh, phase } of anim.pennants) {
+      mesh.rotation.y = Math.sin(time * 0.004 + phase) * 0.35;
+    }
     for (const puff of anim.smokePuffs) {
-      const activeFactor = puff.nightOnly ? this.currentNightFactor : Math.max(0.28, this.currentNightFactor);
+      const working = puff.glowKey === undefined ? 1 : (this.glowByKey.get(puff.glowKey)?.level ?? 1);
+      const nightShare = this.currentNightFactor;
+      const activeFactor = puff.nightOnly
+        ? nightShare * working
+        : Math.max(0.28, nightShare) * (1 - nightShare + nightShare * working);
       if (activeFactor < 0.05) {
         puff.sprite.visible = false;
         continue;
@@ -591,13 +649,16 @@ export class IslandSceneService {
     for (const row of state.grid) for (const tile of row) {
       const height = TERRAINS[tile.terrain].height;
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.04, height, 1.04),
-        new THREE.MeshStandardMaterial({ color: TERRAINS[tile.terrain].color, roughness: 0.88 }),
+        this.tileGeometry(tile.terrain, height),
+        new THREE.MeshStandardMaterial({ color: TERRAINS[tile.terrain].color, roughness: 0.88, vertexColors: true, flatShading: true }),
       );
       mesh.position.set((tile.column - CENTER_INDEX) * 1.12, height / 2 + 0.1, (tile.row - CENTER_INDEX) * 1.12);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.userData = { row: tile.row, column: tile.column };
+      // A small per-tile shade shift so large fields don't look like one flat sheet.
+      const tint = 0.95 + (((tile.row * 37 + tile.column * 61) % 11) / 10) * 0.1;
+      (mesh.material as THREE.MeshStandardMaterial).color.multiplyScalar(tint);
+      mesh.userData = { row: tile.row, column: tile.column, tint };
       this.tileMeshes.push(mesh);
       this.scene!.add(mesh);
     }
@@ -617,7 +678,65 @@ export class IslandSceneService {
     }
   }
 
-  private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate = false, damaged = false): void {
+  /**
+   * A chamfered low-poly block. Vertex colours keep the top in the terrain colour
+   * (the material colour, which highlights change) and turn the sides into earth or rock.
+   */
+  private tileGeometry(terrain: string, height: number): THREE.BufferGeometry {
+    const cached = this.tileGeometries.get(terrain);
+    if (cached) return cached;
+    const size = 1.04;
+    const bevel = Math.min(0.045, height / 3);
+    const half = size / 2 - bevel;
+    const shape = new THREE.Shape();
+    shape.moveTo(-half, -half);
+    shape.lineTo(half, -half);
+    shape.lineTo(half, half);
+    shape.lineTo(-half, half);
+    shape.closePath();
+    const depth = Math.max(0.005, height - bevel * 2);
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 });
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate(0, -depth / 2, 0);
+    const top = new THREE.Color(TERRAINS[terrain as keyof typeof TERRAINS].color);
+    const side = new THREE.Color(TERRAIN_SIDES[terrain] ?? 0x6e5035);
+    const ratio = new THREE.Color(side.r / Math.max(top.r, 0.02), side.g / Math.max(top.g, 0.02), side.b / Math.max(top.b, 0.02));
+    const position = geometry.getAttribute('position');
+    const colors = new Float32Array(position.count * 3);
+    const topY = height / 2;
+    for (let index = 0; index < position.count; index += 1) {
+      const y = position.getY(index);
+      let color: THREE.Color;
+      if (y > topY - 0.002) color = new THREE.Color(1, 1, 1);
+      else if (y > topY - bevel - 0.002) color = new THREE.Color(0.86, 0.86, 0.86);
+      else {
+        const down = Math.min(1, (topY - bevel - y) / Math.max(height - bevel, 0.01));
+        color = new THREE.Color(0.78, 0.78, 0.78).lerp(ratio, 0.55 + down * 0.45).multiplyScalar(1 - down * 0.25);
+      }
+      colors.set([color.r, color.g, color.b], index * 3);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+    this.tileGeometries.set(terrain, geometry);
+    return geometry;
+  }
+
+  /** Which buildings still work at night, so their windows and doors light up. */
+  setNightActivity(isActive: (row: number, column: number) => boolean): void {
+    this.nightActive = isActive;
+    this.nightActiveCache.clear();
+  }
+
+  private isNightActive(key: number): boolean {
+    let value = this.nightActiveCache.get(key);
+    if (value === undefined) {
+      value = this.nightActive(Math.floor(key / GRID_SIZE), key % GRID_SIZE);
+      this.nightActiveCache.set(key, value);
+    }
+    return value;
+  }
+
+  private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate: EntranceKind | null = null, damaged = false): void {
     const group = buildBuildingModel(tile, type, level, this.modelAnimations);
     if (damaged) {
       // Storm damage: the building leans and a pile of dark debris lies beside it.
@@ -629,10 +748,10 @@ export class IslandSceneService {
     }
     const baseY = TERRAINS[tile.terrain].height + 0.1;
     const scale = 1 + (level - 1) * 0.08;
-    group.scale.setScalar(animate ? scale * 0.08 : scale);
-    group.position.set((tile.column - CENTER_INDEX) * 1.12, baseY - (animate ? 0.42 : 0), (tile.row - CENTER_INDEX) * 1.12);
+    group.scale.setScalar(scale);
+    group.position.set((tile.column - CENTER_INDEX) * 1.12, baseY, (tile.row - CENTER_INDEX) * 1.12);
     this.buildingLayer.add(group);
-    if (animate) this.entranceAnimations.push({ group, baseY, scale, startedAt: performance.now() });
+    if (animate) this.startEntrance(group, tile, baseY, scale, animate);
   }
 
   private addTerrainDetails(tile: IslandTile): void {
@@ -838,19 +957,94 @@ export class IslandSceneService {
     }
   }
 
+  /** Starts a little construction scene: scaffolding, dust and a building that rises or stretches. */
+  private startEntrance(group: THREE.Group, tile: IslandTile, baseY: number, scale: number, kind: EntranceKind): void {
+    const entrance: EntranceAnimation = { group, baseY, scale, startedAt: performance.now(), kind, row: tile.row, column: tile.column, dust: [], burst: false };
+    if (kind !== 'refresh') {
+      const scaffold = new THREE.Group();
+      const timber = new THREE.MeshStandardMaterial({ color: 0xb98a52, roughness: 0.9, transparent: true, opacity: 1, flatShading: true });
+      const height = kind === 'build' ? 0.75 : 0.9;
+      for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, height, 0.035), timber);
+        post.position.set(x, height / 2, z);
+        scaffold.add(post);
+      }
+      for (const y of [height * 0.45, height * 0.92]) {
+        for (const [w, d, x, z] of [[0.88, 0.05, 0, -0.42], [0.88, 0.05, 0, 0.42], [0.05, 0.88, -0.42, 0], [0.05, 0.88, 0.42, 0]]) {
+          const plank = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, d), timber);
+          plank.position.set(x, y, z);
+          scaffold.add(plank);
+        }
+      }
+      scaffold.position.set(group.position.x, baseY, group.position.z);
+      scaffold.scale.set(1, 0.01, 1);
+      this.buildingLayer.add(scaffold);
+      entrance.scaffold = scaffold;
+      const texture = getSmokeTexture();
+      for (let index = 0; index < 8; index += 1) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture ?? undefined, color: 0xe6d6b8, transparent: true, opacity: 0, depthWrite: false }));
+        sprite.position.set(group.position.x, baseY + 0.06, group.position.z);
+        this.buildingLayer.add(sprite);
+        entrance.dust.push({ sprite, angle: (index / 8) * Math.PI * 2 + tile.row });
+      }
+    }
+    if (kind === 'build') group.scale.set(scale * 0.86, scale * 0.02, scale * 0.86);
+    this.entranceAnimations.push(entrance);
+  }
+
   private updateEntranceAnimations(time: number): void {
+    const easeOutBack = (t: number) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
     for (let index = this.entranceAnimations.length - 1; index >= 0; index -= 1) {
-      const entrance = this.entranceAnimations[index];
-      const progress = Math.min(1, (time - entrance.startedAt) / 520);
-      const offset = progress - 1;
-      const bounce = 1 + 2.70158 * offset ** 3 + 1.70158 * offset ** 2;
-      entrance.group.scale.setScalar(entrance.scale * bounce);
-      entrance.group.position.y = entrance.baseY - 0.42 * (1 - progress) + Math.sin(progress * Math.PI) * 0.09;
-      entrance.group.rotation.y = (1 - progress) * 0.32;
-      if (progress === 1) {
-        entrance.group.scale.setScalar(entrance.scale);
-        entrance.group.position.y = entrance.baseY;
-        entrance.group.rotation.y = 0;
+      const entry = this.entranceAnimations[index];
+      const duration = entry.kind === 'build' ? 1250 : entry.kind === 'upgrade' ? 1000 : 420;
+      const t = Math.min(1, Math.max(0, (time - entry.startedAt) / duration));
+      const { group, scale } = entry;
+      if (entry.kind === 'build') {
+        const grow = Math.min(1, Math.max(0, (t - 0.18) / 0.55));
+        const y = grow <= 0 ? 0.02 : easeOutBack(grow);
+        const xz = 0.86 + 0.14 * Math.min(1, grow * 1.4);
+        group.scale.set(scale * xz, scale * Math.max(0.02, y), scale * xz);
+        group.rotation.y = (1 - grow) * 0.25;
+      } else if (entry.kind === 'upgrade') {
+        // Anticipation squash, stretch up past the new size, then settle.
+        const squash = t < 0.22 ? Math.sin((t / 0.22) * Math.PI / 2) * -0.16 : Math.sin(Math.min(1, (t - 0.22) / 0.5) * Math.PI) * 0.2 * (1 - t);
+        group.scale.set(scale * (1 - squash * 0.5), scale * (1 + squash), scale * (1 - squash * 0.5));
+        group.position.y = entry.baseY + Math.max(0, squash) * 0.25;
+      } else {
+        group.rotation.z = Math.sin(t * Math.PI * 3) * 0.06 * (1 - t);
+      }
+      if (entry.scaffold) {
+        const rise = Math.min(1, t / 0.2);
+        const fall = t > 0.72 ? (t - 0.72) / 0.28 : 0;
+        entry.scaffold.scale.y = Math.max(0.01, rise * (1 - fall));
+        entry.scaffold.children.forEach((child) => {
+          ((child as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 1 - fall;
+        });
+      }
+      entry.dust.forEach(({ sprite, angle }) => {
+        const puff = Math.min(1, t / 0.6);
+        const distance = 0.2 + puff * 0.45;
+        sprite.position.x = group.position.x + Math.cos(angle) * distance;
+        sprite.position.z = group.position.z + Math.sin(angle) * distance;
+        sprite.position.y = entry.baseY + 0.05 + puff * 0.12;
+        sprite.scale.setScalar(0.18 + puff * 0.32);
+        sprite.material.opacity = Math.sin(puff * Math.PI) * 0.7;
+      });
+      if (!entry.burst && t > (entry.kind === 'build' ? 0.7 : 0.45)) {
+        entry.burst = true;
+        if (entry.kind !== 'refresh') this.spawnBurstOnTile(entry.row, entry.column, '#f6d891', true);
+      }
+      if (t === 1) {
+        group.scale.setScalar(scale);
+        group.position.y = entry.baseY;
+        group.rotation.set(group.rotation.x, 0, entry.kind === 'refresh' ? 0 : group.rotation.z);
+        if (entry.scaffold) {
+          this.buildingLayer.remove(entry.scaffold);
+          entry.scaffold.traverse((child) => {
+            if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
+          });
+        }
+        entry.dust.forEach(({ sprite }) => { this.buildingLayer.remove(sprite); sprite.material.dispose(); });
         this.entranceAnimations.splice(index, 1);
       }
     }

@@ -134,6 +134,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       const visible = this.lightVisible();
       this.state();
       this.scene.showLight(visible ? (row, column) => this.game.isProtectedAt(row, column) : null);
+      this.scene.setNightActivity((row, column) => this.game.isWorkingAtNight(row, column));
     });
     effect(() => this.reactToState(this.state()));
     effect(() => {
@@ -314,7 +315,6 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const { row, column } = this.selectedTile();
     this.scene.showScaffold(null);
     if (this.game.upgradeAt(row, column)) {
-      this.scene.triggerPlacementEffect(row, column, '#f2c35c');
       this.playTones([392, 523, 659, 784], 0.08, 'triangle');
     }
     this.refreshScene();

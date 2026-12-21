@@ -45,6 +45,22 @@ describe('DuelGameService', () => {
     expect(game.nextLevelOutput(5, 2).wood ?? 0).toBeGreaterThan(woodNow);
   });
 
+  it('marks only lit, supplied buildings as working at night', () => {
+    game.state.update((state) => {
+      state.grid[5][3].building = { type: 'woodcutter', level: 1 };
+      state.grid[5][3].owner = 'player';
+      state.grid[0][0].building = { type: 'woodcutter', level: 1 };
+      state.grid[0][0].owner = 'player';
+      state.players.player.resources.bread = 50;
+      state.players.player.resources.wood = 50;
+      return { ...state };
+    });
+    expect(game.isWorkingAtNight(5, 2)).toBe(true);
+    expect(game.isWorkingAtNight(0, 0)).toBe(false);
+    game.state.update((state) => { state.players.player.resources.bread = 0; return { ...state }; });
+    expect(game.isWorkingAtNight(5, 2)).toBe(false);
+  });
+
   it('requires orthogonal adjacency, a smithy, and research before bridges can cross the canal', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };

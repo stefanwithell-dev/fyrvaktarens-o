@@ -41,6 +41,14 @@ export class DuelGameService {
 
   terrain(key: TerrainKey) { return TERRAINS[key]; }
 
+  /** True when the building on a tile keeps working through the night: lit by its lighthouse and supplied. */
+  isWorkingAtNight(row: number, column: number): boolean {
+    const state = this.state();
+    const tile = state.grid[row]?.[column];
+    if (!tile?.building || !tile.owner) return false;
+    return this.isProtected(state, tile, tile.owner) && this.hasFunds(state.players[tile.owner], this.nightUpkeep(tile.owner, state));
+  }
+
   isProtectedAt(row: number, column: number, owner: DuelPlayerId = 'player'): boolean {
     const tile = this.state().grid[row]?.[column];
     return !!tile && this.isProtected(this.state(), tile, owner);
