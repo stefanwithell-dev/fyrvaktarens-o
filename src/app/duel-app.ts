@@ -3,8 +3,9 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
-import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation } from './game/duel.models';
+import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
+import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
 import { Cost, ResourceIcon } from './ui/resource-icon';
 import { OnlineBar } from './online/online-bar';
@@ -48,7 +49,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, OnlinePanel, OnlineBar, Cost, ResourceIcon],
+  imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, Cost, ResourceIcon],
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -512,7 +513,46 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.refreshScene();
   }
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
-  research(key: DuelTechKey): void { this.game.unlockTech(key); this.refreshScene(); }
+  research(key: DuelTechKey): void {
+    if (this.game.unlockTech(key)) {
+      const act = this.researchActs.find((group) => group.steps.at(-1)?.key === key)?.act;
+      // Undoing the research and doing it again does not earn a second show.
+      if (act && !this.scenesSeen.has(act)) {
+        this.scenesSeen.add(act);
+        this.playScene(act);
+        return;
+      }
+    }
+    this.refreshScene();
+  }
+  // Cutscenes ----------------------------------------------------------------
+  /** The cutscene playing now. Only the person who did the research sees it. */
+  readonly cutscene = signal<ResearchAct | null>(null);
+  private readonly scenesSeen = new Set<ResearchAct>();
+  actDone(steps: { key: DuelTechKey }[]): boolean { return steps.every((step) => this.player.techs[step.key]); }
+  playScene(act: ResearchAct): void {
+    this.cutscene.set(act);
+    this.scene.setPaused(true);
+  }
+  /** The lighthouse changes its looks once the scene is over and the board is in view again. */
+  closeScene(): void {
+    this.cutscene.set(null);
+    this.scene.setPaused(false);
+    this.refreshScene();
+  }
+  sceneSound(frame: number): void {
+    switch (`${this.cutscene()}.${frame}`) {
+      case '1.0': this.playTones([392, 494, 587, 494, 440, 392], 0.2, 'triangle'); break;
+      case '1.1': this.playTones([1760, 1319, 988, 740], 0.07, 'square', 1.2); break;
+      case '1.2': this.playTones([220, 440, 880, 1760, 880, 1760], 0.06, 'sawtooth'); break;
+      case '2.0': this.playTones([147, 165, 147, 175, 147, 196, 147, 220], 0.13, 'sawtooth'); break;
+      case '2.1': this.playBoom(0, true); break;
+      case '2.2': this.playTones([523, 440, 554, 466, 587, 494, 622, 523], 0.11, 'square', 0.9); break;
+      case '3.0': this.playBoom(0, true); this.playTones([65, 69, 73, 78, 82, 87, 92, 98], 0.24, 'sawtooth'); break;
+      case '3.1': this.playTones([330, 311, 330, 311], 0.3, 'triangle'); this.playTones([1047], 0.2, 'square', 2.5); break;
+      case '3.2': this.playTones([220, 440, 880, 1760, 1760, 1320, 990, 660], 0.09, 'sawtooth', 0.4); this.playBoom(1.4, true); break;
+    }
+  }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
   deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
   claimIslet(index: number): void {
@@ -593,7 +633,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
     this.finishEndTurn();
   }
-  private reducedMotion(): boolean {
+  reducedMotion(): boolean {
     return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   }
   private finishEndTurn(): void {
@@ -868,6 +908,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   onKeydown(event: KeyboardEvent): void {
+    if (this.cutscene() !== null) return;
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (this.titleOpen()) {
@@ -923,6 +964,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.showNewMatchDialog.set(false);
     // A new match on the phone also leaves any online match, so its board cannot come back.
     if (this.online.room()) this.online.leaveRoom();
+    this.scenesSeen.clear();
     this.game.startNewMatch(difficulty, seats);
     this.selectedTile.set(this.game.homeTile());
     this.selectedCardIndex.set(null);

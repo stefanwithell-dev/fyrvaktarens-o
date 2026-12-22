@@ -93,6 +93,7 @@ export class IslandSceneService {
   private readonly hoverLayer = new THREE.Group();
   private readonly lightLayer = new THREE.Group();
   private lightSignature = '';
+  private paused = false;
   private onHover?: (tile: { row: number; column: number } | null) => void;
   private readonly effectLayer = new THREE.Group();
   private readonly battle = new BattleEffects();
@@ -195,6 +196,7 @@ export class IslandSceneService {
     this.resetView();
     this.previousFrameTime = 0;
     this.renderer.setAnimationLoop((time) => {
+      if (this.paused) return;
       const deltaSeconds = this.previousFrameTime ? Math.min((time - this.previousFrameTime) / 1000, 0.05) : 0;
       this.previousFrameTime = time;
       this.controls?.update();
@@ -336,6 +338,9 @@ export class IslandSceneService {
 
     this.updateHoverMarker();
   }
+
+  /** Stops drawing while something covers the whole board. */
+  setPaused(paused: boolean): void { this.paused = paused; }
 
   /** Listens to which tile the pointer is over while a card is selected. */
   setHoverListener(listener: (tile: { row: number; column: number } | null) => void): void {
