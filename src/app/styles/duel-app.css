@@ -458,6 +458,11 @@ button:disabled { cursor: not-allowed; }
 .row-card.royal { border-color: var(--gold); background: rgba(226, 182, 96, 0.1); }
 .row-card.islet.mine { border-color: var(--you); }
 .row-card.islet.theirs { border-color: var(--foe); }
+.row-card.islet .station { margin: 4px 0; }
+.row-card.islet .station b { color: var(--gold-hi); }
+.row-card.islet .station.spent b { color: var(--muted); }
+.row-card.islet .station i { display: block; font-style: normal; color: var(--muted); }
+.row-card.station-option { margin-left: 14px; }
 .dock-tabs button { position: relative; }
 .dock-tabs button.tab-alert::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 6px var(--gold); }
 .dice-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(4, 10, 14, 0.45); }

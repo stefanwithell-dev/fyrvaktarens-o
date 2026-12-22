@@ -2,8 +2,8 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
-import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon } from './game/duel.models';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
+import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -33,7 +33,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör. Fyrtornet och stugan är alltid fredade.' },
-  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
+  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
@@ -494,8 +494,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.refreshScene();
     // Your own bomb ship arrives when your turn begins.
     const held = this.heldShot();
-    if (held) this.showOwnShot(held.shot, held.before);
-    this.showPhaseBanner();
+    if (!held) {
+      this.showPhaseBanner();
+      return;
+    }
+    // Let it be seen before the banner covers the board.
+    this.showOwnShot(held.shot, held.before);
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => this.showPhaseBanner(), 1900);
   }
   upgrade(): void {
     const { row, column } = this.selectedTile();
@@ -534,6 +540,23 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }, 90);
   }
   closeDice(): void { if (!this.dice()?.rolling) this.dice.set(null); }
+  // Stations on the islets
+  readonly stations = Object.entries(ISLET_STATIONS).map(([key, station]) => ({ key: key as IsletStation, ...station }));
+  readonly stationInfo = ISLET_STATIONS;
+  /** The islet whose list of stations is open. */
+  readonly stationPick = signal<number | null>(null);
+  salvageFor(seat: DuelPlayerId) { return this.game.salvage(seat, this.state()); }
+  stationBlocker(index: number, station: IsletStation): string { return this.game.stationBlocker(index, station, 'player', this.state()); }
+  stationLocked(station: IsletStation): boolean { return !this.player.techs[ISLET_STATIONS[station].tech]; }
+  /** The first station is one research step into the first act, so there is nothing to pick before that. */
+  readonly stationsOpen = computed(() => { const { techs } = this.state().players.player; return this.stations.some((station) => techs[station.tech]); });
+  buildStation(index: number, station: IsletStation): void {
+    if (this.game.buildStation(index, station)) {
+      this.stationPick.set(null);
+      this.playTones([330, 440, 554, 659], 0.07, 'triangle');
+    }
+    this.refreshScene();
+  }
   isletCost(index: number) { return this.game.isletClaimCost(index, this.state()); }
   isletBlocker(index: number): string { return this.game.isletBlocker(index, 'player', this.state()); }
   openEndTurnDialog(): void {
@@ -754,9 +777,11 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const tile = at && state.grid[at.row][at.column];
     if (!weapon || !tile?.building) return null;
     const destroys = tile.building.damaged || (weapon === 'laser' && !!state.players.player.techs.laser_overload);
-    const stopped = weapon === 'laser' ? this.game.isShieldedAt(tile.row, tile.column) : !!tile.building.net;
+    const shielded = weapon === 'laser' && this.game.isShieldedAt(tile.row, tile.column);
+    const relayed = shielded && this.game.hasRelay('player', state);
+    const stopped = weapon === 'laser' ? shielded && !relayed : !!tile.building.net;
     const effect = stopped ? (weapon === 'laser' ? 'En spegelsköld stoppar strålen.' : 'Bomnätet stoppar bomben.') : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
-    return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect, stopped };
+    return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect: relayed ? `${effect} Spegelbåken vinklar strålen förbi skölden.` : effect, stopped };
   });
   weaponBlocker(weapon: DuelWeapon): string { return this.game.weaponBlocker(weapon, 'player', this.state()); }
   netBlocker(row: number, column: number): string { return this.game.netBlocker(row, column, 'player', this.state()); }
@@ -807,7 +832,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else this.playTones([196, 165, 131], 0.09, 'sawtooth');
     if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playTones([1568, 2093, 2637], 0.05, 'triangle', impact / 1000);
     else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playTones([330, 220, 147], 0.07, 'sine', impact / 1000);
-    if (shot.hits.length) this.playBoom(impact / 1000, shot.outcome === 'destroyed');
+    if (shot.hits.length || shot.outcome === 'mine') this.playBoom(impact / 1000, shot.outcome === 'destroyed' || shot.outcome === 'mine');
     return impact;
   }
   mountNet(row: number, column: number): void {

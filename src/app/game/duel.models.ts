@@ -58,7 +58,9 @@ export interface AttackShot {
   id: number;
   by: DuelPlayerId;
   kind: 'laser' | 'launch' | 'landing';
-  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'miss' | 'sent';
+  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'mine' | 'miss' | 'sent';
+  /** The islet station that took part: the mirror the beam went by, or the mines the ship ran into. */
+  via?: BoardSpot;
   /** What was aimed at. */
   at: BoardSpot;
   /** The shield that answered. When the beam bounced, hits holds where it went. */
@@ -95,7 +97,14 @@ export interface CanalIslet {
   owner: DuelPlayerId | null;
   /** How many times it has been claimed. Each takeover costs more. */
   claims: number;
+  /** What its holder has built on it. Whoever takes the islet takes the station too. */
+  station?: IsletStation;
+  /** True when the station has done its work this dygn. It is ready again at dawn. */
+  spent?: boolean;
 }
+
+/** One station for each act: salvage from wrecks, mines against bomb ships, a mirror that aims the laser past shields. */
+export type IsletStation = 'salvage' | 'mines' | 'relay';
 
 export interface DuelGameState {
   cycleStep: DuelCycleStep;

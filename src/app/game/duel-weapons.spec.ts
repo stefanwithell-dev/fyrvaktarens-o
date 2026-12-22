@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TECH_CHAIN } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelPlayerId } from './duel.models';
+import { DuelGameState, DuelPlayerId, IsletStation } from './duel.models';
 import { BuildingType } from './game.models';
 import { seatMap, toLocalState } from '../online/seat-view';
 import { waterRoute } from '../scene/water-route';
@@ -144,5 +144,61 @@ describe('weapons and defences', () => {
     for (const spot of route) expect(['canal', undefined]).toContain(game.state().grid[spot.row]?.[spot.column]?.zone);
     route.slice(1).forEach((spot, index) => expect(Math.abs(spot.row - route[index].row) + Math.abs(spot.column - route[index].column)).toBe(1));
     expect(route.at(-1)).toEqual({ row: 8, column: 5 });
+  });
+
+  describe('islet stations', () => {
+    const hold = (index: number, owner: DuelPlayerId, station?: IsletStation) => change((state) => { Object.assign(state.islets[index], { owner, station, spent: false }); });
+
+    it('takes research, materials and an action, and only stands on an islet you hold', () => {
+      expect(game.buildStation(0, 'salvage')).toBe(false);
+      hold(0, 'player');
+      expect(game.buildStation(0, 'salvage')).toBe(true);
+      expect(game.state().players.player.actionsRemaining).toBe(2);
+      expect(game.buildStation(0, 'salvage')).toBe(false);
+      change((state) => { state.players.player.techs = upTo('storm_catcher'); });
+      expect(game.stationBlocker(0, 'mines')).toContain('Bomnät');
+      game.undo();
+      expect(game.state().islets[0].station).toBeUndefined();
+    });
+
+    it('sinks one bomb ship a dygn with mines, before it reaches the net', () => {
+      hold(1, 'cpu', 'mines');
+      put(8, 6, 'harbor', 'cpu');
+      change((state) => { state.grid[8][6].building!.net = 1; state.humans = ['player', 'cpu']; });
+      expect(game.launchBomb(8, 6)).toBe(true);
+      change((state) => { state.players.player.bombShip!.launchedAt = 0; });
+      game.endSeatTurn('player', 'done');
+      game.endSeatTurn('cpu', 'done');
+      expect(at(8, 6)).toMatchObject({ net: 1 });
+      expect(at(8, 6)?.damaged).toBeFalsy();
+      expect(game.state().islets[1].spent).toBe(true);
+      expect(game.state().lastShot).toMatchObject({ outcome: 'mine', via: { row: 7, column: 4.5 } });
+    });
+
+    it('takes the laser past a shield with the mirror, once a dygn', () => {
+      hold(0, 'player', 'relay');
+      put(3, 8, 'mirror_shield', 'cpu');
+      expect(game.fireLaser(2, 8)).toBe(true);
+      expect(at(2, 8)?.damaged).toBe(true);
+      expect(game.shieldCharges(3, 8)).toBe(1);
+      expect(game.hasRelay()).toBe(false);
+      change((state) => { state.players.player.laserAt = undefined; });
+      expect(game.fireLaser(2, 8)).toBe(true);
+      expect(at(2, 8)).not.toBeNull();
+      expect(game.shieldCharges(3, 8)).toBe(0);
+    });
+
+    it('goes to whoever takes the islet', () => {
+      game = new DuelRules({ storage: null, random: () => 0.99 });
+      game.startNewMatch('normal', 2);
+      change((state) => {
+        state.turnNumber = 3;
+        for (const key of Object.keys(state.players.player.resources) as (keyof typeof state.players.player.resources)[]) state.players.player.resources[key] = 500;
+      });
+      put(2, 3, 'woodcutter', 'player');
+      hold(0, 'cpu', 'salvage');
+      expect(game.claimIslet(0)).toMatchObject({ won: true });
+      expect(game.state().islets[0]).toMatchObject({ owner: 'player', station: 'salvage' });
+    });
   });
 });
