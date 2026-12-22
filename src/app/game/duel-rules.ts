@@ -1,13 +1,13 @@
 import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
-  GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
-  LIGHTHOUSE_UPGRADE_TECHS, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, scaleAmounts,
+  GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
+  LIGHTHOUSE_UPGRADE_TECHS, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
   AttackShot, BoardSpot, CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
-  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, RoyalContract,
+  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract,
 } from './duel.models';
 import { BuildingInstance, BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
@@ -40,6 +40,7 @@ const MISSING_SOURCE_VALUE = 60;
 const ONLINE_LOG_LINES = 60;
 
 /** Numbers every round of a match, so "this round" can be remembered. */
+const isletSpot = (islet: CanalIslet): BoardSpot => ({ row: islet.row, column: islet.column ?? DUEL_ISLET_COLUMN });
 const spotOf = ({ row, column }: BoardSpot): BoardSpot => ({ row, column });
 const roundStamp = (state: DuelGameState) => state.turnNumber * 6 + state.cycleStep;
 
@@ -474,12 +475,48 @@ export class DuelRules {
     const defender = islet.owner;
     const result = this.isletFor(state, index, this.actor);
     if (result.roll === null) this.status.set(`${islet.name} är din. Den ger ${this.formatCost(ISLET_INCOME)} varje runda${islet.king ? ' och en extra handling' : ''}.`);
-    else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name} från ${this.seatName(defender!)}!`);
+    else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name}${this.stationLoot(islet)} från ${this.seatName(defender!)}!`);
     else this.status.set(`Du slog ${result.roll}. Anfallet mot ${islet.name} misslyckades, kostnaden är betald.`);
     this.commit(state, before);
     // A die roll cannot be taken back.
     if (result.roll !== null) this.clearHistory();
     return result;
+  }
+
+  /** Why the owner cannot build this station on an islet right now, or '' when they can. */
+  stationBlocker(index: number, station: IsletStation, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
+    const islet = state.islets[index];
+    const { name, tech, cost } = ISLET_STATIONS[station];
+    const player = this.seat(state, owner);
+    if (islet?.owner !== owner) return 'Ta holmen först.';
+    if (islet.station === station) return `${name} står redan där.`;
+    if (!player.techs[tech]) return `Forska ${DUEL_TECHS[tech].name} först.`;
+    if (player.actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
+    if (!this.hasFunds(player, cost)) return `Kräver ${this.formatCost(cost)}.`;
+    return '';
+  }
+
+  /** Builds a station on an islet you hold, in place of the one that stood there. */
+  buildStation(index: number, station: IsletStation): boolean {
+    const before = JSON.stringify(this.state());
+    const state = this.state();
+    if (state.phase !== 'player') return false;
+    const blocker = this.stationBlocker(index, station, this.actor, state);
+    if (blocker) return this.fail(blocker);
+    this.stationFor(state, index, station, this.actor);
+    this.status.set(`${ISLET_STATIONS[station].name} står klar på ${state.islets[index].name}. Tar någon holmen följer den med.`);
+    this.commit(state, before);
+    return true;
+  }
+
+  /** What the owner's salvage stations find each round, one station's worth. */
+  salvage(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): ResourceAmounts {
+    return SALVAGE[researchAct(this.seat(state, owner).techs)];
+  }
+
+  /** True when a mirror on one of the owner's islets can take their laser past a shield. */
+  hasRelay(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
+    return !!this.readyStation(state, owner, 'relay');
   }
 
   // ---------------------------------------------------------------------------
@@ -592,6 +629,21 @@ export class DuelRules {
       .sort((a, b) => b.building!.level - a.building!.level)[0] ?? null;
   }
 
+  private stationFor(state: DuelGameState, index: number, station: IsletStation, owner: DuelPlayerId): void {
+    const player = this.seat(state, owner);
+    this.pay(player, ISLET_STATIONS[station].cost);
+    player.actionsRemaining -= 1;
+    Object.assign(state.islets[index], { station, spent: false });
+  }
+
+  private readyStation(state: DuelGameState, owner: DuelPlayerId, station: IsletStation): CanalIslet | undefined {
+    return state.islets.find((islet) => islet.owner === owner && islet.station === station && !islet.spent);
+  }
+
+  private stationLoot(islet: CanalIslet): string {
+    return islet.station ? ` med ${ISLET_STATIONS[islet.station].name}` : '';
+  }
+
   private hitsTaken(state: DuelGameState, seat: DuelPlayerId): number {
     const hits = this.seat(state, seat).hits;
     return hits?.round === roundStamp(state) ? hits.count : 0;
@@ -622,11 +674,15 @@ export class DuelRules {
     player.laserAt = roundStamp(state);
     this.countHit(state, victim);
     const shield = this.shieldFor(state, tile);
-    if (!shield) {
+    // A mirror on an islet sends the beam in from another side, where the shield does not reach.
+    const relay = shield && this.readyStation(state, owner, 'relay');
+    if (!shield || relay) {
+      if (relay) relay.spent = true;
+      const past = relay ? ` förbi skölden via ${relay.name}` : '';
       const hits = this.footprint(state, tile);
       const destroyed = this.strike(state, tile, !!player.techs.laser_overload);
-      this.logAttack(state, `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}.`, tile, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits });
-      return `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${name}.`;
+      this.logAttack(state, `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}${past}.`, tile, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...(relay ? { via: isletSpot(relay) } : {}) });
+      return `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${name}${past}.`;
     }
     shield.building!.spent = (shield.building!.spent ?? 0) + 1;
     const shieldName = buildingForm('mirror_shield', shield.building!.level).name;
@@ -657,6 +713,12 @@ export class DuelRules {
     }
     this.countHit(state, ship.target);
     const name = buildingForm(tile.building.type, tile.building.level).name;
+    const mines = this.readyStation(state, ship.target, 'mines');
+    if (mines) {
+      mines.spent = true;
+      this.logAttack(state, `Bombskeppet gick på en mina vid ${mines.name}.`, tile, owner, { kind: 'landing', outcome: 'mine', at: spotOf(tile), via: isletSpot(mines), hits: [] });
+      return `Bombskeppet gick på en mina vid ${mines.name}.`;
+    }
     if (tile.building.net) {
       tile.building.net -= 1;
       this.logAttack(state, `Bombskeppet fastnade i nätet vid ${this.whose(state, name, ship.target)}.`, tile, owner, { kind: 'landing', outcome: 'net', at: spotOf(tile), hits: [] });
@@ -867,6 +929,7 @@ export class DuelRules {
     if (state.cycleStep === 1) {
       state.turnNumber += 1;
       for (const tile of state.grid.flat()) if (tile.building?.spent) tile.building.spent = 0;
+      for (const islet of state.islets) islet.spent = false;
       if (state.turnNumber >= CONTRACT_START_DAY) {
         const expired = state.contract;
         state.contract = this.createContract(state);
@@ -1413,6 +1476,12 @@ export class DuelRules {
     if (held.length) {
       for (const [key, amount] of Object.entries(ISLET_INCOME) as [ResourceKey, number][]) player.resources[key] += amount * held.length;
       report.push(`${held.map((islet) => islet.name).join(' och ')} gav ${this.formatCost(scaleAmounts(ISLET_INCOME, held.length))}.`);
+      const stations = held.filter((islet) => islet.station === 'salvage').length;
+      if (stations) {
+        const found = scaleAmounts(this.salvage(owner, state), stations);
+        for (const [key, amount] of Object.entries(found) as [ResourceKey, number][]) player.resources[key] += amount;
+        report.push(`Bärgarna fiskade upp ${this.formatCost(found)}.`);
+      }
     }
     if (stalled.size) report.push(`Råvaror saknades: ${Array.from(stalled).join(', ')} stod still.`);
     if (night && resting > 0) report.push(`${resting} byggnader vilade i mörkret.`);
@@ -1552,6 +1621,26 @@ export class DuelRules {
     return (made + level * 3 + (type === 'mirror_shield' ? 8 : 0)) * (damaged ? 2 : 1) * (this.seat(state, tile.owner!).goalIndex === leader ? 1.4 : 1);
   }
 
+  /** Stations for the computer: salvage early, then what the arms race calls for. */
+  private stationMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
+    const player = this.seat(state, owner);
+    const rivals = this.rivalsOf(state, owner);
+    const held = state.islets.filter((islet) => islet.owner === owner);
+    const worth: Record<IsletStation, number> = {
+      salvage: 9 + Math.max(0, 14 - state.turnNumber * 3),
+      mines: rivals.some((rival) => this.seat(state, rival).techs.bomb_ship) ? 20 : 0,
+      relay: rivals.some((rival) => state.grid.flat().some((tile) => tile.owner === rival && tile.building?.type === 'mirror_shield')) ? 24 : 0,
+    };
+    const best = (Object.keys(worth) as IsletStation[])
+      .filter((station) => worth[station] > 0 && (station === 'salvage' || !held.some((islet) => islet.station === station)))
+      .flatMap((station) => state.islets.map((islet, index) => ({ islet, index, station, gain: worth[station] - (islet.station ? worth[islet.station] : 0) })))
+      .filter(({ index, station, gain }) => gain > 4 && !this.stationBlocker(index, station, owner, state) && this.canSpare(player, ISLET_STATIONS[station].cost))
+      .sort((a, b) => b.gain - a.gain)[0];
+    if (!best) return [];
+    const at = nearestTile(isletTiles(state.grid, best.islet.row, best.islet.column ?? DUEL_ISLET_COLUMN), best.islet.row, 0);
+    return [{ score: best.gain, at, label: `Byggde ${ISLET_STATIONS[best.station].name} på ${best.islet.name}.`, run: () => this.stationFor(state, best.index, best.station, owner) }];
+  }
+
   private attackMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
     const player = this.seat(state, owner);
     // The easy computer attacks at most once a dygn.
@@ -1563,7 +1652,7 @@ export class DuelRules {
         .map((tile) => {
           // Wearing down a shield or a net is worth something too, but not when the beam bounces back.
           const shield = weapon === 'laser' ? this.shieldFor(state, tile) : null;
-          const stopped = shield ? (shield.building!.level >= 3 ? 0 : 0.4) : tile.building!.net && weapon === 'bomb' ? 0.4 : 1;
+          const stopped = shield && !this.hasRelay(owner, state) ? (shield.building!.level >= 3 ? 0 : 0.4) : tile.building!.net && weapon === 'bomb' ? 0.4 : 1;
           return { tile, value: this.targetValue(state, tile) * stopped };
         })
         .filter(({ value }) => value > 0)
@@ -1790,7 +1879,7 @@ export class DuelRules {
       const costWeight = (Object.entries(cost) as [ResourceKey, number][]).reduce((sum, [key, amount]) => sum + amount * (0.15 + needs[key] * 0.8), 0);
       const roundsLeft = Math.max(4, 30 - state.turnNumber * 3);
       // An attack only wins half the time, but it also takes the income away from the rival.
-      const value = 18 + roundsLeft * 0.5 + (islet.king ? KING_ISLET_VALUE : 0);
+      const value = 18 + roundsLeft * 0.5 + (islet.king ? KING_ISLET_VALUE : 0) + (islet.station ? 8 : 0);
       // With several rivals, the one in the lead is the one worth hurting.
       const leading = !!islet.owner && this.seat(state, islet.owner).goalIndex >= Math.max(...this.rivalsOf(state, owner).map((seat) => this.seat(state, seat).goalIndex));
       const hurt = islet.owner ? 18 + (leading && state.seats.length > 2 ? 10 : 0) : 0;
@@ -1801,16 +1890,17 @@ export class DuelRules {
         score, label: `Tog ${islet.name}.`, at,
         run: () => {
           const defender = islet.owner;
+          const loot = this.stationLoot(islet);
           const result = this.isletFor(state, index, owner);
           if (result.roll !== null) move.label = result.won
-            ? `Anföll ${islet.name}, slog ${result.roll} och tog den från ${this.logName(state, defender!)}.`
+            ? `Anföll ${islet.name}, slog ${result.roll} och tog den${loot} från ${this.logName(state, defender!)}.`
             : `Anföll ${islet.name} men slog ${result.roll} och misslyckades.`;
         },
       };
       moves.push(move);
     });
 
-    moves.push(...this.attackMoves(state, owner));
+    moves.push(...this.stationMoves(state, owner), ...this.attackMoves(state, owner));
 
     const viable = moves.filter((move) => move.score > 0).sort((a, b) => b.score - a.score);
     if (!viable.length) return false;

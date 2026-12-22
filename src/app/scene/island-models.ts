@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ResearchAct } from '../game/duel.models';
+import { IsletStation, ResearchAct } from '../game/duel.models';
 import { BuildingType, IslandTile } from '../game/game.models';
 
 /** Lights of one building that are on at night only while the building is still working. */
@@ -652,6 +652,58 @@ function addAct(group: THREE.Group, level: number, act: ResearchAct, animations:
     place(group, new THREE.CylinderGeometry(size * 0.3, size * 0.3, size, 8), iron, x, 0.05 + size * 2.2, z);
   }
   addChimneySmoke(group, animations, 0.36, 0.5, 0.2, 8, 0.7, 0.12, 0.4, false, key);
+}
+
+/** What stands on a canal islet. A station that has done its work this dygn goes dark. */
+export function buildStationModel(station: IsletStation, ready: boolean): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'station';
+  const iron = makeMat(0x3a4046, 0.34, 0.6);
+  const brass = makeMat(0xe0ae48, 0.35, 0.45);
+  const wood = makeMat(0xb68553, 0.82, 0.03);
+  if (station === 'salvage') {
+    // A crane with a magnet, a crate of finds and a barrel bobbing beside the rock.
+    place(group, new THREE.BoxGeometry(0.2, 0.14, 0.16), wood, -0.14, 0.23, -0.12);
+    place(group, new THREE.CylinderGeometry(0.03, 0.045, 0.5, 6), iron, -0.1, 0.4, 0.12);
+    place(group, new THREE.BoxGeometry(0.52, 0.045, 0.045), brass, -0.27, 0.64, 0.18).rotation.y = 0.5;
+    place(group, new THREE.CylinderGeometry(0.006, 0.006, 0.36, 4), iron, -0.48, 0.45, 0.29);
+    place(group, new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10), makeMat(0xc4372b, 0.4, 0.2), -0.48, 0.26, 0.29);
+    place(group, new THREE.CylinderGeometry(0.06, 0.06, 0.15, 10), wood, -0.5, 0.06, 0.32).rotation.z = 1.1;
+  } else if (station === 'mines') {
+    // Horned mines on the water all around, armed ones with a red eye.
+    const shell = makeMat(0x2c2a36, 0.4, 0.3);
+    const eye = makeMat(ready ? 0xff5a3c : 0x5a5058, 0.3, 0.1, ready ? { emissive: 0xff2a10, emissiveIntensity: 1.6 } : {});
+    for (let index = 0; index < 5; index += 1) {
+      const angle = index / 5 * Math.PI * 2 + 0.3;
+      const mine = new THREE.Group();
+      mine.position.set(Math.cos(angle) * 0.62, 0.05, Math.sin(angle) * 0.62);
+      place(mine, new THREE.SphereGeometry(0.1, 10, 8), shell, 0, 0, 0);
+      for (let horn = 0; horn < 5; horn += 1) {
+        const turn = horn / 5 * Math.PI * 2;
+        const spike = place(mine, new THREE.ConeGeometry(0.02, 0.06, 5), shell, Math.cos(turn) * 0.11, 0.04, Math.sin(turn) * 0.11);
+        spike.rotation.set(Math.sin(turn) * 1.3, 0, -Math.cos(turn) * 1.3);
+      }
+      place(mine, new THREE.SphereGeometry(0.035, 8, 6), eye, 0, 0.1, 0);
+      group.add(mine);
+    }
+    place(group, new THREE.CylinderGeometry(0.1, 0.12, 0.18, 8), iron, -0.1, 0.24, 0.05);
+    place(group, new THREE.SphereGeometry(0.06, 8, 6), eye, -0.1, 0.36, 0.05);
+  } else {
+    // A big tilted mirror on a tripod.
+    const glass = makeMat(ready ? 0xd6f4ff : 0x6d7f88, 0.08, 0.35, ready ? { emissive: 0x4be01a, emissiveIntensity: 0.55 } : {});
+    for (let leg = 0; leg < 3; leg += 1) {
+      const angle = leg / 3 * Math.PI * 2;
+      const strut = place(group, new THREE.CylinderGeometry(0.014, 0.018, 0.56, 5), iron, -0.08 + Math.cos(angle) * 0.08, 0.42, 0.04 + Math.sin(angle) * 0.08);
+      strut.rotation.set(-Math.sin(angle) * 0.3, 0, Math.cos(angle) * 0.3);
+    }
+    const dish = new THREE.Group();
+    dish.position.set(-0.08, 0.76, 0.04);
+    dish.rotation.set(0.9, 0, 0.35);
+    place(dish, new THREE.CylinderGeometry(0.24, 0.2, 0.05, 16), brass, 0, 0, 0);
+    place(dish, new THREE.CylinderGeometry(0.2, 0.2, 0.056, 16), glass, 0, 0.004, 0);
+    group.add(dish);
+  }
+  return group;
 }
 
 /** A net on buoys around the pier. Under the dome research it hangs in two rows. */

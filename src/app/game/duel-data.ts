@@ -1,5 +1,5 @@
 import { BuildingInstance, ResourceAmounts, ResourceKey } from './game.models';
-import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, DuelTechs, DuelWeapon, ResearchAct } from './duel.models';
+import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, ResearchAct } from './duel.models';
 
 export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v4';
 
@@ -39,6 +39,16 @@ export const ISLET_ROWS = [2, 7];
 export const ISLET_NAMES = ['Norra holmen', 'Södra holmen'];
 /** What a held islet gives its owner every round, day and night. */
 export const ISLET_INCOME: Partial<Record<ResourceKey, number>> = { coins: 3, science: 2 };
+/** What can be built on a held islet, one at a time. Each act of the research has its own. */
+export const ISLET_STATIONS: Record<IsletStation, { name: string; icon: string; description: string; tech: DuelTechKey; cost: ResourceAmounts }> = {
+  salvage: { name: 'Bärgningsstation', icon: '⚙', description: 'Fiskar upp vrakgods varje runda. Fynden följer din forskningsakt.', tech: 'archiving', cost: { wood: 10, planks: 8 } },
+  mines: { name: 'Minstation', icon: '✺', description: 'Sänker ett bombskepp på väg mot dig varje dygn.', tech: 'bomb_net', cost: { planks: 12, steel: 6 } },
+  relay: { name: 'Spegelbåk', icon: '◈', description: 'Vinklar din laser förbi en spegelsköld, en gång per dygn.', tech: 'beacon_laser', cost: { glass: 14, chemicals: 4 } },
+};
+/** What a salvage station finds each round, by its holder's act. */
+export const SALVAGE: Record<ResearchAct, ResourceAmounts> = {
+  1: { planks: 2 }, 2: { glass: 2, steel: 1 }, 3: { steel: 1, chemicals: 2 },
+};
 /** Faces of the four-sided battle die that win an attack on a held islet. */
 export const ISLET_WIN_FACES = [3, 4];
 /** Cost of claiming an islet. Grows by half for every earlier claim. */
@@ -68,7 +78,7 @@ export interface DifficultyProfile {
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
   easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.8, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
-  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.03, crowdProduction: { 3: 1, 4: 0.96 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.01, crowdProduction: { 3: 1, 4: 0.96 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.12, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 

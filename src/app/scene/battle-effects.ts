@@ -5,11 +5,13 @@ import { getSmokeTexture } from './island-models';
 export interface BattleShot {
   by: string;
   kind: 'laser' | 'launch' | 'landing';
-  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'miss' | 'sent';
+  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'mine' | 'miss' | 'sent';
   /** The attacker's lantern, where the beam starts. */
   lantern: THREE.Vector3 | null;
   at: THREE.Vector3;
   shield: THREE.Vector3 | null;
+  /** The islet station that took part: a mirror for the beam, or mines for the ship. */
+  via: THREE.Vector3 | null;
   hits: THREE.Vector3[];
   /** The ship's way over the water, from its harbour to the target. */
   route: THREE.Vector3[];
@@ -122,7 +124,7 @@ export class BattleEffects {
 
   private playLaser(shot: BattleShot, pace: number, calm: boolean): number {
     const charge = calm ? 120 : BEAM_CHARGE * pace;
-    const first = shot.shield ?? shot.at;
+    const first = shot.via ?? shot.shield ?? shot.at;
     if (shot.lantern) {
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), glow(0x9dff4a, 0.9));
       orb.position.copy(shot.lantern);
@@ -130,6 +132,13 @@ export class BattleEffects {
         orb.scale.setScalar(t < 0.5 ? 0.2 + t * 2.6 : 1.5 * (1.5 - t));
       });
       this.beam(shot.lantern, first, charge, calm);
+    }
+    if (shot.via) {
+      const turned = charge + BEAM_BOUNCE * pace;
+      this.ring(shot.via, charge, 0xcff7ff, 0.9);
+      this.beam(shot.via, shot.at, turned, calm);
+      for (const hit of shot.hits) this.explode(hit, turned, shot.outcome === 'destroyed', calm, 0x9dff4a);
+      return turned;
     }
     if (!shot.shield) {
       for (const hit of shot.hits) this.explode(hit, charge, shot.outcome === 'destroyed', calm, 0x9dff4a);
@@ -157,10 +166,12 @@ export class BattleEffects {
   private playLanding(shot: BattleShot, pace: number, calm: boolean): number {
     const target = shot.at.clone();
     if (calm) {
+      if (shot.via) this.ring(shot.via, 0, 0xff9a2e, 1.2);
       for (const hit of shot.hits) this.explode(hit, 0, shot.outcome === 'destroyed', true, 0xff9a2e);
       return 0;
     }
     const falls = BOMB_FALLS * pace;
+    if (shot.outcome === 'mine' && shot.via && shot.route.length) return this.hitMine(shot, shot.via, falls);
     const thrown = falls * 0.52;
     const end = shot.route.at(-1) ?? target;
     if (shot.route.length) {
@@ -194,6 +205,25 @@ export class BattleEffects {
     } else {
       shot.hits.forEach((hit, index) => this.explode(hit, falls + index * 110, shot.outcome === 'destroyed' && index === 0, false, 0xff9a2e));
     }
+    return falls;
+  }
+
+  /** The ship sails on until it is closest to the minefield, and goes up there. */
+  private hitMine(shot: BattleShot, field: THREE.Vector3, falls: number): number {
+    const course = courseOf(shot.route);
+    const shares = Array.from({ length: 20 }, (_, step) => WAIT_AT + step / 19 * (0.97 - WAIT_AT));
+    const end = shares.reduce((best, share) => (course.getPointAt(share).distanceTo(field) < course.getPointAt(best).distanceTo(field) ? share : best));
+    const ship = this.buildShip(shot.color);
+    this.add(ship, 0, falls + 500, (t) => {
+      const elapsed = t * (falls + 500);
+      this.sail(ship, course, WAIT_AT + (end - WAIT_AT) * easeOut(Math.min(1, elapsed / falls)));
+      const sinking = Math.max(0, (elapsed - falls) / 500);
+      ship.position.y -= sinking * 0.5;
+      ship.rotation.z = sinking * 0.9;
+    });
+    const wreck = course.getPointAt(end);
+    this.explode(wreck, falls, true, false, 0xff9a2e);
+    this.splash(wreck, falls);
     return falls;
   }
 

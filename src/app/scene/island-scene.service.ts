@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
 import { chargesLeft, researchAct } from '../game/duel-data';
-import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId } from '../game/duel.models';
+import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects } from './battle-effects';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
@@ -13,6 +13,7 @@ import {
   NightGlow,
   SceneModelAnimations,
   buildBuildingModel,
+  buildStationModel,
   buildTerrainProps,
   createModelAnimations,
   getSmokeTexture,
@@ -108,7 +109,7 @@ export class IslandSceneService {
   private readonly waterTiles: { mesh: THREE.Mesh; baseX: number; baseZ: number; baseY: number }[] = [];
   private shoreFoamGroup?: THREE.Group;
   /** Owner flags on the contested canal islets. */
-  private readonly isletFlags: { name: string; flag: THREE.Mesh; material: THREE.MeshStandardMaterial; phase: number }[] = [];
+  private readonly isletFlags: { name: string; flag: THREE.Mesh; material: THREE.MeshStandardMaterial; phase: number; group: THREE.Group; station: string }[] = [];
   private modelAnimations: SceneModelAnimations = createModelAnimations();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -279,7 +280,9 @@ export class IslandSceneService {
 
     if ('islets' in state) for (const islet of state.islets) {
       const entry = this.isletFlags.find((candidate) => candidate.name === islet.name);
-      entry?.material.color.setHex(islet.owner ? SEAT_COLORS[islet.owner] : 0xf1ead8);
+      if (!entry) continue;
+      entry.material.color.setHex(islet.owner ? SEAT_COLORS[islet.owner] : 0xf1ead8);
+      this.showStation(entry, islet.station, !islet.spent);
     }
     this.showBombShips(state);
     this.clearPlacementMarkers();
@@ -445,6 +448,7 @@ export class IslandSceneService {
       by: shot.by, kind: shot.kind, outcome: shot.outcome, lantern,
       at: lifted(shot.at, beam ? 0.25 : 0.1),
       shield: shot.shield ? lifted(shot.shield, 0.45) : null,
+      via: shot.via ? new THREE.Vector3((shot.via.column - this.center) * 1.12, beam ? 0.95 : 0.2, (shot.via.row - this.center) * 1.12) : null,
       hits: shot.hits.map((spot) => lifted(spot, 0.05)),
       route: beam ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
@@ -935,7 +939,23 @@ export class IslandSceneService {
     group.add(flag);
     group.traverse((object) => { if (object instanceof THREE.Mesh && object !== foam) { object.castShadow = true; object.receiveShadow = true; } });
     this.boardLayer.add(group);
-    this.isletFlags.push({ name, flag, material: flagMat, phase: row * 1.7 + (islet.column ?? 0) });
+    this.isletFlags.push({ name, flag, material: flagMat, phase: row * 1.7 + (islet.column ?? 0), group, station: '' });
+  }
+
+  /** Swaps the station standing on an islet when it changes, or when it has done its work for the dygn. */
+  private showStation(entry: { group: THREE.Group; station: string }, station: IsletStation | undefined, ready: boolean): void {
+    const wanted = station ? `${station}:${ready}` : '';
+    if (entry.station === wanted) return;
+    entry.station = wanted;
+    const old = entry.group.getObjectByName('station');
+    old?.removeFromParent();
+    old?.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+    });
+    if (station) entry.group.add(buildStationModel(station, ready));
   }
 
   /**

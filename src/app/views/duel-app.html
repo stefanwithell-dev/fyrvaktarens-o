@@ -173,9 +173,28 @@
         @for (islet of state().islets; track islet.name; let index = $index) {
           <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="!!islet.owner && islet.owner !== 'player'" [attr.data-seat]="islet.owner && islet.owner !== 'player' ? islet.owner : null">
             <div><strong>{{ islet.king ? '♛' : '⚑' }} {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner ? game.seatName(islet.owner) + ':s' : 'ledig' }}</strong><p>Ger <app-cost [cost]="isletIncome" /> varje runda{{ islet.king ? ' och en extra handling' : '' }}.</p>
-              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}</div>
+              @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}
+              @if (islet.station; as station) {
+                <p class="station" [class.spent]="islet.spent"><b>{{ stationInfo[station].icon }} {{ stationInfo[station].name }}</b>
+                  @if (station === 'salvage') {<app-cost [cost]="salvageFor(islet.owner!)" /> varje runda} @else {{{ islet.spent ? 'Använd, laddas om i gryningen' : station === 'mines' ? 'Sänker nästa bombskepp' : 'Vinklar nästa skott förbi en sköld' }}}
+                  @if (islet.owner !== 'player') {<i>Följer med om du tar holmen.</i>}</p>
+              }
+              @if (islet.owner === 'player' && stationsOpen()) {
+                <button type="button" class="btn btn-ghost btn-small" [attr.aria-expanded]="stationPick() === index" (click)="stationPick.set(stationPick() === index ? null : index)">{{ stationPick() === index ? 'Stäng' : islet.station ? 'Byt station' : 'Bygg station' }}</button>
+              }</div>
             @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner ? '⚔ Anfall · 50 %' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
           </article>
+          @if (stationPick() === index && islet.owner === 'player') {
+            @for (station of stations; track station.key) {
+              @if (station.key !== islet.station) {
+                <article class="row-card station-option" [class.locked]="stationLocked(station.key)">
+                  <div><strong>{{ station.icon }} {{ station.name }}</strong><p>{{ station.description }}</p>
+                    @if (stationLocked(station.key)) {<small>{{ stationBlocker(index, station.key) }}</small>} @else {<small><app-cost [cost]="station.cost" [have]="player.resources" /></small>}</div>
+                  <button type="button" class="btn btn-gold btn-small" [disabled]="!!stationBlocker(index, station.key) || state().phase !== 'player'" [title]="stationBlocker(index, station.key)" (click)="buildStation(index, station.key)">Bygg</button>
+                </article>
+              }
+            }
+          }
         }
         <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
         }
