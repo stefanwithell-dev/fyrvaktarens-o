@@ -79,8 +79,10 @@ export class DuelGameService extends DuelRules {
       if (next.lastMove) this.status.set(next.lastMove);
       const islet = this.pendingIslet;
       this.pendingIslet = null;
-      const roll = islet ? /slog (\d)/.exec(next.lastMove ?? '') : null;
-      if (islet && roll) this.onlineDice.set({ id: Date.now(), roll: Number(roll[1]), won: next.islets[islet.index]?.owner === 'player', name: islet.name });
+      if (islet && /Tärningen visade/.test(next.lastMove ?? '')) {
+        const won = next.islets[islet.index]?.owner === 'player';
+        this.onlineDice.set({ id: Date.now(), roll: won ? 4 : 1, won, name: islet.name });
+      }
     }
     const before = this.boardAtDone;
     const turnChanged = this.myTurn !== myTurn;

@@ -335,9 +335,9 @@
 @if (dice(); as roll) {<div class="dice-backdrop" role="status" aria-live="polite">
   <div class="dice-card frame" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
     <span class="kicker">Anfall mot {{ roll.name }}</span>
-    <div class="d4" [class.rolling]="roll.rolling"><b>{{ roll.face }}</b></div>
-    <h2>{{ roll.rolling ? 'Tärningen rullar…' : roll.won ? 'Seger! Holmen är din.' : 'Anfallet slogs tillbaka.' }}</h2>
-    <p>3 eller 4 vinner</p>
+    @for (throwId of [roll.id]; track throwId) {<canvas #diceCanvas class="dice-canvas" aria-hidden="true"></canvas>}
+    <h2>{{ roll.rolling ? 'Tärningen rullar…' : roll.won ? '♛ Seger! Holmen är din.' : '✕ Anfallet slogs tillbaka.' }}</h2>
+    <p>Två sidor visar <b class="sym-win">♛ seger</b> och två <b class="sym-loss">✕ förlust</b></p>
     @if (!roll.rolling) {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
   </div>
 </div>}
