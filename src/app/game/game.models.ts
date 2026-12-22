@@ -1,4 +1,6 @@
-export type ResourceKey = 'wood' | 'stone' | 'iron' | 'grain' | 'bread' | 'tools' | 'coins' | 'science';
+export type ResourceKey = 'wood' | 'stone' | 'iron' | 'grain' | 'bread' | 'tools' | 'coins' | 'science'
+  // Refined materials: only the duel's evolved buildings make them.
+  | 'planks' | 'glass' | 'steel' | 'chemicals';
 export type TerrainKey = 'coast' | 'meadow' | 'forest' | 'mountain' | 'iron_vein' | 'fertile' | 'canal';
 export type BuildingType = 'lighthouse' | 'cottage' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower' | 'bridge';
 export type TechKey =

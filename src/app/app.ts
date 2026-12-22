@@ -70,7 +70,8 @@ export class App implements AfterViewInit, OnDestroy {
   readonly toasts = signal<GameToast[]>([]);
   readonly placementEffects = signal<PlacementEffectPopup[]>([]);
   readonly resourceDeltaBadges = signal<Partial<Record<ResourceKey, string>>>({});
-  readonly resourceRows = Object.entries(RESOURCES) as [ResourceKey, { name: string; color: string }][];
+  readonly resourceRows = (Object.entries(RESOURCES) as [ResourceKey, { name: string; color: string }][])
+    .filter(([key]) => !['planks', 'glass', 'steel', 'chemicals'].includes(key));
   readonly buildingDefinitions = BUILDINGS;
   readonly researchRows = Object.entries(TECHS) as [TechKey, (typeof TECHS)[TechKey]][];
   readonly goals = GOALS;

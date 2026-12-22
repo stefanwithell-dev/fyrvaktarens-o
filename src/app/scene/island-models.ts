@@ -365,7 +365,237 @@ export interface ModelPlacement {
   bridgeAngle?: number;
 }
 
+/**
+ * The machines an upgraded building gets on top of its first shape, so a sawmill never looks like a
+ * woodcutter's hut. Level 2 adds the new trade, level 3 makes it industry.
+ */
+function addEvolution(
+  group: THREE.Group,
+  type: BuildingType,
+  level: number,
+  animations: SceneModelAnimations,
+  key: number,
+  angle: number,
+): void {
+  const iron = makeMat(0x3a4046, 0.34, 0.82);
+  const steel = makeMat(0xc4d4ea, 0.35, 0.3);
+  const brass = makeMat(0xe0ae48, 0.35, 0.4);
+  const brick = makeMat(0x9c4a38, 0.88, 0.04);
+  const plank = makeMat(0xe6b777, 0.82, 0.03);
+  const darkWood = makeMat(0x5a3a22, 0.9, 0.04);
+  const industrial = level >= 3;
+  const shine = (color: number, emissive: number, strength: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+    makeMat(color, 0.2, 0.1, { emissive, emissiveIntensity: strength, ...extra });
+  /** A brick smokestack with a dark rim that smokes while the building works. */
+  const stack = (x: number, z: number, height: number, radius = 0.055, material: THREE.Material = brick) => {
+    place(group, new THREE.CylinderGeometry(radius * 0.8, radius, height, 8), material, x, height / 2, z);
+    place(group, new THREE.CylinderGeometry(radius, radius, 0.04, 8), iron, x, height, z);
+    addChimneySmoke(group, animations, x, height + 0.04, z, 10, 0.8, 0.13, 0.44, false, key);
+  };
+  const ball = (radius: number, material: THREE.Material, x: number, y: number, z: number) =>
+    place(group, new THREE.SphereGeometry(radius, 12, 8), material, x, y, z);
+
+  switch (type) {
+    case 'cottage': {
+      // The keeper starts tinkering: a telescope on the roof, then an antenna that hums.
+      const tube = place(group, new THREE.CylinderGeometry(0.035, 0.05, 0.3, 8), brass, -0.2, 0.74, 0.08);
+      tube.rotation.set(0.9, 0, 0.3);
+      place(group, new THREE.CylinderGeometry(0.012, 0.012, 0.16, 5), iron, -0.2, 0.64, 0.02);
+      if (industrial) {
+        place(group, new THREE.CylinderGeometry(0.01, 0.014, 0.5, 5), iron, -0.02, 0.86, 0);
+        [0.92, 1, 1.08].forEach((y, index) => place(group, new THREE.TorusGeometry(0.07 - index * 0.016, 0.009, 5, 12), brass, -0.02, y, 0).rotateX(Math.PI / 2));
+        ball(0.035, shine(0xa7f3ff, 0x4ddcff, 1.6), -0.02, 1.13, 0);
+      }
+      break;
+    }
+    case 'woodcutter': {
+      // Sawmill: a great blade in a frame, and boards where the logs lay.
+      const blade = new THREE.Group();
+      place(blade, new THREE.CylinderGeometry(0.2, 0.2, 0.016, 20), steel, 0, 0, 0).rotation.x = Math.PI / 2;
+      for (let tooth = 0; tooth < 14; tooth += 1) {
+        const a = (tooth / 14) * Math.PI * 2;
+        place(blade, new THREE.ConeGeometry(0.026, 0.05, 3), steel, Math.cos(a) * 0.21, Math.sin(a) * 0.21, 0, false).rotation.z = a - Math.PI / 2;
+      }
+      place(blade, new THREE.CylinderGeometry(0.045, 0.045, 0.04, 8), brass, 0, 0, 0).rotation.x = Math.PI / 2;
+      blade.position.set(0.27, 0.36, 0.06);
+      group.add(blade);
+      animations.windmillRotors.push(blade);
+      place(group, new THREE.BoxGeometry(0.44, 0.05, 0.1), darkWood, 0.24, 0.2, 0.06);
+      for (let layer = 0; layer < 4; layer += 1) place(group, new THREE.BoxGeometry(0.32, 0.028, 0.13), plank, -0.08, 0.03 + layer * 0.034, 0.36);
+      if (industrial) {
+        const boiler = place(group, new THREE.CylinderGeometry(0.11, 0.11, 0.3, 10), brass, 0.3, 0.16, -0.24);
+        boiler.rotation.z = Math.PI / 2;
+        stack(0.4, -0.24, 0.92);
+      }
+      break;
+    }
+    case 'quarry': {
+      // Glassworks: a glowing kiln and tall blue panes. Then great crystals.
+      const glass = shine(0x9fe3f5, 0x2f9cc4, 0.55, { transparent: true, opacity: 0.86 });
+      place(group, new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), brick, 0.24, 0.05, 0.28);
+      place(group, new THREE.BoxGeometry(0.1, 0.08, 0.05), shine(0xff9a3c, 0xff6a12, 1.6), 0.24, 0.1, 0.43, false, false);
+      stack(0.33, 0.2, 0.5, 0.045);
+      [-0.32, -0.16, 0].forEach((x, index) => {
+        place(group, new THREE.BoxGeometry(0.13, 0.34 + index * 0.07, 0.025), glass, x, 0.3 + index * 0.035, 0.38).rotation.x = -0.12;
+      });
+      if (industrial) {
+        [[0.02, 0.86, -0.28, 0.17], [-0.22, 0.82, -0.3, 0.12], [0.23, 0.6, -0.26, 0.12]].forEach(([x, y, z, r]) => {
+          place(group, new THREE.OctahedronGeometry(r, 0), glass, x, y, z).scale.set(0.7, 1.7, 0.7);
+        });
+      }
+      break;
+    }
+    case 'iron_mine': {
+      // A pit head: the winding tower with its wheel. Then a crusher with a stack.
+      [-0.14, 0.14].forEach((x) => { place(group, new THREE.BoxGeometry(0.035, 0.7, 0.035), darkWood, x, 0.72, -0.14).rotation.z = x * 0.9; });
+      place(group, new THREE.BoxGeometry(0.26, 0.035, 0.05), darkWood, 0, 0.82, -0.14);
+      const wheel = new THREE.Group();
+      place(wheel, new THREE.TorusGeometry(0.13, 0.018, 6, 16), iron, 0, 0, 0);
+      [0, 1, 2].forEach((spoke) => { place(wheel, new THREE.BoxGeometry(0.26, 0.016, 0.016), iron, 0, 0, 0, false).rotation.z = (spoke * Math.PI) / 3; });
+      wheel.position.set(0, 1.08, -0.14);
+      group.add(wheel);
+      animations.windmillRotors.push(wheel);
+      if (industrial) {
+        place(group, new THREE.BoxGeometry(0.24, 0.36, 0.24), brick, -0.32, 0.18, 0.28);
+        place(group, new THREE.CylinderGeometry(0.17, 0.08, 0.14, 4), iron, -0.32, 0.43, 0.28).rotation.y = Math.PI / 4;
+        stack(0.36, -0.34, 0.95);
+      }
+      break;
+    }
+    case 'wheat_farm': {
+      // Silos, and a threshing machine on the biggest farm.
+      const silo = (x: number, z: number, height: number) => {
+        place(group, new THREE.CylinderGeometry(0.1, 0.1, height, 12), steel, x, height / 2 + 0.04, z);
+        place(group, new THREE.ConeGeometry(0.12, 0.12, 12), brick, x, height + 0.1, z);
+        place(group, new THREE.CylinderGeometry(0.104, 0.104, 0.025, 12), iron, x, height * 0.6, z, false);
+      };
+      silo(0.34, -0.31, 0.56);
+      if (industrial) {
+        silo(0.13, -0.36, 0.72);
+        place(group, new THREE.BoxGeometry(0.26, 0.18, 0.18), brick, -0.12, 0.18, 0.34);
+        place(group, new THREE.CylinderGeometry(0.07, 0.07, 0.03, 10), iron, -0.18, 0.1, 0.44).rotation.x = Math.PI / 2;
+        place(group, new THREE.CylinderGeometry(0.07, 0.07, 0.03, 10), iron, -0.04, 0.1, 0.44).rotation.x = Math.PI / 2;
+        stack(-0.2, 0.32, 0.46, 0.032, iron);
+      }
+      break;
+    }
+    case 'windmill': {
+      // A flour store, then a dynamo with a crackling ball on a coil.
+      place(group, new THREE.BoxGeometry(0.24, 0.22, 0.24), brick, 0.32, 0.11, 0.14);
+      place(group, prism(0.26, 0.28, 0.13), darkWood, 0.32, 0.22, 0.14);
+      place(group, new THREE.TorusGeometry(0.235, 0.02, 6, 16), brass, 0, 0.34, 0).rotation.x = Math.PI / 2;
+      if (industrial) {
+        [0.06, 0.12, 0.18, 0.24, 0.3].forEach((y) => { place(group, new THREE.TorusGeometry(0.09, 0.02, 6, 14), makeMat(0xc56a35, 0.4, 0.6), -0.34, y, -0.22).rotation.x = Math.PI / 2; });
+        place(group, new THREE.CylinderGeometry(0.03, 0.05, 0.6, 8), iron, -0.34, 0.3, -0.22);
+        ball(0.09, shine(0xbdf4ff, 0x4ddcff, 1.7), -0.34, 0.66, -0.22);
+      }
+      break;
+    }
+    case 'bakery': {
+      // Steam ovens with brass pipes, then a belt of loaves past two stacks.
+      const pipe = place(group, new THREE.TorusGeometry(0.13, 0.026, 7, 14, Math.PI), brass, 0.14, 0.42, 0.04);
+      pipe.rotation.y = 0.2;
+      place(group, new THREE.CylinderGeometry(0.09, 0.09, 0.26, 10), brass, 0.36, 0.13, 0.2);
+      ball(0.09, brass, 0.36, 0.26, 0.2);
+      if (industrial) {
+        stack(-0.34, -0.3, 1.02, 0.06);
+        stack(-0.16, -0.34, 0.9, 0.055);
+        place(group, new THREE.BoxGeometry(0.62, 0.05, 0.14), iron, 0.02, 0.2, 0.41);
+        const loafMat = makeMat(0xd58a3b, 0.65, 0.02);
+        [-0.22, -0.07, 0.08, 0.23].forEach((x) => { place(group, new THREE.DodecahedronGeometry(0.052, 0), loafMat, x, 0.255, 0.41).scale.set(1.2, 0.75, 0.9); });
+      }
+      break;
+    }
+    case 'smithy': {
+      // Foundry: a crucible of molten steel under a tall stack. Then a blast furnace.
+      const molten = shine(0xffc24a, 0xff7a12, 2);
+      place(group, new THREE.CylinderGeometry(0.12, 0.085, 0.17, 10), iron, 0.22, 0.44, -0.12);
+      place(group, new THREE.CylinderGeometry(0.1, 0.1, 0.02, 10), molten, 0.22, 0.53, -0.12, false, false);
+      [0.07, 0.37].forEach((x) => place(group, new THREE.BoxGeometry(0.03, 0.52, 0.03), iron, x, 0.26, -0.12));
+      place(group, new THREE.BoxGeometry(0.022, 0.3, 0.022), molten, 0.22, 0.2, -0.02, false, false);
+      [0, 1, 2].forEach((bar) => place(group, new THREE.BoxGeometry(0.28, 0.035, 0.05), steel, -0.02 + bar * 0.02, 0.03 + bar * 0.036, 0.41));
+      stack(-0.36, -0.36, 0.95, 0.06);
+      if (industrial) {
+        place(group, new THREE.CylinderGeometry(0.12, 0.18, 0.72, 10), iron, 0.3, 0.36, -0.34);
+        [0.22, 0.44].forEach((y) => place(group, new THREE.CylinderGeometry(0.165 - y * 0.05, 0.168 - y * 0.05, 0.035, 10), molten, 0.3, y, -0.34, false, false));
+        place(group, new THREE.CylinderGeometry(0.15, 0.1, 0.12, 10), brick, 0.3, 0.76, -0.34);
+        addChimneySmoke(group, animations, 0.3, 0.86, -0.34, 12, 1, 0.16, 0.5, false, key);
+      }
+      break;
+    }
+    case 'harbor': {
+      // Bigger cranes and stacked cargo, turned the same way as the pier.
+      const quay = new THREE.Group();
+      quay.rotation.y = angle;
+      group.add(quay);
+      [[0xb5523c, -0.4, 0.17, 0.12], [0x3f6f8c, -0.4, 0.29, 0.12], [0xd9a742, -0.22, 0.17, 0.14]].forEach(([color, x, y, z]) => {
+        place(quay, new THREE.BoxGeometry(0.16, 0.11, 0.22), makeMat(color, 0.7, 0.1), x, y - 0.08, z);
+      });
+      const crane = (x: number, height: number, material: THREE.Material) => {
+        [-0.06, 0.06].forEach((offset) => place(quay, new THREE.BoxGeometry(0.025, height, 0.025), material, x + offset, height / 2, 0.38));
+        place(quay, new THREE.BoxGeometry(0.16, 0.09, 0.12), material, x, height, 0.38);
+        place(quay, new THREE.BoxGeometry(0.035, 0.035, 0.62), material, x, height + 0.07, 0.56);
+      };
+      crane(-0.12, 0.62, makeMat(0xd9a742, 0.6, 0.3));
+      if (industrial) crane(0.14, 0.88, makeMat(0xb5523c, 0.6, 0.3));
+      break;
+    }
+    case 'library': {
+      // Academy: a copper dome. University: an observatory with its telescope out.
+      const copper = makeMat(0x4b8d83, 0.4, 0.65);
+      [-0.24, 0.24].forEach((x) => {
+        place(group, new THREE.CylinderGeometry(0.1, 0.11, 0.6, 8), makeMat(0xf1ead8, 0.82, 0.02), x, 0.37, 0.16);
+        place(group, new THREE.SphereGeometry(0.115, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), copper, x, 0.67, 0.16);
+        place(group, new THREE.ConeGeometry(0.02, 0.1, 5), brass, x, 0.83, 0.16);
+      });
+      if (industrial) {
+        place(group, new THREE.CylinderGeometry(0.2, 0.2, 0.16, 12), makeMat(0xf1ead8, 0.82, 0.02), 0, 0.84, -0.05);
+        place(group, new THREE.SphereGeometry(0.21, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), copper, 0, 0.92, -0.05);
+        const scope = place(group, new THREE.CylinderGeometry(0.045, 0.065, 0.42, 10), brass, 0.02, 1.12, 0.12);
+        scope.rotation.x = 0.8;
+      }
+      break;
+    }
+    case 'alchemy_tower': {
+      // Laboratory: tanks of glowing green. The mad one adds coils that spit light.
+      const slime = shine(0x8dff4d, 0x3fc41a, 1.1, { transparent: true, opacity: 0.88 });
+      const tank = (x: number, z: number, height: number) => {
+        place(group, new THREE.CylinderGeometry(0.1, 0.1, height, 12), slime, x, height / 2 + 0.05, z, false);
+        place(group, new THREE.CylinderGeometry(0.115, 0.125, 0.06, 12), iron, x, 0.03, z);
+        place(group, new THREE.SphereGeometry(0.112, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), brass, x, height + 0.05, z);
+      };
+      tank(-0.32, 0.24, 0.4);
+      const tube = place(group, new THREE.TorusGeometry(0.15, 0.02, 7, 14, Math.PI), brass, -0.25, 0.5, 0.17);
+      tube.rotation.y = 0.7;
+      if (industrial) {
+        tank(0.36, -0.12, 0.56);
+        [[-0.32, -0.12], [0.1, -0.38]].forEach(([x, z]) => {
+          place(group, new THREE.CylinderGeometry(0.03, 0.06, 0.74, 8), iron, x, 0.37, z);
+          [0.3, 0.4, 0.5, 0.6].forEach((y) => { place(group, new THREE.TorusGeometry(0.075, 0.016, 6, 14), makeMat(0xc56a35, 0.4, 0.6), x, y, z).rotation.x = Math.PI / 2; });
+          ball(0.08, shine(0xf0c9ff, 0xb145ff, 1.8), x, 0.8, z);
+        });
+      }
+      break;
+    }
+  }
+}
+
+/** The model of a building at its level: its first shape, plus what the upgrades have added. */
 export function buildBuildingModel(
+  tile: IslandTile,
+  type: BuildingType,
+  level: number,
+  animations: SceneModelAnimations,
+  placement: ModelPlacement = {},
+): THREE.Group {
+  const group = buildBaseModel(tile, type, level, animations, placement);
+  if (level > 1) {
+    addEvolution(group, type, level, animations, tile.row * 100 + tile.column, placement.waterAngle ?? harborWaterAngle(tile.row, tile.column));
+  }
+  return group;
+}
+
+function buildBaseModel(
   tile: IslandTile,
   type: BuildingType,
   level: number,

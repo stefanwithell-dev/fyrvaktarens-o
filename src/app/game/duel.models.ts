@@ -1,4 +1,4 @@
-import { BuildingType, GameCard, IslandTile, ResourceAmounts, ResourceKey, ShipOrder, TechKey } from './game.models';
+import { BuildingDefinition, BuildingType, GameCard, IslandTile, ResourceAmounts, ResourceKey, ShipOrder, TechKey } from './game.models';
 
 /** The computer seats, in turn order. A duel only uses 'cpu'. */
 export type DuelCpuId = 'cpu' | 'cpu2' | 'cpu3';
@@ -124,3 +124,16 @@ export interface DuelResearchStep {
 }
 
 export type DuelBuildingType = BuildingType;
+
+/** What a building is at one level: an upgrade turns it into a new kind of building. */
+export interface BuildingForm {
+  name: string;
+  description: string;
+  produces: ResourceAmounts;
+  consumes?: ResourceAmounts;
+}
+
+export interface DuelBuildingDefinition extends BuildingDefinition {
+  /** What it becomes at level 2, 3 and so on. Buildings without forms only grow. */
+  forms?: BuildingForm[];
+}

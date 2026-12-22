@@ -14,6 +14,10 @@ export const RESOURCES: Record<ResourceKey, { name: string; color: string }> = {
   tools: { name: 'Verktyg', color: '#367a91' },
   coins: { name: 'Mynt', color: '#c58a27' },
   science: { name: 'Forskning', color: '#328b82' },
+  planks: { name: 'Plankor', color: '#b9783f' },
+  glass: { name: 'Glas', color: '#4fa9c9' },
+  steel: { name: 'Stål', color: '#5b6f92' },
+  chemicals: { name: 'Kemikalier', color: '#8a55b5' },
 };
 
 export const TERRAINS: Record<TerrainKey, { name: string; color: number; height: number }> = {
