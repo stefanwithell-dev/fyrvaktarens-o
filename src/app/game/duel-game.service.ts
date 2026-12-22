@@ -71,6 +71,7 @@ export class DuelGameService extends DuelRules {
     next.cpuLog = next.cpuLog.slice(from);
     next.cpuSpots = (next.cpuSpots ?? []).slice(from);
     next.cpuActors = (next.cpuActors ?? []).slice(from);
+    next.cpuShots = (next.cpuShots ?? []).slice(from);
     next.phase = next.winner ? 'ended' : myTurn ? 'player' : 'cpu';
 
     if (this.awaitingMove) {

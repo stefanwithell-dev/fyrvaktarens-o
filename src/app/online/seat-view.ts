@@ -1,4 +1,4 @@
-import { DuelGameState, DuelPlayerId, DuelTile } from '../game/duel.models';
+import { AttackShot, BoardSpot, DuelGameState, DuelPlayerId, DuelTile } from '../game/duel.models';
 
 /**
  * The whole app is written from the point of view of the seat 'player': its colours, its
@@ -46,6 +46,10 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.contractsWon = Object.fromEntries(Object.entries(server.contractsWon).map(([id, won]) => [seat(id as DuelPlayerId), won]));
   local.cpuActors = (server.cpuActors ?? []).map((id) => seat(id)) as DuelGameState['cpuActors'];
   local.cpuSpots = (server.cpuSpots ?? []).map((spot) => (spot ? { row: spot.row, column: column(spot.column) } : null));
+  const spot = (at: BoardSpot): BoardSpot => ({ row: at.row, column: column(at.column) });
+  const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.shield ? { shield: spot(one.shield) } : {}) });
+  local.cpuShots = (server.cpuShots ?? []).map((one) => (one ? shot(one) : null));
+  if (server.lastShot) local.lastShot = shot(server.lastShot);
   local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));
   local.names = Object.fromEntries(server.seats.map((id, index) => [seat(id), names[index] ?? '']));
 

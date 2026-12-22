@@ -2,11 +2,11 @@ import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
-  LIGHTHOUSE_UPGRADE_TECHS, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, scaleAmounts,
+  LIGHTHOUSE_UPGRADE_TECHS, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
-  CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  AttackShot, BoardSpot, CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, RoyalContract,
 } from './duel.models';
 import { BuildingInstance, BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
@@ -40,6 +40,7 @@ const MISSING_SOURCE_VALUE = 60;
 const ONLINE_LOG_LINES = 60;
 
 /** Numbers every round of a match, so "this round" can be remembered. */
+const spotOf = ({ row, column }: BoardSpot): BoardSpot => ({ row, column });
 const roundStamp = (state: DuelGameState) => state.turnNumber * 6 + state.cycleStep;
 
 /**
@@ -577,11 +578,10 @@ export class DuelRules {
   }
 
   /** Hits a shield or a net takes: one, or two under the dome. */
-  private defenceStrength(player: DuelPlayer): number { return player.techs.shield_dome ? 2 : 1; }
+  private defenceStrength(player: DuelPlayer): number { return defenceStrength(player.techs); }
 
   private chargesOf(state: DuelGameState, shield: DuelTile): number {
-    if (shield.building!.damaged) return 0;
-    return Math.max(0, this.defenceStrength(this.seat(state, shield.owner!)) - (shield.building!.spent ?? 0));
+    return chargesLeft(shield.building!, this.seat(state, shield.owner!).techs);
   }
 
   /** The charged shield that would stop a laser aimed at a tile. The strongest one answers first. */
@@ -616,27 +616,29 @@ export class DuelRules {
     const name = buildingForm(tile.building!.type, tile.building!.level).name;
     if (weapon === 'bomb') {
       player.bombShip = { row: tile.row, column: tile.column, target: victim, launchedAt: roundStamp(state) };
-      this.logAttack(state, `Bombskepp på väg mot ${this.whose(state, name, victim)}.`, tile, owner);
+      this.logAttack(state, `Bombskepp på väg mot ${this.whose(state, name, victim)}.`, tile, owner, { kind: 'launch', outcome: 'sent', at: spotOf(tile), hits: [] });
       return `Bombskeppet är på väg mot ${name}. Det når fram när din nästa tur börjar.`;
     }
     player.laserAt = roundStamp(state);
     this.countHit(state, victim);
     const shield = this.shieldFor(state, tile);
     if (!shield) {
+      const hits = this.footprint(state, tile);
       const destroyed = this.strike(state, tile, !!player.techs.laser_overload);
-      this.logAttack(state, `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}.`, tile, owner);
+      this.logAttack(state, `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}.`, tile, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits });
       return `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${name}.`;
     }
     shield.building!.spent = (shield.building!.spent ?? 0) + 1;
     const shieldName = buildingForm('mirror_shield', shield.building!.level).name;
     const mirrored = shield.building!.level >= 3 ? this.randomTarget(state, owner) : null;
     if (!mirrored) {
-      this.logAttack(state, `Fyrlasern stoppades av ${this.whose(state, shieldName, victim)}.`, shield, owner);
+      this.logAttack(state, `Fyrlasern stoppades av ${this.whose(state, shieldName, victim)}.`, shield, owner, { kind: 'laser', outcome: 'shield', at: spotOf(tile), shield: spotOf(shield), hits: [] });
       return `${shieldName} stoppade strålen.`;
     }
     const ownName = buildingForm(mirrored.building!.type, mirrored.building!.level).name;
+    const hits = this.footprint(state, mirrored);
     const destroyed = this.strike(state, mirrored, false);
-    this.logAttack(state, `Strålen studsade på ${this.whose(state, shieldName, victim)} och ${destroyed ? 'förstörde' : 'skadade'} ${ownName}.`, mirrored, owner);
+    this.logAttack(state, `Strålen studsade på ${this.whose(state, shieldName, victim)} och ${destroyed ? 'förstörde' : 'skadade'} ${ownName}.`, mirrored, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), shield: spotOf(shield), hits });
     return `Strålen studsade på ${shieldName} och ${destroyed ? 'förstörde' : 'skadade'} din ${ownName}.`;
   }
 
@@ -650,22 +652,28 @@ export class DuelRules {
     player.bombShip = null;
     const tile = state.grid[ship.row][ship.column];
     if (!tile.building || tile.owner !== ship.target) {
-      this.logAttack(state, 'Bombskeppet hittade inget kvar att spränga.', undefined, owner);
+      this.logAttack(state, 'Bombskeppet hittade inget kvar att spränga.', undefined, owner, { kind: 'landing', outcome: 'miss', at: spotOf(ship), hits: [] });
       return 'Bombskeppet hittade inget kvar att spränga.';
     }
     this.countHit(state, ship.target);
     const name = buildingForm(tile.building.type, tile.building.level).name;
     if (tile.building.net) {
       tile.building.net -= 1;
-      this.logAttack(state, `Bombskeppet fastnade i nätet vid ${this.whose(state, name, ship.target)}.`, tile, owner);
+      this.logAttack(state, `Bombskeppet fastnade i nätet vid ${this.whose(state, name, ship.target)}.`, tile, owner, { kind: 'landing', outcome: 'net', at: spotOf(tile), hits: [] });
       return `Bombskeppet fastnade i nätet vid ${name}.`;
     }
     const nearby = player.techs.chain_bomb ? this.neighbours(state, tile).filter((spot) => spot.owner === ship.target && this.canBeHit(spot) && !spot.building!.damaged) : [];
+    const hits = [tile, ...nearby].flatMap((spot) => this.footprint(state, spot));
     const destroyed = this.strike(state, tile, false);
     for (const spot of nearby) if (spot.building) this.strike(state, spot, false);
     const spread = nearby.length ? ` Smällen skadade ${nearby.length} till.` : '';
-    this.logAttack(state, `Bombskeppet ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, ship.target)}.${spread}`, tile, owner);
+    this.logAttack(state, `Bombskeppet ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, ship.target)}.${spread}`, tile, owner, { kind: 'landing', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits });
     return `Bombskeppet ${destroyed ? 'förstörde' : 'skadade'} ${name}.${spread}`;
+  }
+
+  /** Every tile a building stands on, as plain spots. */
+  private footprint(state: DuelGameState, tile: DuelTile): BoardSpot[] {
+    return (tile.building?.type === 'bridge' ? this.bridgeTiles(state, tile) : [tile]).map(spotOf);
   }
 
   /** The first hit damages, the next destroys. Returns true when the building is gone. */
@@ -721,8 +729,9 @@ export class DuelRules {
   }
 
   /** Attacks by computers are replayed on the phone. Online everyone's are, since the others need to see them. */
-  private logAttack(state: DuelGameState, text: string, at: DuelTile | undefined, owner: DuelPlayerId): void {
-    if (!this.isHuman(state, owner) || state.humans) this.logCpu(state, text, at, owner as DuelCpuId);
+  private logAttack(state: DuelGameState, text: string, at: DuelTile | undefined, owner: DuelPlayerId, shot: Omit<AttackShot, 'id' | 'by'>): void {
+    state.lastShot = { ...shot, id: (state.lastShot?.id ?? 0) + 1, by: owner };
+    if (!this.isHuman(state, owner) || state.humans) this.logCpu(state, text, at, owner as DuelCpuId, state.lastShot);
   }
 
   /** Index of the islet lying over a canal tile, or null. */
@@ -791,6 +800,7 @@ export class DuelRules {
     state.cpuLog = [];
     state.cpuSpots = [];
     state.cpuActors = [];
+    state.cpuShots = [];
     if (!state.winner) this.runCpuTurn(state);
     if (!state.winner) {
       const contractNote = this.startNextRound(state);
@@ -843,6 +853,7 @@ export class DuelRules {
       state.cpuLog = state.cpuLog.slice(extra);
       state.cpuSpots = (state.cpuSpots ?? []).slice(extra);
       state.cpuActors = (state.cpuActors ?? []).slice(extra);
+      state.cpuShots = (state.cpuShots ?? []).slice(extra);
       state.logStart = (state.logStart ?? 0) + extra;
     }
     this.publish(state);
@@ -919,7 +930,7 @@ export class DuelRules {
       cycleStep: 1, turnNumber: 1, phase: 'player', winner: null, difficulty, layout, seats, players,
       grid: layout === 'ring' ? this.generateRingGrid(seatCount as RingSeatCount) : this.generateGrid(),
       lastMove: 'Expeditionen har börjat.',
-      cpuLog: [], cpuSpots: [], cpuActors: [], cpuTempo: '', roundReport: [],
+      cpuLog: [], cpuSpots: [], cpuActors: [], cpuShots: [], cpuTempo: '', roundReport: [],
       contract: null, contractsWon: Object.fromEntries(seats.map((seat) => [seat, 0])), islets: [],
     };
     state.islets = this.createIslets(layout, state.grid, seatCount);
@@ -1812,10 +1823,14 @@ export class DuelRules {
   }
 
   /** Records a CPU move, with the tile it happened on so the replay can point at it. */
-  private logCpu(state: DuelGameState, text: string, at: DuelTile | undefined, actor: DuelCpuId): void {
+  private logCpu(state: DuelGameState, text: string, at: DuelTile | undefined, actor: DuelCpuId, shot: AttackShot | null = null): void {
     state.cpuLog.push(text);
     (state.cpuSpots ??= []).push(at ? { row: at.row, column: at.column } : null);
     (state.cpuActors ??= []).push(actor);
+    // Online matches from before the shots were recorded have a log without them.
+    const shots = (state.cpuShots ??= []);
+    while (shots.length < state.cpuLog.length - 1) shots.push(null);
+    shots.push(shot);
   }
 
   private openSites(state: DuelGameState, owner: DuelPlayerId): number {
@@ -1891,6 +1906,7 @@ export class DuelRules {
       contractsWon: { ...state.contractsWon },
       islets: state.islets.map((islet) => ({ ...islet })),
       cpuActors: (state.cpuActors ?? []).slice(),
+      cpuShots: (state.cpuShots ?? []).slice(),
       seats: state.seats.slice(),
       players: Object.fromEntries(state.seats.map((seat) => {
         const player = this.seat(state, seat);
