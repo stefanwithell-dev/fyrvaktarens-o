@@ -158,7 +158,14 @@ button:disabled { cursor: not-allowed; }
 .row-card.owned { opacity: 0.55; }
 .row-card small { display: block; margin-top: 5px; color: var(--gold-hi); font-size: 11px; }
 .row-card .reward { color: var(--you); }
-.owned-mark { color: var(--you); font-size: 18px; }
+.act-title { margin: 14px 0 6px; color: var(--gold-hi); font: 700 13px 'Barlow Semi Condensed', sans-serif; }
+.row-card.tech { justify-content: flex-start; }
+.row-card.tech > div { flex: 1; }
+.row-card.tech.locked { opacity: 0.6; }
+.tech-number { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 50%; font: 700 12px 'Barlow Semi Condensed', sans-serif; }
+.row-card.tech.owned { margin-bottom: 4px; padding-block: 5px; }
+.row-card.tech.owned p { display: none; }
+.owned .tech-number { border-color: var(--you); color: var(--you); }
 .log { margin: 6px 0 0; padding-left: 18px; color: var(--text); font-size: 12px; line-height: 1.6; }
 
 /* Tile card ---------------------------------------------------------------- */

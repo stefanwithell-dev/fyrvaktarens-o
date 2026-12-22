@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DIFFICULTIES, DUEL_SAVE_KEY } from './duel-data';
+import { DIFFICULTIES, DUEL_SAVE_KEY, LIGHTHOUSE_UPGRADE_TECHS, TECH_CHAIN } from './duel-data';
 import { DuelGameService } from './duel-game.service';
 
 describe('DuelGameService', () => {
@@ -179,13 +179,13 @@ describe('DuelGameService', () => {
     expect(game.canBuildTypeAt(5, 6, 'woodcutter', 'player')).toBe(false);
 
     // Research Brobygge -> still cannot build bridge without a Smithy
+    for (const tech of TECH_CHAIN.slice(0, TECH_CHAIN.indexOf('border_expedition'))) game.player.techs[tech] = true;
     expect(game.unlockTech('border_expedition')).toBe(true);
     const bridgeIndex = game.player.hand.findIndex((card) => card.buildingType === 'bridge');
     expect(bridgeIndex).toBeGreaterThanOrEqual(0);
     expect(game.canBuildAt(5, 4, bridgeIndex)).toBe(false);
 
-    // Unlock iron_smelting and build a Smithy on (4,2) (adjacent to cottage 5,2)
-    expect(game.unlockTech('iron_smelting')).toBe(true);
+    // Build a Smithy on (4,2) (adjacent to cottage 5,2)
     game.state.update((state) => {
       state.players.player.actionsRemaining = 3;
       state.players.player.hand[1].buildingType = 'smithy';
@@ -221,23 +221,22 @@ describe('DuelGameService', () => {
     expect(game.canUpgradeAt(5, 1)).toBe(false);
     expect(game.upgradeAt(5, 1)).toBe(false);
 
-    const sequence: ('beacon_masonry' | 'iron_smelting' | 'archiving' | 'oil_lamps' | 'grand_beacon')[] = [
-      'beacon_masonry',
-      'iron_smelting',
-      'archiving',
-      'oil_lamps',
-      'grand_beacon',
-    ];
-    sequence.forEach((tech, idx) => {
+    const levels = Object.values(LIGHTHOUSE_UPGRADE_TECHS);
+    let level = 1;
+    for (const tech of TECH_CHAIN) {
       game.state.update((state) => {
         state.players.player.actionsRemaining = 3;
         return state;
       });
+      expect(game.canUpgradeAt(5, 1)).toBe(false);
       expect(game.unlockTech(tech)).toBe(true);
+      if (!levels.includes(tech)) continue;
       expect(game.upgradeAt(5, 1)).toBe(true);
-      expect(game.state().grid[5][1].building?.level).toBe(idx + 2);
-      expect(game.player.goalIndex).toBe(idx + 1);
-    });
+      level += 1;
+      expect(game.state().grid[5][1].building?.level).toBe(level);
+      expect(game.player.goalIndex).toBe(level - 1);
+    }
+    expect(level).toBe(6);
 
     expect(game.state().winner).toBe('player');
     expect(game.state().phase).toBe('ended');
@@ -251,17 +250,49 @@ describe('DuelGameService', () => {
     expect(game.player.actionsRemaining).toBe(3);
   });
 
-  it('charges one action for research and rejects a fourth action', () => {
+  it('researches in order, the first each round for free and the rest for one action', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
       return state;
     });
 
-    expect(game.unlockTech('iron_smelting')).toBe(true);
-    expect(game.unlockTech('archiving')).toBe(true);
-    expect(game.unlockTech('border_expedition')).toBe(true);
+    expect(game.unlockTech('iron_smelting')).toBe(false);
+    expect(game.nextResearch()).toMatchObject({ key: TECH_CHAIN[0], free: true });
+    expect(game.unlockTech(TECH_CHAIN[0])).toBe(true);
+    expect(game.player.actionsRemaining).toBe(3);
+    expect(game.nextResearch()).toMatchObject({ key: TECH_CHAIN[1], free: false });
+    for (const tech of TECH_CHAIN.slice(1, 4)) expect(game.unlockTech(tech)).toBe(true);
     expect(game.player.actionsRemaining).toBe(0);
-    expect(game.unlockTech('deep_veins')).toBe(false);
+    expect(game.unlockTech(TECH_CHAIN[4])).toBe(false);
+
+    game.endTurn();
+    game.state.update((state) => { state.players.player.actionsRemaining = 0; state.players.player.resources.science = 200; return state; });
+    expect(game.unlockTech(TECH_CHAIN[4])).toBe(true);
+  });
+
+  it('gives an extra action at dawn with the coffee machine, and keeps storms off with the storm catcher', () => {
+    game.state.update((state) => {
+      state.turnNumber = 3;
+      state.cycleStep = 6;
+      state.players.player.techs = { storm_catcher: true, coffee_machine: true };
+      state.grid[0][0].building = { type: 'woodcutter', level: 1 };
+      state.grid[0][0].owner = 'player';
+      return state;
+    });
+    game.endTurn();
+    expect(game.state().grid[0][0].building?.damaged).toBeFalsy();
+    expect(game.state().cycleStep).toBe(1);
+    expect(game.player.actionsRemaining).toBe(4);
+    game.endTurn();
+    expect(game.player.actionsRemaining).toBe(3);
+  });
+
+  it('fills in the skipped steps of a match saved before research became a chain', () => {
+    game.state.update((state) => { state.players.player.techs = { beacon_masonry: true, iron_smelting: true }; return state; });
+    localStorage.setItem(DUEL_SAVE_KEY, JSON.stringify(game.state()));
+    const loaded = new DuelGameService();
+    expect(Object.keys(loaded.player.techs).sort()).toEqual(TECH_CHAIN.slice(0, TECH_CHAIN.indexOf('iron_smelting') + 1).sort());
+    expect(loaded.nextResearch()?.key).toBe('border_expedition');
   });
 
   it('allows discarding 1 or 2 cards at end of round and draws replacements next round', () => {
@@ -337,8 +368,9 @@ describe('DuelGameService', () => {
   it('describes the next lighthouse step with research and upgrade requirements', () => {
     const step = game.nextStep();
     expect(step?.level).toBe(2);
-    expect(step?.tech).toBe('beacon_masonry');
     expect(step?.techDone).toBe(false);
+    expect(step?.techsLeft).toBe(1);
+    expect(game.nextResearch()?.key).toBe('beacon_masonry');
     expect(step?.upgradeCost.map((item) => item.key)).toEqual(['wood', 'stone', 'coins']);
   });
 
@@ -533,7 +565,7 @@ describe('DuelGameService', () => {
     expect(game.undo()).toBe(true);
     expect(game.state().grid[5][1].building?.level).toBe(1);
     expect(game.player.techs.beacon_masonry).toBe(true);
-    expect(game.player.actionsRemaining).toBe(2);
+    expect(game.player.actionsRemaining).toBe(3);
 
     game.endTurn();
     expect(game.undoCount()).toBe(0);

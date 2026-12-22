@@ -2,14 +2,14 @@ import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_WIN_FACES, LIGHTHOUSE_UPGRADE_COSTS,
-  LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY,
+  LIGHTHOUSE_UPGRADE_TECHS, ROYAL_CONTRACTS, STORM_START_DAY, TECH_CHAIN,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
   CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
-  RoyalContract,
+  DuelResearchStep, DuelTechKey, DuelTechs, RoyalContract,
 } from './duel.models';
-import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TechKey, TerrainKey } from './game.models';
+import { BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
 const GRID_SIZE = 10;
 const HAND_SIZE = 5;
@@ -20,7 +20,7 @@ const STARTING_RESOURCES: DuelResources = {
 /** Buildings that never need night upkeep, never get storm damage and cannot be demolished. */
 const FIXTURES: BuildingType[] = ['lighthouse', 'cottage', 'bridge'];
 /** Research that hands over the building card it unlocks, so key buildings never hang on card luck. */
-const TECH_CARDS: Partial<Record<TechKey, BuildingType>> = {
+const TECH_CARDS: Partial<Record<DuelTechKey, BuildingType>> = {
   border_expedition: 'bridge', iron_smelting: 'smithy', archiving: 'library', crystal_optics: 'alchemy_tower',
 };
 const RESOURCE_KEYS = Object.keys(STARTING_RESOURCES) as ResourceKey[];
@@ -32,6 +32,21 @@ const DEFAULT_ISLET_REACH = 1.5;
 const KING_ISLET_VALUE = 30;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
 const ONLINE_LOG_LINES = 60;
+
+/** Numbers every round of a match, so "this round" can be remembered. */
+const roundStamp = (state: DuelGameState) => state.turnNumber * 6 + state.cycleStep;
+
+/**
+ * Matches from before research became a chain could skip steps. Their owners keep the furthest one
+ * and get every step before it, so nobody loses anything.
+ */
+function fillChain(state: DuelGameState): DuelGameState {
+  for (const player of Object.values(state.players)) {
+    const furthest = Math.max(...TECH_CHAIN.map((key, index) => (player.techs[key] ? index : -1)));
+    for (const key of TECH_CHAIN.slice(0, furthest + 1)) player.techs[key] = true;
+  }
+  return state;
+}
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -83,7 +98,7 @@ export class DuelRules {
     const cell = options.cell ?? plainCell;
     this.random = options.random ?? (() => Math.random());
     this.storage = options.storage === undefined ? browserStorage() : options.storage;
-    this.state = cell(options.state ?? this.loadState());
+    this.state = cell(options.state ? fillChain(options.state) : this.loadState());
     this.status = cell('Din tur. Välj ett kort eller en handling.');
     this.undoCount = cell(0);
   }
@@ -150,16 +165,35 @@ export class DuelRules {
     const player = this.seat(state, owner);
     const level = this.lighthouseLevel(state, owner);
     if (level >= 6) return null;
-    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1] ?? null;
-    const toRequirements = (cost: ResourceAmounts): DuelRequirement[] => (Object.entries(cost) as [ResourceKey, number][])
-      .map(([key, need]) => ({ key, need, have: player.resources[key] }));
+    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
+    const techDone = !tech || !!player.techs[tech];
     return {
       level: level + 1,
-      tech,
-      techDone: !tech || !!player.techs[tech],
-      techCost: tech ? toRequirements(DUEL_TECHS[tech].cost) : [],
-      upgradeCost: toRequirements(LIGHTHOUSE_UPGRADE_COSTS[level + 1]),
+      techDone,
+      techsLeft: techDone ? 0 : TECH_CHAIN.slice(0, TECH_CHAIN.indexOf(tech!) + 1).filter((key) => !player.techs[key]).length,
+      upgradeCost: this.requirements(player, LIGHTHOUSE_UPGRADE_COSTS[level + 1]),
     };
+  }
+
+  /** The step the chain has reached, or null when everything is researched. */
+  nextResearch(owner: DuelPlayerId = this.actor): DuelResearchStep | null {
+    const state = this.state();
+    const player = this.seat(state, owner);
+    const key = this.nextTech(player);
+    return key && { key, cost: this.requirements(player, DUEL_TECHS[key].cost), free: this.researchIsFree(state, player) };
+  }
+
+  private requirements(player: DuelPlayer, cost: ResourceAmounts): DuelRequirement[] {
+    return (Object.entries(cost) as [ResourceKey, number][]).map(([key, need]) => ({ key, need, have: player.resources[key] }));
+  }
+
+  private nextTech(player: DuelPlayer): DuelTechKey | null {
+    return TECH_CHAIN.find((key) => !player.techs[key]) ?? null;
+  }
+
+  /** The first research each round costs no action. */
+  private researchIsFree(state: DuelGameState, player: DuelPlayer): boolean {
+    return player.researchedAt !== roundStamp(state);
   }
 
   /** What a building yields in one day round, with every bonus applied. */
@@ -273,7 +307,7 @@ export class DuelRules {
     return building ? this.upgradeCostFor(building.type, building.level) : {};
   }
 
-  requiredTechForUpgradeAt(row: number, column: number): TechKey | null {
+  requiredTechForUpgradeAt(row: number, column: number): DuelTechKey | null {
     const building = this.state().grid[row]?.[column]?.building;
     if (!building || building.type !== 'lighthouse') return null;
     return LIGHTHOUSE_UPGRADE_TECHS[building.level + 1] ?? null;
@@ -338,9 +372,7 @@ export class DuelRules {
     if (state.phase !== 'player' || this.seat(state, this.actor).actionsRemaining < 1) return void this.fail('Inga handlingar kvar den här rundan.');
     if (!tile?.building || tile.owner !== this.actor || tile.building.type === 'lighthouse' || tile.building.type === 'cottage') return;
     const type = tile.building.type;
-    for (const [key, amount] of Object.entries(DUEL_BUILDINGS[type].cost) as [ResourceKey, number][]) {
-      this.seat(state, this.actor).resources[key] += Math.floor(amount * 0.5);
-    }
+    this.refund(this.seat(state, this.actor), type);
     if (type === 'bridge') {
       const span = this.spans(state).find((candidate) => candidate.tiles.some((spot) => spot.row === row && spot.column === column)
         && candidate.tiles.every((spot) => state.grid[spot.row][spot.column].building?.type === 'bridge' && state.grid[spot.row][spot.column].owner === this.actor));
@@ -358,12 +390,15 @@ export class DuelRules {
     this.commit(state, before);
   }
 
-  unlockTech(key: TechKey): boolean {
+  unlockTech(key: DuelTechKey): boolean {
     const before = JSON.stringify(this.state());
     const state = this.state();
     const player = this.seat(state, this.actor);
-    if (state.phase !== 'player' || player.actionsRemaining < 1) return this.fail('Inga handlingar kvar den här rundan.');
+    if (state.phase !== 'player') return false;
     if (player.techs[key]) return false;
+    const next = this.nextTech(player);
+    if (next && key !== next) return this.fail(`Forska ${DUEL_TECHS[next].name} först.`);
+    if (player.actionsRemaining < 1 && !this.researchIsFree(state, player)) return this.fail('Inga handlingar kvar den här rundan.');
     const cost = DUEL_TECHS[key].cost;
     if (!this.hasFunds(player, cost)) return this.fail(`Otillräckliga resurser: ${this.formatCost(cost)}.`);
     this.researchFor(state, key, this.actor);
@@ -513,7 +548,7 @@ export class DuelRules {
       let message = `${this.cpuSeats(state).length > 1 ? 'Datorernas' : 'CPU:s'} tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}${contractNote}`;
       if (state.cycleStep === 4) message = `Skymning. Natten kräver ${this.formatCost(this.nightUpkeep(this.actor, state))} per runda.${drawNote}`;
       if (state.cycleStep === 5) message = `Natten faller. Bara upplysta byggnader arbetar.${drawNote}`;
-      if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
+      if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !player.techs.storm_catcher) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
       this.status.set(message);
     } else {
       state.phase = 'ended';
@@ -573,7 +608,7 @@ export class DuelRules {
     for (const seat of state.seats) {
       const holder = this.seat(state, seat);
       while (holder.hand.length < HAND_SIZE) holder.hand.push(this.drawCard(holder.techs));
-      holder.actionsRemaining = BASE_ACTIONS + this.kingBonus(state, seat);
+      holder.actionsRemaining = BASE_ACTIONS + this.bonusActions(state, seat);
     }
     state.phase = 'player';
     return contractNote;
@@ -610,7 +645,7 @@ export class DuelRules {
               if (tile.building?.type === 'bridge' && tile.column === 5) tile.building.bridgeTail = true;
             }
           }
-          return parsed;
+          return fillChain(parsed);
         }
       }
     } catch {
@@ -693,9 +728,11 @@ export class DuelRules {
       && Math.max(Math.abs(tile.row - islet.row), Math.abs(tile.column - column)) <= reach);
   }
 
-  /** One extra action a round for whoever holds Kungsholmen. */
-  private kingBonus(state: DuelGameState, seat: DuelPlayerId): number {
-    return state.islets.some((islet) => islet.king && islet.owner === seat) ? 1 : 0;
+  /** Extra actions this round: one for holding Kungsholmen, and one at dawn from the coffee machine. */
+  bonusActions(state: DuelGameState, seat: DuelPlayerId): number {
+    const king = state.islets.some((islet) => islet.king && islet.owner === seat) ? 1 : 0;
+    const coffee = state.cycleStep === 1 && this.seat(state, seat).techs.coffee_machine ? 1 : 0;
+    return king + coffee;
   }
 
   private contractFor(state: DuelGameState, owner: DuelPlayerId): void {
@@ -872,7 +909,7 @@ export class DuelRules {
     return 'iron_vein';
   }
 
-  private drawCard(techs: Partial<Record<TechKey, boolean>>): GameCard {
+  private drawCard(techs: DuelTechs): GameCard {
     const pool: BuildingType[] = ['woodcutter', 'quarry', 'wheat_farm', 'windmill', 'bakery', 'harbor'];
     if (techs.iron_smelting) pool.push('iron_mine', 'smithy', 'iron_mine');
     if (techs.archiving) pool.push('library');
@@ -948,6 +985,11 @@ export class DuelRules {
     return level >= 2 ? { wood: 12 * level, stone: 8 * level, tools: level } : { wood: 12, stone: 8 };
   }
 
+  /** Tearing a building down gives half its cost back. */
+  private refund(player: DuelPlayer, type: BuildingType): void {
+    for (const [key, amount] of Object.entries(DUEL_BUILDINGS[type].cost) as [ResourceKey, number][]) player.resources[key] += Math.floor(amount * 0.5);
+  }
+
   private repairCostFor(type: BuildingType): ResourceAmounts {
     const cost: ResourceAmounts = {};
     for (const [key, amount] of Object.entries(DUEL_BUILDINGS[type].cost) as [ResourceKey, number][]) cost[key] = Math.ceil(amount * 0.3);
@@ -996,11 +1038,12 @@ export class DuelRules {
     this.seat(state, owner).actionsRemaining -= 1;
   }
 
-  private researchFor(state: DuelGameState, key: TechKey, owner: DuelPlayerId): void {
+  private researchFor(state: DuelGameState, key: DuelTechKey, owner: DuelPlayerId): void {
     const player = this.seat(state, owner);
     this.pay(player, DUEL_TECHS[key].cost);
     player.techs[key] = true;
-    player.actionsRemaining -= 1;
+    if (!this.researchIsFree(state, player)) player.actionsRemaining -= 1;
+    player.researchedAt = roundStamp(state);
     const unlockedCard = TECH_CARDS[key];
     if (unlockedCard && !player.hand.some((card) => card.buildingType === unlockedCard)) {
       player.hand.push({ id: this.createId(), buildingType: unlockedCard });
@@ -1078,7 +1121,7 @@ export class DuelRules {
       const lit = this.isProtected(state, tile, owner);
       if (night && (!lit || !supplied)) {
         if (!FIXTURES.includes(building.type)) resting += 1;
-        if (applyStorm && state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !lit && !FIXTURES.includes(building.type) && !building.damaged) {
+        if (applyStorm && !player.techs.storm_catcher && state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !lit && !FIXTURES.includes(building.type) && !building.damaged) {
           building.damaged = true;
           damagedNow += 1;
         }
@@ -1159,7 +1202,7 @@ export class DuelRules {
     const profile = DIFFICULTIES[state.difficulty];
     const name = this.seatName(cpuId, state);
     const lead = this.seat(state, cpuId).goalIndex - state.players.player.goalIndex;
-    const base = BASE_ACTIONS + this.kingBonus(state, cpuId);
+    const base = BASE_ACTIONS + this.bonusActions(state, cpuId);
     if (lead < 0 && profile.catchUpAction) return { actions: base + 1, tempo: `${name} ligger efter och pressar på med en extra handling.` };
     if (profile.brakeLead > 0 && lead >= profile.brakeLead) return { actions: base - 1, tempo: `${name} leder och tar det lugnare.` };
     return { actions: base, tempo: '' };
@@ -1219,8 +1262,10 @@ export class DuelRules {
     const add = (cost: ResourceAmounts, weight = 1) => {
       for (const [key, amount] of Object.entries(cost) as [ResourceKey, number][]) target[key] = (target[key] ?? 0) + amount * weight;
     };
-    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
-    if (tech && !player.techs[tech]) add(DUEL_TECHS[tech].cost);
+    // The next two steps of the chain: the lighthouse always waits for one further on.
+    const [next, after] = TECH_CHAIN.filter((key) => !player.techs[key]);
+    if (next) add(DUEL_TECHS[next].cost);
+    if (after) add(DUEL_TECHS[after].cost, 0.7);
     if (level < 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 1]);
     // Look one step further ahead so producers are ready in time.
     if (level + 2 <= 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 2], 0.5);
@@ -1257,6 +1302,8 @@ export class DuelRules {
     if (this.isProtected(state, tile, owner)) value *= 1.25;
     // The first harbour opens ship trade, which is worth more than its own output.
     if (type === 'harbor' && !this.hasBuiltBuilding(state, owner, 'harbor')) value += 6;
+    // Another smithy only drains iron once there are tools enough.
+    if (type === 'smithy' && needs.tools === 0 && needs.iron > 0) value = 0;
     return value;
   }
 
@@ -1275,19 +1322,10 @@ export class DuelRules {
       moves.push({ score: 1000, label: `Uppgraderade fyrtornet till nivå ${level + 1}.`, at: lighthouseTile, run: () => this.upgradeFor(state, lighthouseTile, owner) });
     }
 
-    // Research: the lighthouse tech comes first, enabling techs follow when their buildings are needed.
-    const techValue: Partial<Record<TechKey, number>> = {
-      iron_smelting: 60 + (needs.iron + needs.tools) * 40,
-      deep_veins: level >= 3 ? 20 + (needs.stone + needs.iron) * 25 : 0,
-      coastal_navigation: player.shipsFulfilled >= 2 ? 18 : 0,
-      crystal_optics: level >= 4 ? 18 : 0,
-      border_expedition: this.hasBuiltBuilding(state, owner, 'smithy') && this.openSites(state, owner) < 6 ? 35 : 0,
-      archiving: 25 + needs.science * 20,
-    };
-    if (nextTech && !player.techs[nextTech]) techValue[nextTech] = 900;
-    for (const [key, value] of Object.entries(techValue) as [TechKey, number][]) {
-      if (!value || player.techs[key] || !this.hasFunds(player, DUEL_TECHS[key].cost)) continue;
-      moves.push({ score: value, label: `Forskade ${DUEL_TECHS[key].name}.`, run: () => this.researchFor(state, key, owner) });
+    // Research: the first step each round is free and always worth it, more than that costs an action.
+    const research = this.nextTech(player);
+    if (research && this.hasFunds(player, DUEL_TECHS[research].cost)) {
+      moves.push({ score: this.researchIsFree(state, player) ? 900 : 60, label: `Forskade ${DUEL_TECHS[research].name}.`, run: () => this.researchFor(state, research, owner) });
     }
 
     // Building from the hand on the best available site.
@@ -1330,6 +1368,12 @@ export class DuelRules {
         });
       }
     });
+
+    // Smithies that eat the iron the lighthouse waits for, with tools to spare: tear one down.
+    if (needs.iron > 0 && needs.tools === 0 && this.dayIncome(state, owner).iron < 2) {
+      const smithy = state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'smithy');
+      if (smithy) moves.push({ score: 80, label: 'Rev en smedja för att spara järn.', at: smithy, run: () => { this.refund(player, 'smithy'); smithy.building = null; smithy.owner = null; player.actionsRemaining -= 1; } });
+    }
 
     // Upgrade the producer of the scarcest resource.
     for (const tile of state.grid.flat()) {

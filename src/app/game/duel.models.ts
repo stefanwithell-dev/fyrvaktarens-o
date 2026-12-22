@@ -5,6 +5,11 @@ export type DuelCpuId = 'cpu' | 'cpu2' | 'cpu3';
 export type DuelPlayerId = 'player' | DuelCpuId;
 /** Every seat's state. The human and the first CPU always play; the others only in larger matches. */
 export type DuelPlayers = Record<'player' | 'cpu', DuelPlayer> & Partial<Record<'cpu2' | 'cpu3', DuelPlayer>>;
+/** Research in a duel: the shared keys plus the steps only the duel's chain has. */
+export type DuelTechKey = TechKey | 'storm_catcher' | 'coffee_machine';
+export type DuelTechs = Partial<Record<DuelTechKey, boolean>>;
+/** The three acts of the research chain: lighthouse keeper, inventor, mad scientist. */
+export type ResearchAct = 1 | 2 | 3;
 /** A duel splits the board in halves. The round island has wedges ('land'), canal arms and open sea. */
 export type DuelTileZone = 'player_half' | 'canal' | 'cpu_half' | 'land' | 'sea';
 /** 'duel': the 10 × 10 board for two. 'ring': the round island split into 3 or 4 wedges. */
@@ -23,7 +28,9 @@ export interface DuelTile extends IslandTile {
 
 export interface DuelPlayer {
   resources: DuelResources;
-  techs: Partial<Record<TechKey, boolean>>;
+  techs: DuelTechs;
+  /** The round (see roundStamp in duel-rules) of the latest research. The first one each round costs no action. */
+  researchedAt?: number;
   hand: GameCard[];
   ships: ShipOrder[];
   shipsFulfilled: number;
@@ -101,10 +108,19 @@ export interface DuelRequirement {
 
 export interface DuelNextStep {
   level: number;
-  tech: TechKey | null;
+  /** True when the research that unlocks this level is done. */
   techDone: boolean;
-  techCost: DuelRequirement[];
+  /** Research steps left before this level opens, the next one included. */
+  techsLeft: number;
   upgradeCost: DuelRequirement[];
+}
+
+/** The next step of the research chain. */
+export interface DuelResearchStep {
+  key: DuelTechKey;
+  cost: DuelRequirement[];
+  /** True when it costs no action: the first research of the round. */
+  free: boolean;
 }
 
 export type DuelBuildingType = BuildingType;

@@ -2,9 +2,9 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, STORM_START_DAY } from './game/duel-data';
-import { DuelCpuId, DuelDifficulty, DuelGameState, DuelTile } from './game/duel.models';
-import { BuildingType, ResourceKey, TechKey } from './game/game.models';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN } from './game/duel-data';
+import { DuelCpuId, DuelDifficulty, DuelGameState, DuelTechKey, DuelTile } from './game/duel.models';
+import { BuildingType, ResourceKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 import { OnlineBar } from './online/online-bar';
 import { OnlinePanel } from './online/online-panel';
@@ -25,7 +25,7 @@ const INTRO_KEY = 'fyrvaktarens_o_intro_seen';
 const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Välkommen, fyrvaktare', text: 'Du och CPU tävlar om att först bygga ert fyrtorn till nivå 6. Varje nivå är en etapp, och den som klarar fem etapper först vinner.' },
   { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
-  { title: 'Följ "Nästa steg"', text: 'Under Etapper ser du vad nästa fyrnivå kräver. Gula resurser i listan överst behövs nu, och +/− visar vad du får när rundan slutar.' },
+  { title: 'Följ "Nästa steg"', text: 'Uppdraget visar vad nästa fyrnivå kräver. Forskningen görs i ordning, och rundans första forskning kostar ingen handling. Gula resurser i listan överst behövs nu, och +/− visar vad du får när rundan slutar.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
@@ -60,7 +60,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly discardSelection = signal<number[]>([]);
   readonly buildingDefinitions = DUEL_BUILDINGS;
   readonly resourceRows = Object.entries(RESOURCES) as [ResourceKey, { name: string; color: string }][];
-  readonly researchRows = Object.entries(DUEL_TECHS) as [TechKey, (typeof DUEL_TECHS)[TechKey]][];
+  /** The research chain, one group per act. */
+  readonly researchActs = RESEARCH_ACTS.map(({ act, name }) => ({
+    act, name, steps: TECH_CHAIN.map((key, index) => ({ key, number: index + 1, ...DUEL_TECHS[key] })).filter((step) => step.act === act),
+  }));
   readonly goals = DUEL_GOALS;
   readonly cycleSteps = ['Dag 1', 'Dag 2', 'Dag 3', 'Skymning 4', 'Natt 1', 'Natt 2'];
   readonly showNewMatchDialog = signal(false);
@@ -69,6 +72,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly difficultyKeys = Object.keys(DIFFICULTIES) as DuelDifficulty[];
   readonly forecast = computed(() => { this.state(); return this.game.forecast(); });
   readonly nextStep = computed(() => { this.state(); return this.game.nextStep(); });
+  readonly nextResearch = computed(() => { this.state(); return this.game.nextResearch(); });
+  /** True when the next research can be done right now. */
+  readonly canResearch = computed(() => {
+    const next = this.nextResearch();
+    const state = this.state();
+    return !!next && state.phase === 'player' && this.requirementsMet(next.cost) && (next.free || state.players.player.actionsRemaining > 0);
+  });
   readonly cpuLevel = computed(() => { this.state(); return this.game.lighthouseLevelOf('cpu'); });
   readonly playerLevel = computed(() => { this.state(); return this.game.lighthouseLevelOf('player'); });
   readonly unlitCount = computed(() => { this.state(); return this.game.unlitBuildings().length; });
@@ -77,11 +87,15 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly neededResources = computed(() => {
     const step = this.nextStep();
     if (!step) return new Set<ResourceKey>();
-    return new Set([...(step.techDone ? [] : step.techCost), ...step.upgradeCost].filter((item) => item.have < item.need).map((item) => item.key));
+    return new Set([...(this.nextResearch()?.cost ?? []), ...step.upgradeCost].filter((item) => item.have < item.need).map((item) => item.key));
   });
   readonly siteCounts = computed(() => this.state().players.player.hand.map((card) => this.game.siteCount(card.buildingType)));
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
-  readonly stormsComing = computed(() => this.state().turnNumber >= STORM_START_DAY);
+  readonly stormNote = computed(() => {
+    const state = this.state();
+    if (state.players.player.techs.storm_catcher) return 'Stormfångaren skyddar dina byggnader.';
+    return state.turnNumber >= STORM_START_DAY ? 'Stormsäsong: Natt 2 skadar oupplysta byggnader.' : `Stormar börjar dygn ${STORM_START_DAY}.`;
+  });
   readonly titleOpen = signal(true);
   readonly titleStage = signal<'menu' | 'mode' | 'difficulty' | 'online'>('menu');
   /** Players in the next match: 2 is a duel, 3 or 4 share the round island. */
@@ -108,11 +122,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       return several && actor ? `${this.game.seatName(actor, state)}: ${line}` : line;
     });
   });
-  /** One gem per action this round: three, or four with Kungsholmen. */
+  /** One gem per action this round: three, plus any from Kungsholmen and the coffee machine. */
   readonly actionGems = computed(() => {
     const state = this.state();
-    const king = state.islets.some((islet) => islet.king && islet.owner === 'player') ? 1 : 0;
-    const count = Math.max(3 + king, state.players.player.actionsRemaining);
+    const count = Math.max(3 + this.game.bonusActions(state, 'player'), state.players.player.actionsRemaining);
     return Array.from({ length: count }, (_, index) => index + 1);
   });
   /** True when any CPU already holds the goods for the royal contract. */
@@ -293,7 +306,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   toggleQuest(): void { this.questOpen.update((open) => !open); }
   setTab(tab: PanelTab): void {
     if (this.activeTab() === tab && this.dockOpen()) this.dockOpen.set(false);
-    else { this.activeTab.set(tab); this.dockOpen.set(true); }
+    else {
+      this.activeTab.set(tab);
+      this.dockOpen.set(true);
+      // Start the long research chain at the step you have reached.
+      if (tab === 'research') setTimeout(() => document.querySelector('.row-card.tech.key')?.scrollIntoView({ block: 'center' }));
+    }
   }
 
   // Title screen -------------------------------------------------------------
@@ -324,7 +342,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     let banner: Omit<PhaseBanner, 'id'>;
     if (step === 5) banner = { title: 'Natten faller', sub: `Dygn ${state.turnNumber} · bara upplysta byggnader arbetar`, tone: 'night' };
     else if (step === 6) banner = state.turnNumber >= 3
-      ? { title: 'Stormnatt', sub: 'Oupplysta byggnader skadas när rundan slutar', tone: 'storm' }
+      ? { title: 'Stormnatt', sub: this.player.techs.storm_catcher ? 'Stormfångaren skyddar dina byggnader' : 'Oupplysta byggnader skadas när rundan slutar', tone: 'storm' }
       : { title: 'Natt 2', sub: 'Sista nattrundan innan gryningen', tone: 'night' };
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
@@ -389,7 +407,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.refreshScene();
   }
   demolish(): void { const { row, column } = this.selectedTile(); this.game.demolishAt(row, column); this.refreshScene(); }
-  research(key: TechKey): void { this.game.unlockTech(key); this.refreshScene(); }
+  research(key: DuelTechKey): void { this.game.unlockTech(key); this.refreshScene(); }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
   deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
   claimIslet(index: number): void {
@@ -677,7 +695,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const glyphs: Record<ResourceKey, string> = { wood: '♣', stone: '◆', iron: '⚒', grain: '✿', bread: '◒', tools: '⚙', coins: '¤', science: '✦' };
     return glyphs[key] + '\uFE0E';
   }
-  researchName(key: TechKey): string { return DUEL_TECHS[key].name; }
+  researchName(key: DuelTechKey): string { return DUEL_TECHS[key].name; }
   resourceName(resource: string): string { return RESOURCES[resource as ResourceKey]?.name ?? resource; }
   cardTerrainBadge(type: BuildingType): string {
     const terrains = DUEL_BUILDINGS[type].terrains;

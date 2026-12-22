@@ -1,8 +1,7 @@
 import { Injectable, signal } from '@angular/core';
-import { TechKey } from './game.models';
 import { DuelAction } from './duel-engine';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelTile } from './duel.models';
+import { DuelGameState, DuelTile, DuelTechKey } from './duel.models';
 
 /** Where moves go while an online match is open. */
 export interface OnlineLink {
@@ -125,7 +124,7 @@ export class DuelGameService extends DuelRules {
     this.send(this.state() !== before, { type: 'demolish', ...this.link.serverTile(row, column) });
   }
 
-  override unlockTech(key: TechKey): boolean {
+  override unlockTech(key: DuelTechKey): boolean {
     if (!this.link) return super.unlockTech(key);
     return this.send(super.unlockTech(key), { type: 'research', tech: key });
   }
