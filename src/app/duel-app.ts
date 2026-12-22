@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, PLATFORM_ID, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, PLATFORM_ID, ViewChild, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
@@ -7,6 +7,7 @@ import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPl
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
+import { DiceRoller } from './scene/dice-roller';
 import { Cost, ResourceIcon } from './ui/resource-icon';
 import { OnlineBar } from './online/online-bar';
 import { OnlinePanel } from './online/online-panel';
@@ -219,8 +220,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly contractStartDay = CONTRACT_START_DAY;
   readonly isletIncome = ISLET_INCOME;
   /** The battle die while it rolls and shows its result. */
-  readonly dice = signal<{ face: number; rolling: boolean; won: boolean; name: string } | null>(null);
-  private diceTimer?: ReturnType<typeof setInterval>;
+  readonly dice = signal<{ id: number; rolling: boolean; won: boolean; name: string } | null>(null);
+  private readonly diceCanvas = viewChild<ElementRef<HTMLCanvasElement>>('diceCanvas');
+  private readonly injector = inject(Injector);
+  private diceRoller?: DiceRoller;
   private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
@@ -322,7 +325,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  ngOnDestroy(): void { this.scene.dispose(); }
+  ngOnDestroy(): void { this.scene.dispose(); this.diceRoller?.dispose(); }
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
     const weapon = this.aiming();
@@ -605,24 +608,35 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else if (result) this.playTones([392, 523, 659], 0.08, 'triangle');
     this.refreshScene();
   }
-  /** Tumbles the four-sided die for a moment, then lands on the rolled face. */
-  private rollDice(face: number, won: boolean, name: string): void {
-    clearInterval(this.diceTimer);
-    let ticks = 0;
-    this.dice.set({ face: 1 + Math.floor(Math.random() * 4), rolling: true, won, name });
-    this.diceTimer = setInterval(() => {
-      ticks += 1;
-      if (ticks < 10) {
-        this.dice.update((d) => d && { ...d, face: 1 + ((d.face + Math.floor(Math.random() * 3)) % 4) });
-        this.playTones([180 + ticks * 12], 0.025, 'square');
-        return;
-      }
-      clearInterval(this.diceTimer);
-      this.dice.set({ face, rolling: false, won, name });
+  /** Throws the 3D four-sided die. It tumbles, bounces and lands on a crown (victory) or a cross (defeat). */
+  private rollDice(_face: number, won: boolean, name: string): void {
+    this.diceRoller?.dispose();
+    this.diceRoller = undefined;
+    const id = Date.now();
+    this.dice.set({ id, rolling: true, won, name });
+    const settle = () => {
+      if (this.dice()?.id !== id) return;
+      this.dice.set({ id, rolling: false, won, name });
       this.playTones(won ? [392, 523, 659, 784] : [330, 262, 196], 0.09, won ? 'triangle' : 'sawtooth');
-    }, 90);
+    };
+    afterNextRender({ read: () => {
+      const canvas = this.diceCanvas()?.nativeElement;
+      if (!canvas) { settle(); return; }
+      try {
+        this.diceRoller = new DiceRoller(canvas);
+        this.diceRoller.roll(won, (strength) => this.playTones([150 + strength * 120, 110], 0.03 + strength * 0.03, 'square'), settle);
+      } catch {
+        // Without WebGL the result is shown straight away.
+        settle();
+      }
+    } }, { injector: this.injector });
   }
-  closeDice(): void { if (!this.dice()?.rolling) this.dice.set(null); }
+  closeDice(): void {
+    if (this.dice()?.rolling) return;
+    this.diceRoller?.dispose();
+    this.diceRoller = undefined;
+    this.dice.set(null);
+  }
   // Stations on the islets
   readonly stations = Object.entries(ISLET_STATIONS).map(([key, station]) => ({ key: key as IsletStation, ...station }));
   readonly stationInfo = ISLET_STATIONS;

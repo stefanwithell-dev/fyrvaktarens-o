@@ -488,8 +488,8 @@ export class DuelRules {
     const defender = islet.owner;
     const result = this.isletFor(state, index, this.actor);
     if (result.roll === null) this.status.set(`${islet.name} är din. Den ger ${this.formatCost(ISLET_INCOME)} varje runda${islet.king ? ' och en extra handling' : ''}.`);
-    else if (result.won) this.status.set(`Du slog ${result.roll} och tog ${islet.name}${this.stationLoot(islet)} från ${this.seatName(defender!)}!`);
-    else this.status.set(`Du slog ${result.roll}. Anfallet mot ${islet.name} misslyckades, kostnaden är betald.`);
+    else if (result.won) this.status.set(`Tärningen visade ♛ seger! Du tog ${islet.name}${this.stationLoot(islet)} från ${this.seatName(defender!)}.`);
+    else this.status.set(`Tärningen visade ✕ förlust. Anfallet mot ${islet.name} misslyckades, kostnaden är betald.`);
     this.commit(state, before);
     // A die roll cannot be taken back.
     if (result.roll !== null) this.clearHistory();
@@ -2034,8 +2034,8 @@ export class DuelRules {
           const loot = this.stationLoot(islet);
           const result = this.isletFor(state, index, owner);
           if (result.roll !== null) move.label = result.won
-            ? `Anföll ${islet.name}, slog ${result.roll} och tog den${loot} från ${this.logName(state, defender!)}.`
-            : `Anföll ${islet.name} men slog ${result.roll} och misslyckades.`;
+            ? `Anföll ${islet.name}, tärningen visade ♛ seger och tog den${loot} från ${this.logName(state, defender!)}.`
+            : `Anföll ${islet.name} men tärningen visade ✕ förlust.`;
         },
       };
       moves.push(move);
