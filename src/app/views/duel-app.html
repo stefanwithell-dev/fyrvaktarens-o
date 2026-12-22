@@ -115,7 +115,7 @@
         <h3 class="panel-title">Forskning</h3>
         <p class="panel-note">Varje steg bygger på det förra. Rundans första forskning kostar ingen handling.</p>
         @for (group of researchActs; track group.act) {
-          <h4 class="act-title">Akt {{ group.act }} · {{ group.name }}</h4>
+          <h4 class="act-title">Akt {{ group.act }} · {{ group.name }}@if (actDone(group.steps)) {<button type="button" class="btn btn-ghost btn-small" (click)="playScene(group.act)">▶ Se scenen</button>}</h4>
           @for (step of group.steps; track step.key) {
             @let next = nextResearch()?.key === step.key;
             <article class="row-card tech" [class.key]="next" [class.owned]="player.techs[step.key]" [class.locked]="!next && !player.techs[step.key]">
@@ -423,3 +423,8 @@
   </div>
   <button class="round-icon title-sound" type="button" (click)="toggleSound()" [attr.aria-label]="soundOn() ? 'Stäng av ljud' : 'Slå på ljud'">{{ soundOn() ? '♪' : '✕' }}</button>
 </div>}
+
+<!-- Cutscenes: loaded the first time one plays ------------------------------------ -->
+@defer (when cutscene() !== null) {
+  @if (cutscene(); as act) {<app-cutscene [act]="act" [calm]="reducedMotion()" (frameShown)="sceneSound($event)" (closed)="closeScene()" />}
+}

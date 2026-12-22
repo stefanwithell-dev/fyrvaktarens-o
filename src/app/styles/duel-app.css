@@ -170,7 +170,7 @@ button:disabled { cursor: not-allowed; }
 .row-card.owned { opacity: 0.55; }
 .row-card small { display: block; margin-top: 5px; color: var(--gold-hi); font-size: 11px; }
 .row-card .reward { color: var(--you); }
-.act-title { margin: 14px 0 6px; color: var(--gold-hi); font: 700 13px 'Barlow Semi Condensed', sans-serif; }
+.act-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 6px; color: var(--gold-hi); font: 700 13px 'Barlow Semi Condensed', sans-serif; }
 .row-card.tech { justify-content: flex-start; }
 .row-card.tech > div { flex: 1; }
 .row-card.tech.locked { opacity: 0.6; }
@@ -426,7 +426,7 @@ button:disabled { cursor: not-allowed; }
   .dock-tabs button small { display: none; }
   .dock-panel { position: absolute; right: 48px; max-height: 100%; }
   .tile-card { display: none; }
-  .board-tools { right: 8px; bottom: 108px; flex-direction: row; }
+  .board-tools { right: 56px; bottom: 108px; grid-auto-flow: column; z-index: 4; }
   .hud-bottom { height: 104px; padding: 0 8px 6px; }
   .card-hand { --card-w: 72px; --overlap: -14px; --fan-step: 3deg; width: calc(100% - 210px); margin: 0 auto -8px 0; padding: 0; }
   .play-card { height: 94px; padding: 5px 5px 16px; transform-origin: 50% 320%; }
