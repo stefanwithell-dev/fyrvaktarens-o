@@ -9,7 +9,7 @@ import {
   AttackShot, BoardSpot, CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract,
 } from './duel.models';
-import { BuildingInstance, BuildingType, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
+import { BuildingInstance, BuildingType, DamageSource, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
 const GRID_SIZE = 10;
 const HAND_SIZE = 5;
@@ -292,7 +292,7 @@ export class DuelRules {
       if (tile.owner === this.actor) return 'Din kanalbro över till andra sidan.';
       return 'Vattenkanal mellan halvorna. Forska Brobygge och bygg en bro från strandkanten.';
     }
-    if (tile.building && tile.owner === this.actor) return tile.building.damaged ? 'Din byggnad är stormskadad.' : 'Din byggnad.';
+    if (tile.building && tile.owner === this.actor) return tile.building.damaged ? 'Din byggnad är skadad.' : 'Din byggnad.';
     if (!this.isAdjacentToBuilt(state, row, column, this.actor)) {
       return 'Måste ansluta rakt (upp, ner, vänster, höger) till fyrtorn, stuga eller din byggnad.';
     }
@@ -680,7 +680,7 @@ export class DuelRules {
       if (relay) relay.spent = true;
       const past = relay ? ` förbi skölden via ${relay.name}` : '';
       const hits = this.footprint(state, tile);
-      const destroyed = this.strike(state, tile, !!player.techs.laser_overload);
+      const destroyed = this.strike(state, tile, !!player.techs.laser_overload, { cause: 'laser', by: owner });
       this.logAttack(state, `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}${past}.`, tile, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...(relay ? { via: isletSpot(relay) } : {}) });
       return `Fyrlasern ${destroyed ? 'förstörde' : 'skadade'} ${name}${past}.`;
     }
@@ -693,7 +693,7 @@ export class DuelRules {
     }
     const ownName = buildingForm(mirrored.building!.type, mirrored.building!.level).name;
     const hits = this.footprint(state, mirrored);
-    const destroyed = this.strike(state, mirrored, false);
+    const destroyed = this.strike(state, mirrored, false, { cause: 'mirror', by: victim });
     this.logAttack(state, `Strålen studsade på ${this.whose(state, shieldName, victim)} och ${destroyed ? 'förstörde' : 'skadade'} ${ownName}.`, mirrored, owner, { kind: 'laser', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), shield: spotOf(shield), hits });
     return `Strålen studsade på ${shieldName} och ${destroyed ? 'förstörde' : 'skadade'} din ${ownName}.`;
   }
@@ -726,8 +726,8 @@ export class DuelRules {
     }
     const nearby = player.techs.chain_bomb ? this.neighbours(state, tile).filter((spot) => spot.owner === ship.target && this.canBeHit(spot) && !spot.building!.damaged) : [];
     const hits = [tile, ...nearby].flatMap((spot) => this.footprint(state, spot));
-    const destroyed = this.strike(state, tile, false);
-    for (const spot of nearby) if (spot.building) this.strike(state, spot, false);
+    const destroyed = this.strike(state, tile, false, { cause: 'bomb', by: owner });
+    for (const spot of nearby) if (spot.building) this.strike(state, spot, false, { cause: 'bomb', by: owner });
     const spread = nearby.length ? ` Smällen skadade ${nearby.length} till.` : '';
     this.logAttack(state, `Bombskeppet ${destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, ship.target)}.${spread}`, tile, owner, { kind: 'landing', outcome: destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits });
     return `Bombskeppet ${destroyed ? 'förstörde' : 'skadade'} ${name}.${spread}`;
@@ -739,12 +739,13 @@ export class DuelRules {
   }
 
   /** The first hit damages, the next destroys. Returns true when the building is gone. */
-  private strike(state: DuelGameState, tile: DuelTile, destroy: boolean): boolean {
+  private strike(state: DuelGameState, tile: DuelTile, destroy: boolean, source: DamageSource): boolean {
     const building = tile.building!;
     // A bridge is one building over several tiles, and its head keeps the damage.
     const head = building.type === 'bridge' ? this.bridgeTiles(state, tile).find((spot) => !spot.building?.bridgeTail) ?? tile : tile;
     if (!destroy && !head.building!.damaged) {
       head.building!.damaged = true;
+      head.building!.damagedBy = source;
       return false;
     }
     this.clearBuilding(state, tile);
@@ -1456,6 +1457,7 @@ export class DuelRules {
         if (!FIXTURES.includes(building.type)) resting += 1;
         if (applyStorm && !player.techs.storm_catcher && state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !lit && !FIXTURES.includes(building.type) && !building.damaged) {
           building.damaged = true;
+          building.damagedBy = { cause: 'storm' };
           damagedNow += 1;
         }
         continue;

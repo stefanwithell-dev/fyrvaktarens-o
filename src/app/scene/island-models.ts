@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { IsletStation, ResearchAct } from '../game/duel.models';
-import { BuildingType, IslandTile } from '../game/game.models';
+import { BuildingType, DamageSource, IslandTile } from '../game/game.models';
 
 /** Lights of one building that are on at night only while the building is still working. */
 export interface NightGlow {
@@ -27,6 +27,8 @@ export interface SceneModelAnimations {
   nightGlows: NightGlow[];
   smokePuffs: { sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number; spread: number; height: number; maxOpacity: number; nightOnly: boolean; glowKey?: number }[];
   pennants: { mesh: THREE.Mesh; phase: number }[];
+  /** Warning signs over damaged buildings. */
+  damageSigns: { sprite: THREE.Sprite; baseY: number; phase: number }[];
 }
 
 export function createModelAnimations(): SceneModelAnimations {
@@ -45,6 +47,7 @@ export function createModelAnimations(): SceneModelAnimations {
     nightGlows: [],
     smokePuffs: [],
     pennants: [],
+    damageSigns: [],
   };
 }
 
@@ -114,12 +117,13 @@ function addChimneySmoke(
   maxOpacity = 0.55,
   nightOnly = true,
   glowKey?: number,
+  color = 0xeaf0f6,
 ): void {
   const smokeTex = getSmokeTexture();
   for (let i = 0; i < count; i += 1) {
     const mat = new THREE.SpriteMaterial({
       map: smokeTex ?? undefined,
-      color: 0xeaf0f6,
+      color,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -751,6 +755,119 @@ function addShieldDome(group: THREE.Group, charges: number, animations: SceneMod
     group.add(dome);
     animations.shieldDomes.push(dome);
   }
+}
+
+const damageSignTextures = new Map<string, THREE.Texture>();
+
+/** A red warning sign that also tells what hit the building: a bolt for the storm, a burst for an attack. */
+function getDamageSign(storm: boolean): THREE.Texture | null {
+  const key = storm ? 'storm' : 'attack';
+  const known = damageSignTextures.get(key);
+  if (known) return known;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const outline = (points: [number, number][]) => {
+    ctx.beginPath();
+    points.forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  };
+  // A pin: a round sign with a point down at the building.
+  ctx.beginPath();
+  ctx.arc(64, 54, 46, Math.PI * 0.72, Math.PI * 0.28);
+  ctx.lineTo(64, 122);
+  ctx.closePath();
+  ctx.fillStyle = '#d92b1c';
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#fff4dc';
+  ctx.stroke();
+  outline(storm
+    ? [[72, 18], [40, 60], [60, 60], [52, 92], [88, 46], [67, 46]]
+    : Array.from({ length: 16 }, (_, index): [number, number] => {
+      const reach = index % 2 ? 14 : 34;
+      const angle = index / 16 * Math.PI * 2;
+      return [64 + Math.cos(angle) * reach, 54 + Math.sin(angle) * reach];
+    }));
+  ctx.fillStyle = '#ffe45c';
+  ctx.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  damageSignTextures.set(key, texture);
+  return texture;
+}
+
+let cachedTargetSign: THREE.Texture | null = null;
+
+/** The red crosshair over a building that can be aimed at. */
+export function getTargetSign(): THREE.Texture | null {
+  if (cachedTargetSign) return cachedTargetSign;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  for (const [width, color] of [[20, '#fff4dc'], [11, '#e3200f']] as const) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(64, 64, 38, 0, Math.PI * 2);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(64 + dx * 22, 64 + dy * 22);
+      ctx.lineTo(64 + dx * 54, 64 + dy * 54);
+    }
+    ctx.stroke();
+  }
+  cachedTargetSign = new THREE.CanvasTexture(canvas);
+  cachedTargetSign.colorSpace = THREE.SRGBColorSpace;
+  return cachedTargetSign;
+}
+
+/** Makes a building look wrecked: it leans, black with soot, on a scorched tile with flames, thick smoke and a warning sign. */
+export function addDamage(group: THREE.Group, animations: SceneModelAnimations, source: DamageSource | undefined, phase: number): void {
+  const body = new THREE.Group();
+  body.add(...group.children);
+  body.rotation.z = 0.2;
+  body.position.x = 0.04;
+  body.traverse((part) => {
+    if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) part.material.color.multiplyScalar(0.68);
+  });
+  group.add(body);
+
+  const scorch = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), new THREE.MeshBasicMaterial({ color: 0x140c08, transparent: true, opacity: 0.62, depthWrite: false }));
+  scorch.rotation.x = -Math.PI / 2;
+  scorch.position.y = 0.022;
+  group.add(scorch);
+
+  for (const [x, z, size] of [[0.34, 0.3, 0.13], [-0.36, 0.28, 0.1], [0.1, 0.42, 0.08], [0.4, -0.05, 0.07]]) {
+    const debris = new THREE.Mesh(new THREE.DodecahedronGeometry(size), new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 1, flatShading: true }));
+    debris.position.set(x, size * 0.5, z);
+    debris.castShadow = true;
+    group.add(debris);
+  }
+  for (const [index, [x, z, height]] of [[0.24, 0.36, 0.34], [-0.26, 0.32, 0.26], [0.36, 0.12, 0.22]].entries()) {
+    for (const [share, color] of [[1, 0xff5a14], [0.55, 0xffd23c]]) {
+      const material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.3, roughness: 1 });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.085 * share, height * share, 6), material);
+      flame.position.set(x, height * share / 2, z + (1 - share) * 0.07);
+      group.add(flame);
+      animations.emberGlows.push({ material, baseIntensity: 1.3, phase: phase + index });
+    }
+  }
+  addChimneySmoke(group, animations, 0.05, 0.4, 0.1, 9, 1.25, 0.2, 1, false, undefined, 0x2b2422);
+
+  const map = getDamageSign(source?.cause === 'storm');
+  if (!map) return;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  sprite.scale.set(0.62, 0.62, 1);
+  sprite.renderOrder = 6;
+  group.add(sprite);
+  animations.damageSigns.push({ sprite, baseY: 1.35, phase });
 }
 
 /** The model of a building at its level: its first shape, plus what the upgrades have added. */

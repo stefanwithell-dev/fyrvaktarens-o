@@ -23,6 +23,8 @@ export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number
 
 /** How far along its route a ship lies and waits. */
 const WAIT_AT = 0.62;
+/** The longest gap between two frames that counts. Redrawing the board can stall a phone for longer than a beam lasts. */
+const LONGEST_FRAME = 80;
 /** Milliseconds until something on the board is hit. */
 const BEAM_CHARGE = 420;
 const BEAM_BOUNCE = 200;
@@ -65,12 +67,25 @@ export class BattleEffects {
   private readonly ships = new Map<string, { group: THREE.Group; signature: string }>();
   /** When each seat's ship reaches its waiting place. Until then another ship is sailing there. */
   private readonly arrivals = new Map<string, number>();
+  private lastUpdate = 0;
 
   /** Plays an attack and returns how many milliseconds pass before the board should show the damage. */
   play(shot: BattleShot, pace = 1, calm = false): number {
     if (shot.kind === 'laser') return this.playLaser(shot, pace, calm);
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
     return this.playLanding(shot, pace, calm);
+  }
+
+  /** Lightning strikes the given places, one after the other. */
+  playStorm(points: THREE.Vector3[], calm = false): void {
+    points.forEach((point, index) => {
+      const delay = calm ? 0 : 250 + index * 220;
+      if (!calm) {
+        const bolt = this.lightning(point);
+        this.add(bolt, delay, 420, (t) => { bolt.visible = t < 0.3 || (t > 0.42 && t < 0.8); });
+      }
+      this.explode(point, delay + 40, false, calm, 0xbfe3ff);
+    });
   }
 
   /** Shows the ships at sea, each lying still on its way. */
@@ -91,6 +106,10 @@ export class BattleEffects {
   }
 
   update(time: number, camera: THREE.Camera): void {
+    // A stalled frame holds the effects still, so none of them is over before it has been seen.
+    const stalled = Math.max(0, time - this.lastUpdate - LONGEST_FRAME);
+    this.lastUpdate = time;
+    if (stalled) for (const part of this.parts) part.startsAt += Math.min(stalled, Math.max(0, time - part.startsAt));
     let phase = 0;
     for (const [id, { group }] of this.ships) {
       group.visible = time >= (this.arrivals.get(id) ?? 0);
@@ -234,15 +253,36 @@ export class BattleEffects {
     const beam = new THREE.Group();
     beam.position.copy(from);
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-    for (const [radius, color, opacity] of [[0.028, 0xffffff, 1], [0.075, 0xa6ff5c, 0.75], [0.17, 0x46ff2a, 0.28]]) {
+    for (const [radius, color, opacity] of [[0.04, 0xffffff, 1], [0.1, 0xa6ff5c, 0.8], [0.24, 0x46ff2a, 0.32]]) {
       const geometry = new THREE.CylinderGeometry(radius, radius, length, 10, 1, true);
       geometry.translate(0, length / 2, 0);
       beam.add(new THREE.Mesh(geometry, glow(color, opacity)));
     }
-    this.add(beam, delay - 70, 620, (t) => {
-      const width = calm ? 1 : (1 + Math.sin(t * 60) * 0.18) * (t > 0.6 ? (1 - t) / 0.4 : 1);
-      beam.scale.set(width, Math.min(1, t * 9), width);
+    this.add(beam, delay - 70, 1100, (t) => {
+      const width = calm ? 1 : (1 + Math.sin(t * 100) * 0.18) * (t > 0.7 ? (1 - t) / 0.3 : 1);
+      beam.scale.set(width, Math.min(1, t * 16), width);
     });
+  }
+
+  /** A jagged bolt from the sky down to a place on the board. */
+  private lightning(at: THREE.Vector3): THREE.Group {
+    const bolt = new THREE.Group();
+    const steps = 6;
+    let from = at.clone().add(new THREE.Vector3(0.5, 5.4, 0));
+    for (let step = 1; step <= steps; step += 1) {
+      const share = step / steps;
+      const side = step === steps ? 0 : (step % 2 ? -1 : 1) * 0.32;
+      const to = at.clone().add(new THREE.Vector3(0.5 * (1 - share) + side, 5.4 * (1 - share), side * 0.3));
+      for (const [radius, color, opacity] of [[0.04, 0xffffff, 1], [0.13, 0x9fd0ff, 0.5]]) {
+        const length = from.distanceTo(to);
+        const part = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 6), glow(color, opacity));
+        part.position.copy(from).add(to).multiplyScalar(0.5);
+        part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+        bolt.add(part);
+      }
+      from = to;
+    }
+    return bolt;
   }
 
   private explode(at: THREE.Vector3, delay: number, big: boolean, calm: boolean, tint: number): void {

@@ -56,7 +56,7 @@
 @if (!titleOpen() && online.inMatch()) {<app-online-bar />}
 
 <!-- Left: quest tracker ------------------------------------------------------ -->
-<aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen()" aria-label="Nästa steg">
+<aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Nästa steg">
   @if (nextStep(); as step) {
     <button type="button" class="quest-head" [attr.aria-expanded]="questOpen()" (click)="toggleQuest()" title="Visa eller dölj uppdraget"><span class="kicker">Uppdrag · etapp {{ player.goalIndex + 1 }} / 5<i class="fold" aria-hidden="true">{{ questOpen() ? '▴' : '▾' }}</i></span><h2>Fyrtorn nivå {{ step.level }}</h2></button>
     <ng-template #researchStep>
@@ -92,7 +92,7 @@
 </aside>
 
 <!-- Right: dock ---------------------------------------------------------------- -->
-<aside class="dock" [class.dock-open]="dockOpen()" [class.hud-hidden]="titleOpen()" aria-label="Matchpaneler">
+<aside class="dock" [class.dock-open]="dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Matchpaneler">
   <div class="dock-tabs" role="tablist">
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" [class.tab-alert]="canResearch()" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
@@ -224,7 +224,7 @@
     </div>
     @if (building.damaged) {
       <div class="repair-box" [class.repaired-flash]="false">
-        <div><strong>⚡ Skadad</strong><p>{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
+        <div><strong>⚠ Skadad</strong><p>{{ damageStory(building) }}</p><p class="hurt-effect">{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
         @if (selectedTileData.owner === 'player') {
           <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost)">🔧 Reparera · ingen handling</button>
@@ -270,6 +270,17 @@
 
 <!-- Board controls -------------------------------------------------------- -->
 <div class="board-tools" [class.hud-hidden]="titleOpen()">
+  @if (!aiming() && !replay()) {
+    @if (damagedCount(); as count) {
+      <button class="weapon-tool hurt" type="button" title="Visa skadade byggnader" (click)="showDamaged()"><span aria-hidden="true">⚠</span>{{ count }} {{ count === 1 ? 'skadad' : 'skadade' }}</button>
+    }
+    @for (weapon of weapons; track weapon.key) {
+      @if (player.techs[weapon.tech]) {
+        @let waiting = weaponReason(weapon.key);
+        <button class="weapon-tool" type="button" [class.ready]="!waiting" [title]="waiting || weapon.note" [disabled]="state().phase !== 'player'" (click)="useWeapon(weapon.key)"><span aria-hidden="true">{{ weapon.icon }}</span>{{ weapon.label }}</button>
+      }
+    }
+  }
   <button class="round-icon" type="button" title="Återställ kameravy" aria-label="Återställ kameravy" (click)="resetView()">⌖</button>
   <button class="round-icon" type="button" [class.lit]="lightVisible()" (click)="cycleLightMode()" [title]="lightModeLabel() + ' (L)'" [attr.aria-label]="lightModeLabel()">☼</button>
 </div>
@@ -281,7 +292,7 @@
 @if (aiming(); as weapon) {<div class="placement-banner aim" role="status">
   @if (aimForecast(); as shot) {<strong>{{ shot.name }}</strong><em [class.warn]="shot.stopped">{{ shot.effect }}</em>
     <button class="btn btn-small btn-gold" type="button" (click)="fire()">{{ weapon === 'laser' ? 'Skjut' : 'Skicka' }}</button>}
-  @else {<strong>{{ weapon === 'laser' ? 'Fyrlaser' : 'Bombskepp' }}</strong><em [class.warn]="aimNote()">{{ aimNote() || 'Välj en byggnad med rött märke.' }}</em>}
+  @else {<strong>{{ weapon === 'laser' ? 'Fyrlaser' : 'Bombskepp' }}</strong><em [class.warn]="aimNote()">{{ aimNote() || 'Tryck på ett rött sikte.' }}</em>}
   <button class="btn btn-small btn-ghost" type="button" (click)="stopAiming()">Avbryt</button></div>}
 
 @if (hoverPreview(); as preview) {<div class="hover-preview" [class.hover-blocked]="!preview.buildable" [style.left.px]="preview.x" [style.top.px]="preview.y" role="status">

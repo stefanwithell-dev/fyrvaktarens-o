@@ -9,7 +9,7 @@ import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId, IsletSt
 import { BattleEffects } from './battle-effects';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
-import {
+import { addDamage, getTargetSign,
   NightGlow,
   SceneModelAnimations,
   buildBuildingModel,
@@ -68,6 +68,9 @@ interface EffectBurst {
   duration: number;
 }
 
+/** How many pixels from a crosshair a tap may land. */
+const TARGET_REACH = 30;
+
 @Injectable({ providedIn: 'root' })
 export class IslandSceneService {
   private scene?: THREE.Scene;
@@ -99,6 +102,8 @@ export class IslandSceneService {
   private readonly battle = new BattleEffects();
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
+  /** The crosshairs over buildings while a weapon aims. */
+  private readonly targetSights: { sprite: THREE.Sprite; row: number; column: number; phase: number }[] = [];
   private readonly buildingSignatures = new Map<number, string>();
   private readonly entranceAnimations: EntranceAnimation[] = [];
   private readonly tileGeometries = new Map<string, THREE.BufferGeometry>();
@@ -460,6 +465,11 @@ export class IslandSceneService {
     }, pace, calm);
   }
 
+  /** Lightning over the buildings the storm has damaged. */
+  playStorm(spots: BoardSpot[], calm = false): void {
+    this.battle.playStorm(spots.map((spot) => this.spotTop(spot)), calm);
+  }
+
   /** The bomb ships lying at sea, one for each seat that has sent one. */
   private showBombShips(state: SceneState): void {
     if (!('players' in state)) return;
@@ -545,6 +555,7 @@ export class IslandSceneService {
     this.tileMeshes.length = 0;
     this.placementPads.length = 0;
     this.placementBeacons.length = 0;
+    this.targetSights.length = 0;
     this.buildingSignatures.clear();
     this.entranceAnimations.length = 0;
     this.effectBursts.length = 0;
@@ -606,6 +617,9 @@ export class IslandSceneService {
     }
     for (const { mesh, phase } of anim.pennants) {
       mesh.rotation.y = Math.sin(time * 0.004 + phase) * 0.35;
+    }
+    for (const { sprite, baseY, phase } of anim.damageSigns) {
+      sprite.position.y = baseY + Math.sin(time * 0.0035 + phase) * 0.07;
     }
     for (const puff of anim.smokePuffs) {
       const working = puff.glowKey === undefined ? 1 : (this.glowByKey.get(puff.glowKey)?.level ?? 1);
@@ -1028,12 +1042,7 @@ export class IslandSceneService {
       net: tile.building?.net,
     });
     if (damaged) {
-      // Storm damage: the building leans and a pile of dark debris lies beside it.
-      group.rotation.z = 0.14;
-      const debris = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13), new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 1 }));
-      debris.position.set(0.3, 0.06, 0.28);
-      debris.castShadow = true;
-      group.add(debris);
+      addDamage(group, this.modelAnimations, tile.building?.damagedBy, tile.row * 1.3 + tile.column);
     }
     const baseY = TERRAINS[tile.terrain].height + 0.1;
     const scale = 1 + (level - 1) * 0.08;
@@ -1115,21 +1124,28 @@ export class IslandSceneService {
       frame.position.set(tileMesh.position.x, topY + 0.024, tileMesh.position.z);
       this.placementLayer.add(frame);
 
-      // A marker on a building is a target: red, and high enough to clear the roof.
-      const target = !!tile.building;
-      const heightOffset = target
-        ? 1.5
-        : tile.terrain === 'forest'
-          ? 0.98
-          : tile.terrain === 'mountain' || tile.terrain === 'iron_vein'
-            ? 0.72
-            : 0.36;
+      if (tile.building) {
+        // A crosshair on a building is a target. It lies on top of everything, so no roof or tower hides it.
+        const material = new THREE.SpriteMaterial({ map: getTargetSign() ?? undefined, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+        const sight = new THREE.Sprite(material);
+        sight.scale.set(0.95, 0.95, 1);
+        sight.renderOrder = 9;
+        sight.position.set(tileMesh.position.x, topY + 0.4, tileMesh.position.z);
+        this.placementLayer.add(sight);
+        this.targetSights.push({ sprite: sight, row: tile.row, column: tile.column, phase });
+        return;
+      }
+      const heightOffset = tile.terrain === 'forest'
+        ? 0.98
+        : tile.terrain === 'mountain' || tile.terrain === 'iron_vein'
+          ? 0.72
+          : 0.36;
       const beaconBaseY = topY + heightOffset;
       const beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(target ? 0.24 : 0.115, 0),
+        new THREE.OctahedronGeometry(0.115, 0),
         new THREE.MeshStandardMaterial({
-          color: target ? 0xff4a2e : 0xfff2a8,
-          emissive: target ? 0xff2a10 : 0xf4b63f,
+          color: 0xfff2a8,
+          emissive: 0xf4b63f,
           emissiveIntensity: 0.9,
           roughness: 0.25,
           transparent: true,
@@ -1183,6 +1199,7 @@ export class IslandSceneService {
 
   private clearPlacementMarkers(): void {
     this.placementLayer.traverse((object) => {
+      if (object instanceof THREE.Sprite) object.material.dispose();
       if (!(object instanceof THREE.Mesh)) return;
       object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -1191,6 +1208,7 @@ export class IslandSceneService {
     this.placementLayer.clear();
     this.placementPads.length = 0;
     this.placementBeacons.length = 0;
+    this.targetSights.length = 0;
   }
 
   private clearHoverMarker(): void {
@@ -1251,6 +1269,10 @@ export class IslandSceneService {
     for (const pad of this.placementPads) {
       const material = pad.mesh.material as THREE.MeshBasicMaterial;
       material.opacity = 0.24 + (Math.sin(time * 0.0045 + pad.phase) + 1) * 0.11;
+    }
+    for (const { sprite, phase } of this.targetSights) {
+      const size = 0.95 + Math.sin(time * 0.006 + phase) * 0.1;
+      sprite.scale.set(size, size, 1);
     }
     for (const beacon of this.placementBeacons) {
       const wave = Math.sin(time * 0.0045 + beacon.phase);
@@ -1512,6 +1534,19 @@ export class IslandSceneService {
     this.renderer.setSize(width, height, false);
   }
 
+  /** The crosshair nearest a tap, within a fingertip. The far shore is small on a phone. */
+  private pickTarget(clientX: number, clientY: number): { row: number; column: number } | null {
+    if (!this.canvas || !this.camera) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    let best: { row: number; column: number; distance: number } | null = null;
+    for (const { sprite, row, column } of this.targetSights) {
+      const point = sprite.position.clone().project(this.camera);
+      const distance = Math.hypot(rect.left + (point.x * 0.5 + 0.5) * rect.width - clientX, rect.top + (0.5 - point.y * 0.5) * rect.height - clientY);
+      if (distance < TARGET_REACH && (!best || distance < best.distance)) best = { row, column, distance };
+    }
+    return best;
+  }
+
   private pickTile(clientX: number, clientY: number): { row: number; column: number } | null {
     if (!this.canvas || !this.camera) return null;
     const rect = this.canvas.getBoundingClientRect();
@@ -1554,7 +1589,7 @@ export class IslandSceneService {
 
   private handlePointerUp = (event: PointerEvent): void => {
     if (!this.canvas || !this.camera || Math.hypot(event.clientX - this.lastPointer.x, event.clientY - this.lastPointer.y) > 5) return;
-    const hit = this.pickTile(event.clientX, event.clientY);
+    const hit = this.pickTarget(event.clientX, event.clientY) ?? this.pickTile(event.clientX, event.clientY);
     if (hit) this.onSelect?.(hit.row, hit.column);
   };
 }

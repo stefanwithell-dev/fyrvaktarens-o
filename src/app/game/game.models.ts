@@ -31,11 +31,19 @@ export interface BuildingDefinition {
   veinMultiplier?: number;
 }
 
+/** What damaged a building, and for an attack the seat behind it. 'mirror' is a beam that bounced back on its own sender. */
+export interface DamageSource {
+  cause: 'storm' | 'laser' | 'bomb' | 'mirror';
+  by?: 'player' | 'cpu' | 'cpu2' | 'cpu3';
+}
+
 export interface BuildingInstance {
   type: BuildingType;
   level: number;
   /** Duel mode: storm-damaged buildings produce half until repaired. */
   damaged?: boolean;
+  /** Duel mode: what the latest damage came from. Only says something while the building is damaged. */
+  damagedBy?: DamageSource;
   /** Duel mode: a bridge tile that is not the head of its span. Only the head earns the toll. */
   bridgeTail?: boolean;
   /** Duel mode: laser shots a mirror shield has stopped since dawn. */
