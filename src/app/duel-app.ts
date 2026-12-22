@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, MEND_COST, doomLoss } from './game/duel-data';
 import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
@@ -28,12 +28,13 @@ const INTRO_KEY = 'fyrvaktarens_o_intro_seen';
 
 /** First-time walkthrough. Each step points at one part of the screen. */
 const INTRO_STEPS: { title: string; text: string }[] = [
-  { title: 'Välkommen, fyrvaktare', text: 'Du och CPU tävlar om att först bygga ert fyrtorn till nivå 6. Varje nivå är en etapp, och den som klarar fem etapper först vinner.' },
+  { title: 'Välkommen, fyrvaktare', text: 'Den sista fyren som lyser vinner. Slå ut motståndarnas fyrar och håll din egen stående. Faller din fyr är du ute.' },
   { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
   { title: 'Följ "Nästa steg"', text: 'Uppdraget visar vad nästa fyrnivå kräver. Forskningen görs i ordning, och rundans första forskning kostar ingen handling. Förrådet överst visar vad du sparar till: gult saknas, grönt räcker. Tryck på ett material så ser du vad det behövs till och var det kommer ifrån.' },
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
-  { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör. Fyrtornet och stugan är alltid fredade.' },
+  { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Hela byggnader rakt intill den skyddar den, så skjut bort dem först. Samma sak gäller din: håll grannrutorna bebyggda, res spegelsköldar och laga fyren en gång per dygn. Från dygn 8 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -45,7 +46,7 @@ interface CpuReplay { lines: string[]; spots: (BoardSpot | null)[]; shots: (Atta
 
 const spotKey = (spot: BoardSpot) => spot.row * 100 + spot.column;
 /** Every tile an attack changes. */
-const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ? [shot.shield] : []), ...shot.hits];
+const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ? [shot.shield] : []), ...shot.hits, ...(shot.razed ?? [])];
 
 @Component({
   selector: 'app-root',
@@ -139,7 +140,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     return this.game.cpuSeats(state).map((id, index) => ({
       id, index, name: this.game.seatName(id, state), goal: state.players[id]?.goalIndex ?? 0,
-      level: this.game.lighthouseLevelOf(id), contracts: state.contractsWon[id] ?? 0,
+      level: this.game.lighthouseLevelOf(id), health: this.game.lighthouseHealth(id, state), out: !!state.players[id]?.out, contracts: state.contractsWon[id] ?? 0,
     }));
   });
   /** The CPU log, with the mover's name in front when there are several CPUs. */
@@ -171,6 +172,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private readonly replayBefore = signal<DuelTile[][] | null>(null);
   /** Your own attack while it is on its way, with the board as it was before the hit. */
   private readonly heldShot = signal<{ shot: AttackShot; before: DuelTile[][] } | null>(null);
+  /** True while the attack that ended the match still plays, so the last word waits for it. */
+  readonly endingShot = signal(false);
   private heldTimer?: ReturnType<typeof setTimeout>;
   private impactTimer?: ReturnType<typeof setTimeout>;
   /** A label floating over the tile the CPU just built on. */
@@ -238,7 +241,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   });
   readonly floats = signal<{ id: number; items: FloatingDelta[] } | null>(null);
   private audio?: AudioContext;
-  private previous?: { playerGoal: number; cpuGoal: number; damaged: number; buildings: number; cycle: number; winner: string | null };
+  private previous?: { playerGoal: number; cpuGoal: number; damaged: number; buildings: number; cycle: number; winner: string | null; out: boolean };
   private floatTimer?: ReturnType<typeof setTimeout>;
   readonly placementCount = computed(() => {
     const cardIndex = this.selectedCardIndex();
@@ -425,6 +428,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
     if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
+    if (step === 1 && state.turnNumber >= DOOM_DAY) {
+      const loss = doomLoss(state.turnNumber);
+      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} · nästa gryning ${loss + 1}`, tone: 'storm' };
+      this.scene.playStorm(state.grid.flat().filter((tile) => tile.building?.type === 'lighthouse'), this.reducedMotion());
+      this.playBoom(0.3, true);
+    } else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Domedagsvädret kommer nästa gryning och tar hjärtan från alla fyrar';
     this.showBanner(banner);
   }
   private showBanner(banner: Omit<PhaseBanner, 'id'>): void {
@@ -436,7 +445,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
   private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null): void {
     const state = this.state();
-    if (state.winner) return;
+    if (state.winner) {
+      // The blow that ended the match is worth seeing before the last word.
+      const last = state.lastShot;
+      if (last?.razed || last?.kind === 'landing') this.showOwnShot(last, before);
+      return;
+    }
     const lines = state.cpuLog.length ? this.cpuLines() : [this.game.cpuSeats(state).length > 1 ? 'Datorerna passade.' : 'CPU passade.'];
     const actors = state.cpuLog.length ? lines.map((_, index) => state.cpuActors?.[index] ?? 'cpu') : ['cpu' as const];
     const spots = state.cpuLog.length ? lines.map((_, index) => state.cpuSpots?.[index] ?? null) : [null];
@@ -737,10 +751,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       buildings: tiles.filter((tile) => tile.owner === 'player' && tile.building).length,
       cycle: state.cycleStep,
       winner: state.winner,
+      out: !!state.players.player.out,
     };
     const previous = this.previous;
     this.previous = current;
     if (!previous || !isPlatformBrowser(this.platformId)) return;
+    if (current.out && !previous.out && !current.winner) this.showBanner({ title: 'Din fyr har fallit', sub: 'Du är ute, men kan se hur det går för de andra', tone: 'storm' });
     if (current.winner && !previous.winner) {
       if (current.winner === 'player') this.cue([523, 659, 784, 1047], 0.16, [80, 60, 80, 60, 200]);
       else this.cue([392, 330, 262], 0.22, [300]);
@@ -804,6 +820,22 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
+  /** Your lighthouse: hearts left, hearts at most and the buildings that guard it. */
+  readonly health = computed(() => this.game.lighthouseHealth('player', this.state()));
+  /** The hearts of the lighthouse on the chosen tile. */
+  get selectedHealth() {
+    const tile = this.selectedTileData;
+    return tile.building?.type === 'lighthouse' && tile.owner ? this.game.lighthouseHealth(tile.owner, this.state()) : null;
+  }
+  heartRow({ hearts, most }: { hearts: number; most: number }): string { return '♥'.repeat(hearts) + '♡'.repeat(Math.max(0, most - hearts)); }
+  readonly mendCost = MEND_COST;
+  mendBlocker(): string { return this.game.mendBlocker('player', this.state()); }
+  /** How the match ended, in one line. */
+  finaleText(): string {
+    const { winner } = this.state();
+    if (!winner) return '';
+    return winner === 'player' ? 'Din fyr är den enda som lyser över skärgården.' : `Din fyr har fallit. ${this.game.seatName(winner)} härskar över skärgården.`;
+  }
   /** What damaged a building, and what would have stopped it. */
   damageStory(building: BuildingInstance): string {
     const { cause, by } = building.damagedBy ?? {};
@@ -871,7 +903,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const shielded = weapon === 'laser' && this.game.isShieldedAt(tile.row, tile.column);
     const relayed = shielded && this.game.hasRelay('player', state);
     const stopped = weapon === 'laser' ? shielded && !relayed : !!tile.building.net;
-    const effect = stopped ? (weapon === 'laser' ? 'En spegelsköld stoppar strålen.' : 'Bomnätet stoppar bomben.') : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
+    const health = tile.building.type === 'lighthouse' ? this.game.lighthouseHealth(tile.owner!, state) : null;
+    const strength = weapon === 'laser' && this.game.lighthouseLevelOf('player') >= 6 ? 2 : 1;
+    const hit = health
+      ? health.hearts <= strength ? 'Fyren faller och ägaren är ute!' : `Tar ${strength === 1 ? 'ett hjärta' : 'två hjärtan'}, ${health.hearts - strength} kvar.`
+      : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
+    const effect = stopped ? (weapon === 'laser' ? 'En spegelsköld stoppar strålen.' : 'Bomnätet stoppar bomben.') : hit;
     return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect: relayed ? `${effect} Spegelbåken vinklar strålen förbi skölden.` : effect, stopped };
   });
   weaponBlocker(weapon: DuelWeapon): string { return this.game.weaponBlocker(weapon, 'player', this.state()); }
@@ -926,10 +963,15 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     clearTimeout(this.heldTimer);
     this.heldShot.set({ shot, before });
     this.refreshScene();
+    const impact = this.showShot(shot, 1);
     this.heldTimer = setTimeout(() => {
       this.heldShot.set(null);
       this.refreshScene();
-    }, this.showShot(shot, 1));
+    }, impact);
+    if (this.state().winner) {
+      this.endingShot.set(true);
+      setTimeout(() => this.endingShot.set(false), impact + 2600);
+    }
   }
   /** Draws and sounds an attack. Returns the milliseconds until it hits. */
   private showShot(shot: AttackShot, pace: number): number {

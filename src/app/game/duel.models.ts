@@ -45,6 +45,10 @@ export interface DuelPlayer {
   hits?: { round: number; count: number };
   /** Shots and ships sent in a dygn. The easy computer holds back. */
   attacks?: { turn: number; count: number };
+  /** True once the lighthouse has fallen: the island is gone and the seat plays no more turns. */
+  out?: boolean;
+  /** The dygn the lighthouse was last mended. */
+  mendedTurn?: number;
 }
 
 export type DuelWeapon = 'laser' | 'bomb';
@@ -67,6 +71,8 @@ export interface AttackShot {
   shield?: BoardSpot;
   /** Every tile that took damage. A bridge lies on several. */
   hits: BoardSpot[];
+  /** When a lighthouse fell: every other tile of the island that went with it. */
+  razed?: BoardSpot[];
 }
 
 export interface BoardSpot { row: number; column: number }

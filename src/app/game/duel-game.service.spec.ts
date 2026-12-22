@@ -211,7 +211,7 @@ describe('DuelGameService', () => {
     expect(game.state().grid[5][6].owner).toBe('player');
   });
 
-  it('gates each of the 5 lighthouse upgrades behind research and wins at level 6', () => {
+  it('gates each of the 5 lighthouse upgrades behind research and plays on after level 6', () => {
     game.state.update((state) => {
       state.players.player.resources = { wood: 2000, stone: 2000, iron: 2000, grain: 2000, bread: 2000, tools: 2000, coins: 2000, science: 2000, planks: 2000, glass: 2000, steel: 2000, chemicals: 2000 };
       return state;
@@ -238,8 +238,8 @@ describe('DuelGameService', () => {
     }
     expect(level).toBe(6);
 
-    expect(game.state().winner).toBe('player');
-    expect(game.state().phase).toBe('ended');
+    expect(game.state().winner).toBeNull();
+    expect(game.state().phase).toBe('player');
   });
 
   it('advances through four day turns into the first night', () => {
@@ -634,11 +634,11 @@ describe('DuelGameService', () => {
   it('will not research without the new material, and spends it when it is there', () => {
     game.state.update((state) => {
       Object.assign(state.players.player.techs, { beacon_masonry: true, coastal_navigation: true });
-      Object.assign(state.players.player.resources, { science: 50, planks: 3 });
+      Object.assign(state.players.player.resources, { science: 50, planks: 2 });
       return state;
     });
     expect(game.unlockTech('archiving')).toBe(false);
-    game.state.update((state) => { state.players.player.resources.planks = 5; return state; });
+    game.state.update((state) => { state.players.player.resources.planks = 4; return state; });
     expect(game.unlockTech('archiving')).toBe(true);
     expect(game.player.resources.planks).toBe(1);
   });

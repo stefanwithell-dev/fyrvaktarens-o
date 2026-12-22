@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
-import { chargesLeft, researchAct } from '../game/duel-data';
+import { chargesLeft, researchAct, lighthouseHearts } from '../game/duel-data';
 import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects } from './battle-effects';
 import { waterRoute } from './water-route';
@@ -460,6 +460,7 @@ export class IslandSceneService {
       shield: shot.shield ? lifted(shot.shield, 0.45) : null,
       via: shot.via ? new THREE.Vector3((shot.via.column - this.center) * 1.12, beam ? 0.95 : 0.2, (shot.via.row - this.center) * 1.12) : null,
       hits: shot.hits.map((spot) => lifted(spot, 0.05)),
+      razed: (shot.razed ?? []).map((spot) => lifted(spot, 0.05)),
       route: beam ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
     }, pace, calm);
@@ -1040,6 +1041,7 @@ export class IslandSceneService {
       ...this.placementOnRing(tile, type),
       ...(this.latestState ? { act: this.actOf(this.latestState, tile), charges: this.chargesOf(this.latestState, tile) } : {}),
       net: tile.building?.net,
+      ...(type === 'lighthouse' ? { hearts: this.heartsOf(tile) } : {}),
     });
     if (damaged) {
       addDamage(group, this.modelAnimations, tile.building?.damagedBy, tile.row * 1.3 + tile.column);
@@ -1283,7 +1285,17 @@ export class IslandSceneService {
 
   private computeGridSignature(state: SceneState): string {
     const cycle = 'cycleStep' in state ? state.cycleStep : state.day;
-    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${this.buildingSignature(state, tile)}:${tile.building.net ?? 0}:${this.chargesOf(state, tile)}` : tile.terrain}`).join(',')).join(';')}`;
+    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${this.buildingSignature(state, tile)}:${tile.building.net ?? 0}:${this.heartsOf(tile)?.left ?? ''}:${this.chargesOf(state, tile)}` : tile.terrain}`).join(',')).join(';')}`;
+  }
+
+  /** A lighthouse's hearts, once anyone at the table can be shot at. */
+  private heartsOf(tile: IslandTile): { left: number; most: number } | undefined {
+    const state = this.latestState;
+    const building = tile.building;
+    if (building?.type !== 'lighthouse' || !state || !('players' in state)) return undefined;
+    if (!building.wounds && !state.seats.some((seat) => state.players[seat]?.techs.beacon_laser)) return undefined;
+    const most = lighthouseHearts(building.level);
+    return { left: Math.max(0, most - (building.wounds ?? 0)), most };
   }
 
   /** What makes a building look new. A change starts a small construction scene. */

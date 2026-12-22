@@ -13,6 +13,8 @@ export interface BattleShot {
   /** The islet station that took part: a mirror for the beam, or mines for the ship. */
   via: THREE.Vector3 | null;
   hits: THREE.Vector3[];
+  /** The rest of an island whose lighthouse fell. */
+  razed?: THREE.Vector3[];
   /** The ship's way over the water, from its harbour to the target. */
   route: THREE.Vector3[];
   color: number;
@@ -71,9 +73,11 @@ export class BattleEffects {
 
   /** Plays an attack and returns how many milliseconds pass before the board should show the damage. */
   play(shot: BattleShot, pace = 1, calm = false): number {
-    if (shot.kind === 'laser') return this.playLaser(shot, pace, calm);
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
-    return this.playLanding(shot, pace, calm);
+    const impact = shot.kind === 'laser' ? this.playLaser(shot, pace, calm) : this.playLanding(shot, pace, calm);
+    // A fallen lighthouse takes its island with it. A few blasts are enough to see it, and a phone can draw them.
+    (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
+    return impact;
   }
 
   /** Lightning strikes the given places, one after the other. */

@@ -241,12 +241,13 @@ export class GameRoom extends DurableObject<Env> {
       room.movesThisTurn = 0;
       const seat = room.seats[room.turn];
       const gone = seat.goneSince !== null && Date.now() - seat.goneSince >= LIMITS.dropSeconds * 1000;
-      if (seat.kind !== 'cpu' && !gone) {
+      const out = engine.out?.(room.game, room.turn) ?? false;
+      if (seat.kind !== 'cpu' && !gone && !out) {
         const limit = seat.goneSince !== null ? seat.goneSince + LIMITS.dropSeconds * 1000 : Infinity;
         room.turnDeadline = Math.min(Date.now() + LIMITS.turnSeconds * 1000, limit);
         return;
       }
-      engine.endTurn(room.game, room.turn, seat.kind === 'cpu' ? 'cpu' : 'timeout');
+      engine.endTurn(room.game, room.turn, seat.kind === 'cpu' || out ? 'cpu' : 'timeout');
       if (this.checkWinner(room, engine)) return;
       this.advance(room);
     }

@@ -15,6 +15,8 @@ export interface RoomEngine<S = unknown, A = unknown> {
   /** Ends the seat's turn. Except for 'done', the computer plays the turn (or what is left of it) first. */
   endTurn(state: S, seat: number, mode: TurnEnd, discards?: number[]): void;
   winner(state: S): number | null;
+  /** True for a seat that has been knocked out. Its turns pass at once. */
+  out?(state: S, seat: number): boolean;
   /** What one seat may see. Hides other seats' cards. */
   view(state: S, seat: number | null): unknown;
 }
