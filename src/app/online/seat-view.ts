@@ -63,6 +63,8 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
     const tiles = row.map((tile) => {
       const next: DuelTile = { ...tile, building: tile.building ? { ...tile.building } : null, owner: seat(tile.owner), column: column(tile.column) };
       if (tile.home) next.home = seat(tile.home)!;
+      const source = next.building?.damagedBy;
+      if (source?.by) next.building!.damagedBy = { ...source, by: seat(source.by)! };
       if (map.mirrored && tile.zone !== 'canal' && (tile.zone === 'player_half' || tile.zone === 'cpu_half')) {
         next.zone = tile.zone === 'player_half' ? 'cpu_half' : 'player_half';
       }

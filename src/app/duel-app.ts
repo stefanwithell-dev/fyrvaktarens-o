@@ -424,6 +424,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       : { title: 'Natt 2', sub: 'Sista nattrundan innan gryningen', tone: 'night' };
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
+    if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
+    this.showBanner(banner);
+  }
+  private showBanner(banner: Omit<PhaseBanner, 'id'>): void {
     this.banner.set({ id: Date.now(), ...banner });
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => this.banner.set(null), 1700);
@@ -443,7 +447,22 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.heldShot.set(ownLanding && { shot: ownLanding, before });
     this.replay.set({ lines, spots, shots, actors, shown: 0, tempo: state.cpuTempo });
     this.refreshScene();
-    this.replayTimer = setTimeout(() => this.stepReplay(), 650 * this.replayPace());
+    this.replayTimer = setTimeout(() => this.stepReplay(), this.showStorm(before) + 650 * this.replayPace());
+  }
+  /** Shows what the storm did to your buildings as the round ended. Returns the milliseconds it takes. */
+  private showStorm(before: DuelTile[][]): number {
+    const struck = this.state().grid.flat().filter((tile) => tile.owner === 'player' && tile.building?.damaged && tile.building.damagedBy?.cause === 'storm'
+      && !before[tile.row][tile.column].building?.damaged);
+    if (!struck.length) return 0;
+    const names = struck.map((tile) => this.buildingName(tile.building!));
+    this.scene.playStorm(struck, this.reducedMotion());
+    this.playBoom(0.3, true);
+    this.showBanner({
+      title: 'Stormen slog till',
+      sub: `${names.length > 2 ? `${names.length} byggnader` : names.join(' och ')} skadades utanför fyrens ljus`,
+      tone: 'storm',
+    });
+    return 1900;
   }
   private stepReplay(): void {
     const current = this.replay();
@@ -486,7 +505,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return count > 2 ? 0.5 : count > 1 ? 0.65 : 1;
   }
   finishReplay(): void {
-    if (!this.replay()) return;
+    const run = this.replay();
+    if (!run) return;
+    // Skipping the replay still shows the last beam, or it would only be seen as damage out of nowhere.
+    const skippedLaser = run.shots.slice(run.shown).filter((shot) => shot?.kind === 'laser').at(-1);
     clearTimeout(this.replayTimer);
     clearTimeout(this.impactTimer);
     this.replay.set(null);
@@ -495,12 +517,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.refreshScene();
     // Your own bomb ship arrives when your turn begins.
     const held = this.heldShot();
-    if (!held) {
+    if (!held && !skippedLaser) {
       this.showPhaseBanner();
       return;
     }
     // Let it be seen before the banner covers the board.
-    this.showOwnShot(held.shot, held.before);
+    if (skippedLaser) this.showShot(skippedLaser, 1);
+    if (held) this.showOwnShot(held.shot, held.before);
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => this.showPhaseBanner(), 1900);
   }
@@ -521,6 +544,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
         this.scenesSeen.add(act);
         this.playScene(act);
         return;
+      }
+      const weapon = this.weapons.find((entry) => entry.tech === key);
+      if (weapon) {
+        // The panel covers the board where the new button has just appeared.
+        this.dockOpen.set(false);
+        this.showBanner({ title: weapon.key === 'laser' ? 'Fyrlasern är din' : 'Bombskeppen är dina', sub: weapon.intro, tone: 'dusk' });
       }
     }
     this.refreshScene();
@@ -775,6 +804,28 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
+  /** What damaged a building, and what would have stopped it. */
+  damageStory(building: BuildingInstance): string {
+    const { cause, by } = building.damagedBy ?? {};
+    const who = by && by !== 'player' ? `${this.game.seatName(by)}:s` : 'Din';
+    if (cause === 'storm') return 'Stormen slog ner här natt 2, för byggnaden låg utanför fyrens ljus. Höj fyrtornet så att ljuset når hit, eller forska Stormfångare.';
+    if (cause === 'laser') return `${who} fyrlaser träffade den. En laddad spegelsköld i närheten stoppar strålen.`;
+    if (cause === 'bomb') return `${who === 'Din' ? 'Ditt' : who} bombskepp träffade den. ${building.type === 'harbor' ? 'Ett bomnät stoppar nästa.' : 'En minstation på en holme sänker nästa.'}`;
+    if (cause === 'mirror') return 'En laserstråle studsade på en prismasköld och träffade den som sköt.';
+    return 'Den skadades i en storm eller ett anfall.';
+  }
+  /** Opens your damaged buildings one at a time, so they can be repaired. */
+  showDamaged(): void {
+    const damaged = this.game.damagedBuildings();
+    if (!damaged.length) return;
+    const { row, column } = this.selectedTile();
+    const current = damaged.findIndex((tile) => tile.row === row && tile.column === column);
+    const next = damaged[(current + 1) % damaged.length];
+    this.selectedCardIndex.set(null);
+    this.dockOpen.set(false);
+    this.selectedTile.set({ row: next.row, column: next.column });
+    this.tileSheetOpen.set(true);
+  }
   repair(): void {
     const { row, column } = this.selectedTile();
     if (this.game.repairAt(row, column)) {
@@ -791,9 +842,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly aimTarget = signal<{ row: number; column: number } | null>(null);
   /** Why the building tapped last cannot be hit. */
   readonly aimNote = signal('');
-  readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; note: string }[] = [
-    { key: 'laser', tech: 'beacon_laser', icon: '☀', note: 'Skjuter direkt, i skymning och natt. Ett skott per runda.' },
-    { key: 'bomb', tech: 'bomb_ship', icon: '✹', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
+  readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; note: string; intro: string }[] = [
+    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Ett skott per runda.' },
+    { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
   ];
   /** The arms race starts for you when anyone at the table can shield themselves. */
   readonly armsOpen = computed(() => Object.values(this.state().players).some((player) => player.techs.mirror_shield));
@@ -824,6 +875,21 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect: relayed ? `${effect} Spegelbåken vinklar strålen förbi skölden.` : effect, stopped };
   });
   weaponBlocker(weapon: DuelWeapon): string { return this.game.weaponBlocker(weapon, 'player', this.state()); }
+  /** Why the weapon has nothing to do right now, counting that every rival may still be off limits. */
+  weaponReason(weapon: DuelWeapon): string {
+    const state = this.state();
+    const blocker = this.weaponBlocker(weapon);
+    if (blocker) return blocker;
+    if (state.grid.flat().some((tile) => !this.game.targetBlocker(weapon, tile.row, tile.column, 'player', state))) return '';
+    return this.rivals().some((rival) => state.players[rival.id]?.techs.mirror_shield)
+      ? 'Det finns inget att sikta på just nu.' : 'Motståndarna är fredade tills de har forskat Spegelsköld.';
+  }
+  /** The weapon button on the board: starts aiming, or says what is missing. */
+  useWeapon(weapon: DuelWeapon): void {
+    const reason = this.weaponReason(weapon);
+    if (reason) this.showBanner({ title: this.weapons.find((entry) => entry.key === weapon)!.label, sub: reason, tone: 'dusk' });
+    else this.startAiming(weapon);
+  }
   netBlocker(row: number, column: number): string { return this.game.netBlocker(row, column, 'player', this.state()); }
   canTarget(weapon: DuelWeapon): boolean {
     const { row, column } = this.selectedTile();

@@ -44,6 +44,22 @@ describe('weapons and defences', () => {
     expect(game.state().grid[2][8].owner).toBeNull();
   });
 
+  it('remembers what damaged a building, and from whose hand', () => {
+    game.fireLaser(2, 8);
+    expect(at(2, 8)?.damagedBy).toEqual({ cause: 'laser', by: 'player' });
+    // The other person online sees the shot as coming from the rival across the canal.
+    const local = toLocalState(game.state(), seatMap(['player', 'cpu'], 1, 'duel'), ['Ada', 'Bo']);
+    expect(local.grid[2][1].building?.damagedBy).toEqual({ cause: 'laser', by: 'cpu' });
+
+    change((state) => {
+      Object.assign(state, { cycleStep: 6, turnNumber: 3 });
+      state.players.player.techs = {};
+    });
+    put(9, 0, 'woodcutter', 'player');
+    game.endTurn();
+    expect(at(9, 0)).toMatchObject({ damaged: true, damagedBy: { cause: 'storm' } });
+  });
+
   it('spares the lighthouse, the cottage and anyone without the shield research', () => {
     expect(game.fireLaser(5, 8)).toBe(false);
     expect(game.fireLaser(5, 7)).toBe(false);
