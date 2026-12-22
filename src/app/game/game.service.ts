@@ -279,7 +279,7 @@ export class GameService {
     return {
       day, stars, elapsedSeconds: 0, weatherIndex: 0, weatherTimer: 240, techs,
       goalIndex: 0, shipsFulfilled: 0,
-      resources: { wood: 45 + stars * 8, stone: 25 + stars * 5, iron: 5, grain: 12, bread: 6, tools: 2, coins: 20 + stars * 10, science: 10 },
+      resources: { wood: 45 + stars * 8, stone: 25 + stars * 5, iron: 5, grain: 12, bread: 6, tools: 2, coins: 20 + stars * 10, science: 10, planks: 0, glass: 0, steel: 0, chemicals: 0 },
       grid: this.generateGrid(),
       hand: Array.from({ length: HAND_SIZE }, () => this.drawCard(techs)),
       ships: [this.createShipOrder(), this.createShipOrder()],

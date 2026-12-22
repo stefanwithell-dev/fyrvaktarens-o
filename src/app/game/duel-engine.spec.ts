@@ -26,7 +26,7 @@ describe('duelEngine (online)', () => {
 
   it('lets any seat a person plays make moves, and refuses a bad move without changing the game', () => {
     const game = duelEngine.create(4, 1, [0, 2]);
-    game.duel.players.cpu2!.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+    game.duel.players.cpu2!.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
     const before = JSON.stringify(game);
     expect(duelEngine.apply(game, 2, { type: 'research', tech: 'nonsense' as never })).toBeTruthy();
     expect(duelEngine.apply(game, 2, { type: 'build', row: 0, column: 0, card: 0 })).toBeTruthy();

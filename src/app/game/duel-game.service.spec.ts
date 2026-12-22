@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DIFFICULTIES, DUEL_SAVE_KEY } from './duel-data';
+import { DIFFICULTIES, DUEL_BUILDINGS, DUEL_SAVE_KEY, DUEL_TECHS, LIGHTHOUSE_UPGRADE_TECHS, REFINED_SOURCES, TECH_CHAIN, buildingForm } from './duel-data';
 import { DuelGameService } from './duel-game.service';
 
 describe('DuelGameService', () => {
@@ -39,7 +39,7 @@ describe('DuelGameService', () => {
     const state = game.state();
     expect(state.cpuSpots).toHaveLength(state.cpuLog.length);
     state.cpuLog.forEach((line, index) => {
-      if (line.startsWith('Byggde') || line.startsWith('Uppgraderade')) expect(state.cpuSpots?.[index]).not.toBeNull();
+      if (line.startsWith('Byggde') || line.includes(' blev ')) expect(state.cpuSpots?.[index]).not.toBeNull();
     });
     const woodNow = game.buildingOutput(5, 2).wood ?? 0;
     expect(game.nextLevelOutput(5, 2).wood ?? 0).toBeGreaterThan(woodNow);
@@ -84,7 +84,7 @@ describe('DuelGameService', () => {
   });
 
   it('posts a royal contract at dawn of dygn 3 that only the first deliverer wins', () => {
-    const rich = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+    const rich = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
     game.state.update((state) => { state.turnNumber = 2; state.cycleStep = 6; return { ...state }; });
     expect(game.state().contract).toBeNull();
     game.endTurn();
@@ -103,7 +103,7 @@ describe('DuelGameService', () => {
   it('lets a player claim a free canal islet from the shore without a die roll', () => {
     game.state.update((state) => {
       state.turnNumber = 2;
-      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
       return { ...state };
     });
     expect(game.isletBlocker(0)).toContain('kanalen');
@@ -122,7 +122,7 @@ describe('DuelGameService', () => {
   it('settles an attack on a held islet with a four-sided die and charges the cost either way', () => {
     game.state.update((state) => {
       state.turnNumber = 2;
-      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
       state.grid[3][3].building = { type: 'woodcutter', level: 1 };
       state.grid[3][3].owner = 'player';
       state.islets[0].owner = 'cpu';
@@ -146,7 +146,7 @@ describe('DuelGameService', () => {
   it('keeps bridges off the islet rows', () => {
     game.state.update((state) => {
       state.players.player.techs.border_expedition = true;
-      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+      state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
       state.grid[4][0].building = { type: 'smithy', level: 1 };
       state.grid[4][0].owner = 'player';
       for (const row of [2, 3]) { state.grid[row][3].building = { type: 'woodcutter', level: 1 }; state.grid[row][3].owner = 'player'; }
@@ -158,7 +158,7 @@ describe('DuelGameService', () => {
 
   it('requires orthogonal adjacency, a smithy, and research before bridges can cross the canal', () => {
     game.state.update((state) => {
-      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       state.players.player.hand[0].buildingType = 'woodcutter';
       return state;
     });
@@ -179,13 +179,13 @@ describe('DuelGameService', () => {
     expect(game.canBuildTypeAt(5, 6, 'woodcutter', 'player')).toBe(false);
 
     // Research Brobygge -> still cannot build bridge without a Smithy
+    for (const tech of TECH_CHAIN.slice(0, TECH_CHAIN.indexOf('border_expedition'))) game.player.techs[tech] = true;
     expect(game.unlockTech('border_expedition')).toBe(true);
     const bridgeIndex = game.player.hand.findIndex((card) => card.buildingType === 'bridge');
     expect(bridgeIndex).toBeGreaterThanOrEqual(0);
     expect(game.canBuildAt(5, 4, bridgeIndex)).toBe(false);
 
-    // Unlock iron_smelting and build a Smithy on (4,2) (adjacent to cottage 5,2)
-    expect(game.unlockTech('iron_smelting')).toBe(true);
+    // Build a Smithy on (4,2) (adjacent to cottage 5,2)
     game.state.update((state) => {
       state.players.player.actionsRemaining = 3;
       state.players.player.hand[1].buildingType = 'smithy';
@@ -213,7 +213,7 @@ describe('DuelGameService', () => {
 
   it('gates each of the 5 lighthouse upgrades behind research and wins at level 6', () => {
     game.state.update((state) => {
-      state.players.player.resources = { wood: 500, stone: 500, iron: 500, grain: 500, bread: 500, tools: 500, coins: 500, science: 500 };
+      state.players.player.resources = { wood: 500, stone: 500, iron: 500, grain: 500, bread: 500, tools: 500, coins: 500, science: 500, planks: 500, glass: 500, steel: 500, chemicals: 500 };
       return state;
     });
 
@@ -221,23 +221,22 @@ describe('DuelGameService', () => {
     expect(game.canUpgradeAt(5, 1)).toBe(false);
     expect(game.upgradeAt(5, 1)).toBe(false);
 
-    const sequence: ('beacon_masonry' | 'iron_smelting' | 'archiving' | 'oil_lamps' | 'grand_beacon')[] = [
-      'beacon_masonry',
-      'iron_smelting',
-      'archiving',
-      'oil_lamps',
-      'grand_beacon',
-    ];
-    sequence.forEach((tech, idx) => {
+    const levels = Object.values(LIGHTHOUSE_UPGRADE_TECHS);
+    let level = 1;
+    for (const tech of TECH_CHAIN) {
       game.state.update((state) => {
         state.players.player.actionsRemaining = 3;
         return state;
       });
+      expect(game.canUpgradeAt(5, 1)).toBe(false);
       expect(game.unlockTech(tech)).toBe(true);
+      if (!levels.includes(tech)) continue;
       expect(game.upgradeAt(5, 1)).toBe(true);
-      expect(game.state().grid[5][1].building?.level).toBe(idx + 2);
-      expect(game.player.goalIndex).toBe(idx + 1);
-    });
+      level += 1;
+      expect(game.state().grid[5][1].building?.level).toBe(level);
+      expect(game.player.goalIndex).toBe(level - 1);
+    }
+    expect(level).toBe(6);
 
     expect(game.state().winner).toBe('player');
     expect(game.state().phase).toBe('ended');
@@ -251,17 +250,49 @@ describe('DuelGameService', () => {
     expect(game.player.actionsRemaining).toBe(3);
   });
 
-  it('charges one action for research and rejects a fourth action', () => {
+  it('researches in order, the first each round for free and the rest for one action', () => {
     game.state.update((state) => {
-      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       return state;
     });
 
-    expect(game.unlockTech('iron_smelting')).toBe(true);
-    expect(game.unlockTech('archiving')).toBe(true);
-    expect(game.unlockTech('border_expedition')).toBe(true);
+    expect(game.unlockTech('iron_smelting')).toBe(false);
+    expect(game.nextResearch()).toMatchObject({ key: TECH_CHAIN[0], free: true });
+    expect(game.unlockTech(TECH_CHAIN[0])).toBe(true);
+    expect(game.player.actionsRemaining).toBe(3);
+    expect(game.nextResearch()).toMatchObject({ key: TECH_CHAIN[1], free: false });
+    for (const tech of TECH_CHAIN.slice(1, 4)) expect(game.unlockTech(tech)).toBe(true);
     expect(game.player.actionsRemaining).toBe(0);
-    expect(game.unlockTech('deep_veins')).toBe(false);
+    expect(game.unlockTech(TECH_CHAIN[4])).toBe(false);
+
+    game.endTurn();
+    game.state.update((state) => { state.players.player.actionsRemaining = 0; state.players.player.resources.science = 200; return state; });
+    expect(game.unlockTech(TECH_CHAIN[4])).toBe(true);
+  });
+
+  it('gives an extra action at dawn with the coffee machine, and keeps storms off with the storm catcher', () => {
+    game.state.update((state) => {
+      state.turnNumber = 3;
+      state.cycleStep = 6;
+      state.players.player.techs = { storm_catcher: true, coffee_machine: true };
+      state.grid[0][0].building = { type: 'woodcutter', level: 1 };
+      state.grid[0][0].owner = 'player';
+      return state;
+    });
+    game.endTurn();
+    expect(game.state().grid[0][0].building?.damaged).toBeFalsy();
+    expect(game.state().cycleStep).toBe(1);
+    expect(game.player.actionsRemaining).toBe(4);
+    game.endTurn();
+    expect(game.player.actionsRemaining).toBe(3);
+  });
+
+  it('fills in the skipped steps of a match saved before research became a chain', () => {
+    game.state.update((state) => { state.players.player.techs = { beacon_masonry: true, iron_smelting: true }; return state; });
+    localStorage.setItem(DUEL_SAVE_KEY, JSON.stringify(game.state()));
+    const loaded = new DuelGameService();
+    expect(Object.keys(loaded.player.techs).sort()).toEqual(TECH_CHAIN.slice(0, TECH_CHAIN.indexOf('iron_smelting') + 1).sort());
+    expect(loaded.nextResearch()?.key).toBe('border_expedition');
   });
 
   it('allows discarding 1 or 2 cards at end of round and draws replacements next round', () => {
@@ -282,7 +313,7 @@ describe('DuelGameService', () => {
     expect(game.isProtectedAt(5, 2)).toBe(true);
     game.state.update((state) => {
       state.cycleStep = 5;
-      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       // Build adjacent chain out to column 0, row 3 (distance 2 from lighthouse at 5,1)
       state.grid[4][1].building = { type: 'woodcutter', level: 1 };
       state.grid[4][1].owner = 'player';
@@ -317,7 +348,7 @@ describe('DuelGameService', () => {
     game.state.update((state) => {
       state.turnNumber = 3;
       state.cycleStep = 6;
-      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       state.grid[0][0].building = { type: 'woodcutter', level: 1 };
       state.grid[0][0].owner = 'player';
       return state;
@@ -337,8 +368,9 @@ describe('DuelGameService', () => {
   it('describes the next lighthouse step with research and upgrade requirements', () => {
     const step = game.nextStep();
     expect(step?.level).toBe(2);
-    expect(step?.tech).toBe('beacon_masonry');
     expect(step?.techDone).toBe(false);
+    expect(step?.techsLeft).toBe(1);
+    expect(game.nextResearch()?.key).toBe('beacon_masonry');
     expect(step?.upgradeCost.map((item) => item.key)).toEqual(['wood', 'stone', 'coins']);
   });
 
@@ -366,7 +398,7 @@ describe('DuelGameService', () => {
       state.grid[0][8].building = { type: 'lighthouse', level: 1 };
       state.grid[0][7].owner = 'cpu2';
       state.grid[0][7].building = { type: 'cottage', level: 1 };
-      state.players.cpu2.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.cpu2.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       return state;
     });
     expect(game.seatName('cpu')).toBe('CPU 1');
@@ -426,7 +458,7 @@ describe('DuelGameService', () => {
       game.startNewMatch('normal', 4);
       game.state.update((state) => {
         state.players.player.techs.border_expedition = true;
-        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
         // A smithy and a row of buildings out to the canal arm north of the human's wedge.
         const home = game.homeTile(state);
         for (let row = home.row - 1; row >= 9; row -= 1) state.grid[row][home.column] = { ...state.grid[row][home.column], owner: 'player', building: { type: 'smithy', level: 1 } };
@@ -475,7 +507,7 @@ describe('DuelGameService', () => {
       game.startNewMatch('normal', 4);
       game.state.update((state) => {
         state.turnNumber = 3;
-        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300 };
+        state.players.player.resources = { wood: 300, stone: 300, iron: 300, grain: 300, bread: 300, tools: 300, coins: 300, science: 300, planks: 300, glass: 300, steel: 300, chemicals: 300 };
         // The human's wedge is the lower-left quarter; its inner corner faces the centre at (9, 6).
         state.grid[9][6] = { ...state.grid[9][6], owner: 'player', building: { type: 'woodcutter', level: 1 } };
         state.grid[9][5] = { ...state.grid[9][5], owner: 'player', building: { type: 'woodcutter', level: 1 } };
@@ -523,7 +555,7 @@ describe('DuelGameService', () => {
 
   it('undoes the latest player action within the turn and forgets history when the turn ends', () => {
     game.state.update((state) => {
-      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200 };
+      state.players.player.resources = { wood: 200, stone: 200, iron: 200, grain: 200, bread: 200, tools: 200, coins: 200, science: 200, planks: 200, glass: 200, steel: 200, chemicals: 200 };
       return state;
     });
     expect(game.unlockTech('beacon_masonry')).toBe(true);
@@ -533,7 +565,7 @@ describe('DuelGameService', () => {
     expect(game.undo()).toBe(true);
     expect(game.state().grid[5][1].building?.level).toBe(1);
     expect(game.player.techs.beacon_masonry).toBe(true);
-    expect(game.player.actionsRemaining).toBe(2);
+    expect(game.player.actionsRemaining).toBe(3);
 
     game.endTurn();
     expect(game.undoCount()).toBe(0);
@@ -570,5 +602,56 @@ describe('DuelGameService', () => {
       game.applyOnline(serverState(total), true);
       expect(game.state().cpuLog).toEqual([`Drag ${total - 3}.`, `Drag ${total - 2}.`, `Drag ${total - 1}.`]);
     }
+  });
+
+  it('turns an upgraded building into a new kind that delivers a new material', () => {
+    game.state.update((state) => {
+      state.grid[5][3].building = { type: 'woodcutter', level: 1 };
+      state.grid[5][3].owner = 'player';
+      return state;
+    });
+    expect(game.buildingOutput(5, 3)).toEqual({ wood: 9 });
+    expect(game.nextLevelOutput(5, 3)).toEqual({ wood: 9, planks: 4 });
+    expect(game.upgradeAt(5, 3)).toBe(true);
+    expect(game.status()).toBe('Skogshuggare blev Sågverk.');
+    expect(game.buildingOutput(5, 3)).toEqual({ wood: 9, planks: 4 });
+    expect(game.forecast().planks).toBe(4);
+  });
+
+  it('asks every research step only for materials that can be made by then', () => {
+    for (const [index, key] of TECH_CHAIN.entries()) {
+      const done = TECH_CHAIN.slice(0, index);
+      for (const material of Object.keys(DUEL_TECHS[key].cost) as (keyof typeof REFINED_SOURCES)[]) {
+        const source = REFINED_SOURCES[material];
+        if (!source) continue;
+        const required = DUEL_BUILDINGS[source].requiresTech;
+        expect(!required || done.includes(required), `${key} needs ${material}`).toBe(true);
+        expect(buildingForm(source, 2).produces[material]).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('will not research without the new material, and spends it when it is there', () => {
+    game.state.update((state) => {
+      Object.assign(state.players.player.techs, { beacon_masonry: true, coastal_navigation: true });
+      Object.assign(state.players.player.resources, { science: 50, planks: 3 });
+      return state;
+    });
+    expect(game.unlockTech('archiving')).toBe(false);
+    game.state.update((state) => { state.players.player.resources.planks = 5; return state; });
+    expect(game.unlockTech('archiving')).toBe(true);
+    expect(game.player.resources.planks).toBe(1);
+  });
+
+  it('opens matches saved before the new materials with none of them in store', () => {
+    const old = structuredClone(game.state());
+    for (const player of Object.values(old.players)) {
+      for (const key of ['planks', 'glass', 'steel', 'chemicals'] as const) delete (player.resources as Partial<typeof player.resources>)[key];
+    }
+    localStorage.setItem(DUEL_SAVE_KEY, JSON.stringify(old));
+    const reopened = new DuelGameService();
+    expect(reopened.player.resources).toMatchObject({ wood: old.players.player.resources.wood, planks: 0, glass: 0, steel: 0, chemicals: 0 });
+    reopened.endTurn();
+    expect(Object.values(reopened.player.resources).every(Number.isFinite)).toBe(true);
   });
 });

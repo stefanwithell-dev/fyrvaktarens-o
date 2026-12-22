@@ -16,14 +16,26 @@
     </div>
   </div>
 
-  <nav class="resource-bar" aria-label="Dina resurser">
-    @for (resource of resourceRows; track resource[0]) {
-      <div class="res" [class.res-needed]="neededResources().has(resource[0])" [attr.title]="resource[1].name + (neededResources().has(resource[0]) ? ' · behövs för nästa fyrsteg' : '')">
-        <span class="res-token" [style.--token]="resource[1].color" aria-hidden="true">{{ resourceGlyph(resource[0]) }}</span>
-        <span class="res-copy"><b>{{ formatNumber(player.resources[resource[0]]) }}</b>
-          @if (forecastLabel(resource[0]); as delta) {<small [class.neg]="forecast()[resource[0]] < 0">{{ delta }}</small>}</span>
-        <span class="sr-only">{{ resource[1].name }}</span>
-        @if (floatFor(resource[0]); as float) {@for (run of [floats()!.id]; track run) {<span class="float-chip" [class.float-negative]="float.negative" aria-hidden="true">{{ float.label }}</span>}}
+  <nav class="resource-bar" aria-label="Ditt förråd">
+    @for (key of resourceRows; track key) {
+      @let goal = savingGoals().get(key);
+      <button type="button" class="res" [class.res-needed]="goal && goal.have < goal.need" [class.res-met]="goal && goal.have >= goal.need" [class.res-none]="!goal && player.resources[key] < 0.1"
+        [class.res-open]="openResource() === key" [title]="resourceName(key)" [attr.aria-expanded]="openResource() === key" (click)="toggleResource(key)">
+        <app-resource-icon [key]="key" />
+        <span class="res-copy"><span class="res-amount"><b>{{ formatNumber(player.resources[key]) }}</b>@if (goal) {<em>/{{ goal.need }}</em>}</span>
+          <small [class.neg]="forecast()[key] < 0">{{ forecastLabel(key) || resourceName(key) }}</small></span>
+        @if (goal) {<i class="res-meter"><i [style.width.%]="progress(goal)"></i></i>}
+        <span class="sr-only">{{ resourceName(key) }}</span>
+        @if (floatFor(key); as float) {@for (run of [floats()!.id]; track run) {<span class="float-chip" [class.float-negative]="float.negative" aria-hidden="true">{{ float.label }}</span>}}
+      </button>
+    }
+    @if (openResource(); as key) {
+      <div class="res-info frame" role="status">
+        <app-resource-icon [key]="key" />
+        <div><strong>{{ resourceName(key) }}</strong>
+          @if (savingGoals().get(key); as goal) {<p>Sparas till @for (use of goal.uses; track use.label; let last = $last) {<b>{{ use.label }}</b> ({{ use.need }}){{ last ? '.' : ' och ' }}}</p>} @else {<p>Behövs inte till nästa forskning eller fyrnivå.</p>}
+          <p class="muted">Kommer från @for (source of sourcesOf(key); track source.name; let last = $last) {{{ source.name }}{{ source.from ? ' (' + source.from + ')' : '' }}{{ last ? '.' : ', ' }}}</p></div>
+        <button type="button" class="round-icon" aria-label="Stäng" (click)="openResource.set(null)">✕</button>
       </div>
     }
   </nav>
@@ -47,24 +59,29 @@
 <aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen()" aria-label="Nästa steg">
   @if (nextStep(); as step) {
     <button type="button" class="quest-head" [attr.aria-expanded]="questOpen()" (click)="toggleQuest()" title="Visa eller dölj uppdraget"><span class="kicker">Uppdrag · etapp {{ player.goalIndex + 1 }} / 5<i class="fold" aria-hidden="true">{{ questOpen() ? '▴' : '▾' }}</i></span><h2>Fyrtorn nivå {{ step.level }}</h2></button>
-    @if (step.tech && !step.techDone) {
-      <div class="quest-step">
-        <div class="quest-title"><span class="check">1</span>Forska {{ researchName(step.tech) }}</div>
-        @for (item of step.techCost; track item.key) {<div class="meter" [class.met]="item.have >= item.need"><span>{{ resourceName(item.key) }}</span><i><b [style.width.%]="progress(item)"></b></i><em>{{ formatNumber(item.have) }}/{{ item.need }}</em></div>}
-        <button type="button" class="btn btn-gold btn-small" [disabled]="!requirementsMet(step.techCost) || player.actionsRemaining === 0" (click)="research(step.tech)">Forska · 1 HP</button>
-      </div>
-    }
+    <ng-template #researchStep>
+      @if (nextResearch(); as upcoming) {
+        <div class="quest-step">
+          <div class="quest-title"><span class="check">✧</span>Forska {{ researchName(upcoming.key) }}</div>
+          @for (item of upcoming.cost; track item.key) {<div class="meter" [class.met]="item.have >= item.need"><span><app-resource-icon [key]="item.key" />{{ resourceName(item.key) }}</span><i><b [style.width.%]="progress(item)"></b></i><em>{{ formatNumber(item.have) }}/{{ item.need }}</em></div>}
+          @if (step.techsLeft > 1) {<p class="hint">{{ step.techsLeft }} forskningar kvar till nivå {{ step.level }}.</p>}
+          <button type="button" class="btn btn-gold btn-small" [disabled]="!canResearch()" (click)="research(upcoming.key)">Forska · {{ upcoming.free ? '0 HP' : '1 HP' }}</button>
+        </div>
+      }
+    </ng-template>
+    @if (!step.techDone) {<ng-container [ngTemplateOutlet]="researchStep" />}
     <div class="quest-step" [class.locked]="!step.techDone">
-      <div class="quest-title"><span class="check">{{ step.tech && !step.techDone ? 2 : 1 }}</span>Uppgradera fyrtornet</div>
-      @for (item of step.upgradeCost; track item.key) {<div class="meter" [class.met]="item.have >= item.need"><span>{{ resourceName(item.key) }}</span><i><b [style.width.%]="progress(item)"></b></i><em>{{ formatNumber(item.have) }}/{{ item.need }}</em></div>}
+      <div class="quest-title"><span class="check">⌂</span>Uppgradera fyrtornet</div>
+      @for (item of step.upgradeCost; track item.key) {<div class="meter" [class.met]="item.have >= item.need"><span><app-resource-icon [key]="item.key" />{{ resourceName(item.key) }}</span><i><b [style.width.%]="progress(item)"></b></i><em>{{ formatNumber(item.have) }}/{{ item.need }}</em></div>}
       <button type="button" class="btn btn-gold btn-small" [disabled]="!step.techDone || !requirementsMet(step.upgradeCost) || player.actionsRemaining === 0" (click)="upgradeLighthouse()">Uppgradera · 1 HP</button>
     </div>
+    @if (step.techDone) {<ng-container [ngTemplateOutlet]="researchStep" />}
   }
   <div class="night-watch" [class.alert]="game.isNight || roundsToNight() <= 1">
     <span class="moon" aria-hidden="true">{{ game.isNight ? '☾' : '☼' }}</span>
     <div><strong>{{ game.isNight ? 'Natt · proviant krävs' : 'Natt om ' + roundsToNight() + (roundsToNight() === 1 ? ' runda' : ' rundor') }}</strong>
-      <p>{{ formatCost(upkeep()) }} per nattrunda · {{ unlitCount() }} oupplysta@if (damagedCount()) { · <b class="warn">{{ damagedCount() }} skadade</b>}</p>
-      <p>{{ stormsComing() ? 'Stormsäsong: Natt 2 skadar oupplysta byggnader.' : 'Stormar börjar dygn 3.' }}</p></div>
+      <p><app-cost [cost]="upkeep()" /> per nattrunda · {{ unlitCount() }} oupplysta@if (damagedCount()) { · <b class="warn">{{ damagedCount() }} skadade</b>}</p>
+      <p>{{ stormNote() }}</p></div>
   </div>
   @if (rivals().length > 1) {
     <button type="button" class="rival-strip" (click)="setTab('cpu')" title="Kapplöpningen: etapper klara av fem">
@@ -78,7 +95,7 @@
 <aside class="dock" [class.dock-open]="dockOpen()" [class.hud-hidden]="titleOpen()" aria-label="Matchpaneler">
   <div class="dock-tabs" role="tablist">
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
-    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
+    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" [class.tab-alert]="canResearch()" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" [class.tab-locked]="!hasHarbor" [title]="hasHarbor ? 'Handel' : 'Handel kräver en handelshamn'"><span>⚓</span><small>Handel</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'rivalry'" [class.active]="dockOpen() && activeTab() === 'rivalry'" [class.tab-alert]="!!state().contract" (click)="setTab('rivalry')" title="Kungens uppdrag och kanalholmarna"><span>♛</span><small>Kamp</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'cpu'" [class.active]="dockOpen() && activeTab() === 'cpu'" (click)="setTab('cpu')" title="Motståndaren"><span>⚔</span><small>CPU</small></button>
@@ -96,11 +113,17 @@
       }
       @case ('research') {
         <h3 class="panel-title">Forskning</h3>
-        @for (topic of researchRows; track topic[0]) {
-          <article class="row-card" [class.key]="nextStep()?.tech === topic[0] && !player.techs[topic[0]]" [class.owned]="player.techs[topic[0]]">
-            <div><strong>{{ topic[1].name }}</strong><p>{{ topic[1].description }}</p>@if (!player.techs[topic[0]]) {<small>{{ formatCost(topic[1].cost) }}</small>}</div>
-            @if (!player.techs[topic[0]]) {<button type="button" class="btn btn-gold btn-small" [disabled]="!affordable(topic[1].cost) || player.actionsRemaining === 0" (click)="research(topic[0])">Forska</button>} @else {<span class="owned-mark">✓</span>}
-          </article>
+        <p class="panel-note">Varje steg bygger på det förra. Rundans första forskning kostar ingen handling.</p>
+        @for (group of researchActs; track group.act) {
+          <h4 class="act-title">Akt {{ group.act }} · {{ group.name }}</h4>
+          @for (step of group.steps; track step.key) {
+            @let next = nextResearch()?.key === step.key;
+            <article class="row-card tech" [class.key]="next" [class.owned]="player.techs[step.key]" [class.locked]="!next && !player.techs[step.key]">
+              <span class="tech-number" aria-hidden="true">{{ player.techs[step.key] ? '✓' : step.number }}</span>
+              <div><strong>{{ step.name }}</strong><p>{{ step.description }}</p>@if (!player.techs[step.key]) {<small><app-cost [cost]="step.cost" [have]="next ? player.resources : null" /></small>}</div>
+              @if (next) {<button type="button" class="btn btn-gold btn-small" [disabled]="!canResearch()" (click)="research(step.key)">Forska</button>}
+            </article>
+          }
         }
       }
       @case ('trade') {
@@ -108,7 +131,7 @@
         @if (!hasHarbor) {<div class="trade-locked"><span aria-hidden="true">⚓</span><p><b>Ingen hamn än.</b> Bygg en handelshamn på en kustruta så kan skeppen lägga till och handla med dig.</p></div>}
         @for (ship of player.ships; track ship.id) {
           <article class="row-card ship" [class.locked]="!hasHarbor">
-            <div><strong>⛵ {{ ship.name }}</strong><p>Vill ha <b>{{ formatCost(ship.request) }}</b></p><p class="reward">Ger {{ formatCost(game.shipReward(ship)) }}</p></div>
+            <div><strong>⛵ {{ ship.name }}</strong><p>Vill ha <app-cost [cost]="ship.request" [have]="player.resources" /></p><p class="reward">Ger <app-cost [cost]="game.shipReward(ship)" /></p></div>
             <button type="button" class="btn btn-gold btn-small" [disabled]="!hasHarbor || !affordable(ship.request) || player.actionsRemaining === 0" (click)="fulfillShip(ship.id)">{{ hasHarbor ? 'Leverera' : '🔒 Hamn krävs' }}</button>
           </article>
         }
@@ -118,7 +141,7 @@
         <h3 class="panel-title">Kungens uppdrag</h3>
         @if (state().contract; as contract) {
           <article class="row-card royal">
-            <div><strong>♛ {{ contract.name }}</strong><p>Vill ha <b>{{ formatCost(contract.request) }}</b></p><p class="reward">Ger {{ formatCost(contract.reward) }}</p>
+            <div><strong>♛ {{ contract.name }}</strong><p>Vill ha <app-cost [cost]="contract.request" [have]="player.resources" /></p><p class="reward">Ger <app-cost [cost]="contract.reward" /></p>
               <small>Först till leverans vinner · försvinner när dygnet slutar@if (rivalCanDeliver()) { · <b class="warn">{{ rivals().length > 1 ? 'En CPU' : 'CPU' }} har varorna!</b>}</small></div>
             <button type="button" class="btn btn-gold btn-small" [disabled]="!affordable(contract.request) || player.actionsRemaining === 0" (click)="deliverContract()">Leverera</button>
           </article>
@@ -128,7 +151,7 @@
         <h3 class="panel-title small">Kanalholmarna</h3>
         @for (islet of state().islets; track islet.name; let index = $index) {
           <article class="row-card islet" [class.mine]="islet.owner === 'player'" [class.theirs]="!!islet.owner && islet.owner !== 'player'" [attr.data-seat]="islet.owner && islet.owner !== 'player' ? islet.owner : null">
-            <div><strong>{{ islet.king ? '♛' : '⚑' }} {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner ? game.seatName(islet.owner) + ':s' : 'ledig' }}</strong><p>Ger {{ formatCost(isletIncome) }} varje runda{{ islet.king ? ' och en extra handling' : '' }}.</p>
+            <div><strong>{{ islet.king ? '♛' : '⚑' }} {{ islet.name }} · {{ islet.owner === 'player' ? 'din' : islet.owner ? game.seatName(islet.owner) + ':s' : 'ledig' }}</strong><p>Ger <app-cost [cost]="isletIncome" /> varje runda{{ islet.king ? ' och en extra handling' : '' }}.</p>
               @if (islet.owner !== 'player') {<small>{{ isletBlocker(index) || (islet.owner ? 'Anfallet kostar ' : 'Kostar ') + formatCost(isletCost(index)) }}</small>}</div>
             @if (islet.owner !== 'player') {<button type="button" class="btn btn-gold btn-small" [disabled]="!!isletBlocker(index)" (click)="claimIslet(index)">{{ islet.owner ? '⚔ Anfall · 50 %' : 'Ta' }}</button>} @else {<span class="owned-mark">✓</span>}
           </article>
@@ -153,7 +176,8 @@
   @if (selectedTileData.building; as building) {
     <div class="tile-head"><span class="tile-seal" [class.foe]="selectedTileData.owner === 'cpu'" [class.hurt]="building.damaged" aria-hidden="true">{{ cardSymbol(building.type) }}</span>
       <div><span class="kicker">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }} · {{ selectedLightStatus }}</span>
-        <h2>{{ buildingDefinitions[building.type].name }}</h2></div></div>
+        <h2>{{ buildingName(building) }}</h2></div></div>
+    <p class="hint">{{ selectedForm?.description }}</p>
     <div class="level-track" [attr.aria-label]="'Nivå ' + building.level + ' av ' + maxLevel(building.type)">
       @for (lv of levelSteps(building.type); track lv) {<i [class.on]="lv <= building.level" [class.next]="lv === building.level + 1"></i>}
       <span>Nivå {{ building.level }}/{{ maxLevel(building.type) }}</span>
@@ -162,31 +186,31 @@
       <div class="repair-box" [class.repaired-flash]="false">
         <div><strong>⚡ Stormskadad</strong><p>Producerar bara hälften tills den lagas.</p></div>
         @if (selectedTileData.owner === 'player') {
-          <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><i [style.--token]="resourceColor(item.key)">{{ resourceGlyph(item.key) }}</i>{{ item.need }}</span>}</div>
+          <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost)">🔧 Reparera · ingen handling</button>
         }
       </div>
     }
     <div class="yield-compare">
       <div class="yield-col"><span class="kicker">Per runda nu</span>
-        <div class="yield-chips">@for (item of outputItems(selectedOutput); track item.key) {<span class="yield-chip"><i [style.--token]="resourceColor(item.key)">{{ resourceGlyph(item.key) }}</i>+{{ formatNumber(item.value) }}</span>} @empty {<span class="muted-chip">Ingen produktion</span>}</div>
-        @if (buildingDefinitions[building.type].consumes; as input) {<small class="neg">Förbrukar {{ formatCost(input) }}</small>}
+        <div class="yield-chips">@for (item of outputItems(selectedOutput); track item.key) {<span class="yield-chip"><app-resource-icon [key]="item.key" />+{{ formatNumber(item.value) }}</span>} @empty {<span class="muted-chip">Ingen produktion</span>}</div>
+        @if (selectedForm?.consumes; as input) {<small class="neg">Förbrukar <app-cost [cost]="input" /></small>}
       </div>
       @if (canUpgrade) {
         <span class="yield-arrow" aria-hidden="true">➜</span>
-        <div class="yield-col next"><span class="kicker">Nivå {{ building.level + 1 }}</span>
-          <div class="yield-chips">@for (item of outputItems(nextOutput); track item.key) {<span class="yield-chip up"><i [style.--token]="resourceColor(item.key)">{{ resourceGlyph(item.key) }}</i>+{{ formatNumber(item.value) }}</span>}</div>
+        <div class="yield-col next"><span class="kicker">{{ nextForm?.name === buildingName(building) ? 'Nivå ' + (building.level + 1) : nextForm?.name }}</span>
+          <div class="yield-chips">@for (item of outputItems(nextOutput); track item.key) {<span class="yield-chip up" [class.fresh]="!selectedOutput[item.key]" [title]="resourceName(item.key)"><app-resource-icon [key]="item.key" />+{{ formatNumber(item.value) }}</span>}</div>
         </div>
       }
     </div>
     @if (selectedTileData.owner === 'player') {
       @if (canUpgrade) {
         <div class="renovate">
-          <div class="cost-chips">@for (item of costItems(upgradeCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need" [title]="resourceName(item.key) + ': ' + formatNumber(item.have) + ' av ' + item.need"><i [style.--token]="resourceColor(item.key)">{{ resourceGlyph(item.key) }}</i>{{ formatNumber(Math.min(item.have, item.need)) }}/{{ item.need }}</span>}</div>
+          <div class="cost-chips">@for (item of costItems(upgradeCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need" [title]="resourceName(item.key) + ': ' + formatNumber(item.have) + ' av ' + item.need"><app-resource-icon [key]="item.key" />{{ formatNumber(Math.min(item.have, item.need)) }}/{{ item.need }}</span>}</div>
           @if (upgradeTechRequirement; as req) {@if (!req.unlocked) {<p class="hint">🔒 Kräver forskning: {{ req.name }}</p>}}
           <button class="btn btn-gold renovate-btn" type="button" [class.ready]="game.canUpgradeAt(selectedTile().row, selectedTile().column)"
             (click)="upgrade()" (pointerenter)="previewRenovation(true)" (pointerleave)="previewRenovation(false)" (focus)="previewRenovation(true)" (blur)="previewRenovation(false)"
-            [disabled]="!game.canUpgradeAt(selectedTile().row, selectedTile().column)">🔨 Renovera till nivå {{ building.level + 1 }} <small>1 HP</small></button>
+            [disabled]="!game.canUpgradeAt(selectedTile().row, selectedTile().column)">🔨 {{ nextForm?.name === buildingName(building) ? 'Bygg ut till nivå ' + (building.level + 1) : 'Bygg om till ' + nextForm?.name }} <small>1 HP</small></button>
         </div>
       } @else {<div class="max-badge">★ Fullt renoverad</div>}
       @if (building.type !== 'lighthouse' && building.type !== 'cottage') {<button class="btn btn-small btn-ghost demolish" type="button" (click)="demolish()" [disabled]="player.actionsRemaining === 0">Riv byggnaden</button>}
@@ -224,7 +248,7 @@
         <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
         <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
         <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
-        <span class="card-cost">{{ formatCost(buildingDefinitions[card.buildingType].cost) }}</span>
+        <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
         <span class="card-sites" [class.none]="siteCounts()[index] === 0">{{ siteCounts()[index] === 0 ? 'Ingen plats' : siteCounts()[index] + (siteCounts()[index] === 1 ? ' plats' : ' platser') }}</span>
       </button>
     }
@@ -281,7 +305,7 @@
           <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
           <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
           <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
-          <span class="card-cost">{{ formatCost(buildingDefinitions[card.buildingType].cost) }}</span>
+          <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
           @if (discardSelection().includes(index)) {<span class="discard-badge">Slängs</span>}
         </button>
       }

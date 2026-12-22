@@ -1,7 +1,6 @@
 import { DUEL_TECHS } from './duel-data';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelPlayerId } from './duel.models';
-import { TechKey } from './game.models';
+import { DuelGameState, DuelPlayerId, DuelTechKey } from './duel.models';
 
 /**
  * The duel and round island as the online server runs them. Seats are numbered in turn order,
@@ -15,7 +14,7 @@ export type DuelAction =
   | { type: 'upgrade'; row: number; column: number }
   | { type: 'repair'; row: number; column: number }
   | { type: 'demolish'; row: number; column: number }
-  | { type: 'research'; tech: TechKey }
+  | { type: 'research'; tech: DuelTechKey }
   | { type: 'contract' }
   | { type: 'islet'; index: number }
   | { type: 'ship'; id: number };

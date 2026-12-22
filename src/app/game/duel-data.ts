@@ -1,13 +1,13 @@
-import { BuildingDefinition, ResourceKey, TechKey } from './game.models';
-import { DuelBuildingType, DuelDifficulty } from './duel.models';
+import { ResourceAmounts, ResourceKey } from './game.models';
+import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, ResearchAct } from './duel.models';
 
 export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v4';
 
-export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, TechKey>> = {
+export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, DuelTechKey>> = {
   2: 'beacon_masonry',
   3: 'iron_smelting',
-  4: 'archiving',
-  5: 'oil_lamps',
+  4: 'oil_lamps',
+  5: 'coffee_machine',
   6: 'grand_beacon',
 };
 
@@ -17,11 +17,11 @@ export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, TechKey>> = {
  * into stockpiling one resource.
  */
 export const LIGHTHOUSE_UPGRADE_COSTS: Record<number, Partial<Record<ResourceKey, number>>> = {
-  2: { wood: 24, stone: 16, coins: 10 },
-  3: { wood: 40, stone: 34, iron: 16, coins: 22 },
-  4: { stone: 64, iron: 34, tools: 12, bread: 18, coins: 42 },
-  5: { stone: 100, iron: 58, tools: 22, bread: 32, coins: 66 },
-  6: { stone: 180, iron: 110, tools: 48, bread: 64, coins: 130, science: 60 },
+  2: { wood: 19, stone: 13, coins: 8 },
+  3: { wood: 32, stone: 27, iron: 13, coins: 18 },
+  4: { stone: 51, iron: 27, tools: 10, bread: 14, coins: 34 },
+  5: { stone: 80, iron: 46, tools: 18, bread: 26, coins: 53 },
+  6: { stone: 144, iron: 88, tools: 38, bread: 51, coins: 104, science: 48 },
 };
 
 /** Reward for each completed stage. */
@@ -67,7 +67,7 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.78, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
+  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.8, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
   normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1, crowdProduction: { 3: 1, 4: 1.02 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.2, crowdProduction: { 3: 1.2, 4: 1.15 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
@@ -75,40 +75,108 @@ export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
 export const DUEL_GOALS: { title: string; description: string }[] = [
   { title: 'Fyrens grund (1/5)', description: 'Forska Fyrmurning och uppgradera ditt fyrtorn till nivå 2.' },
   { title: 'Järnbeslagen fyr (2/5)', description: 'Forska Järnsmide och uppgradera ditt fyrtorn till nivå 3.' },
-  { title: 'Ljus över vågorna (3/5)', description: 'Forska Skärgårdsarkiv och uppgradera ditt fyrtorn till nivå 4.' },
-  { title: 'Spegellinsens sken (4/5)', description: 'Forska Spegellins & Oljelampa och uppgradera ditt fyrtorn till nivå 5.' },
+  { title: 'Ljus över vågorna (3/5)', description: 'Forska Spegellins & Oljelampa och uppgradera ditt fyrtorn till nivå 4.' },
+  { title: 'Spegellinsens sken (4/5)', description: 'Forska Kaffemaskin 3000 och uppgradera ditt fyrtorn till nivå 5.' },
   { title: 'Mästerfyrens triumf (5/5)', description: 'Forska Mästerfyr och uppgradera ditt fyrtorn till nivå 6.' },
 ];
 
 export const DUEL_CYCLE_LABELS = ['Dag 1', 'Dag 2', 'Dag 3', 'Skymning 4', 'Natt 1', 'Natt 2'] as const;
 
-export const DUEL_BUILDINGS: Record<DuelBuildingType, BuildingDefinition> = {
+export const DUEL_BUILDINGS: Record<DuelBuildingType, DuelBuildingDefinition> = {
   lighthouse: { name: 'Fyrtorn', description: 'Skyddar närliggande byggnader om natten. Uppgradera 5 gånger till nivå 6 för seger.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 6, cost: {}, produces: { science: 3 } },
-  cottage: { name: 'Fyrvaktarstuga', description: 'Röd svensk stuga med vita knutar vid fyren. Lyser upp med rök ur skorstenen om natten.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 3, cost: {}, produces: { wood: 2, bread: 1 } },
-  woodcutter: { name: 'Skogshuggare', description: 'Hämtar timmer från skog och äng.', terrains: ['forest', 'meadow'], cost: { wood: 12 }, produces: { wood: 9 } },
-  quarry: { name: 'Stenbrott', description: 'Bryter sten och järnmalm från berg och järnåder.', terrains: ['mountain', 'iron_vein'], cost: { wood: 14 }, produces: { stone: 7, iron: 2 } },
-  iron_mine: { name: 'Järngruva', description: 'Utvinning av järnmalm.', terrains: ['iron_vein', 'mountain'], requiresTech: 'iron_smelting', cost: { wood: 20, stone: 12 }, produces: { iron: 7 } },
-  wheat_farm: { name: 'Veteåker', description: 'Odlar vete på bördig jord och äng.', terrains: ['fertile', 'meadow'], cost: { wood: 12 }, produces: { grain: 8 } },
-  windmill: { name: 'Väderkvarn', description: 'Förstärker intilliggande åkrar och bagerier.', terrains: ['meadow', 'fertile', 'coast'], cost: { wood: 18, stone: 8 }, produces: { grain: 4, coins: 2 } },
-  bakery: { name: 'Bageri', description: 'Bakar vete till bröd.', terrains: ['meadow', 'fertile', 'coast'], cost: { wood: 16, stone: 8 }, consumes: { grain: 4 }, produces: { bread: 6 } },
-  smithy: { name: 'Smedja', description: 'Smider verktyg och järnbeslag som krävs för att bygga Kanalbro.', terrains: ['mountain', 'iron_vein', 'meadow'], requiresTech: 'iron_smelting', cost: { wood: 20, stone: 14 }, consumes: { iron: 3, wood: 2 }, produces: { tools: 5 } },
-  harbor: { name: 'Handelshamn', description: 'Öppnar handeln med skepp och ger mynt.', terrains: ['coast'], cost: { wood: 24, stone: 12 }, produces: { coins: 6, wood: 2 } },
-  library: { name: 'Arkivbibliotek', description: 'Genererar forskning.', terrains: ['meadow', 'forest', 'fertile'], requiresTech: 'archiving', cost: { wood: 24, stone: 16, coins: 10 }, produces: { science: 8 } },
-  alchemy_tower: { name: 'Alkemistorn', description: 'Ger forskning och mynt.', terrains: ['mountain', 'iron_vein', 'meadow'], requiresTech: 'crystal_optics', cost: { stone: 30, iron: 12, tools: 6 }, produces: { science: 10, coins: 6 } },
+  cottage: { name: 'Fyrvaktarstuga', description: 'Röd svensk stuga med vita knutar vid fyren. Lyser upp med rök ur skorstenen om natten.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 3, cost: {}, produces: { wood: 2, bread: 1 }, forms: [
+    { name: 'Fyrvaktargård', description: 'Gården har växt med grönsaksland och brödugn.', produces: { wood: 3, bread: 2 } },
+    { name: 'Uppfinnarvilla', description: 'Verkstad i källaren och kikare på vinden.', produces: { wood: 4, bread: 2, science: 2 } },
+  ] },
+  woodcutter: { name: 'Skogshuggare', description: 'Hämtar timmer från skog och äng.', terrains: ['forest', 'meadow'], cost: { wood: 12 }, produces: { wood: 9 }, forms: [
+    { name: 'Sågverk', description: 'Sågar timret till plankor.', produces: { wood: 9, planks: 4 } },
+    { name: 'Ångsåg', description: 'Ångdrivna klingor som sågar dygnet runt.', produces: { wood: 11, planks: 7 } },
+  ] },
+  quarry: { name: 'Stenbrott', description: 'Bryter sten och järnmalm från berg och järnåder.', terrains: ['mountain', 'iron_vein'], cost: { wood: 14 }, produces: { stone: 7, iron: 2 }, forms: [
+    { name: 'Glasbruk', description: 'Smälter sand och sten till glas.', produces: { stone: 8, iron: 2, glass: 4 } },
+    { name: 'Kristallhytta', description: 'Blåser stora linser och kolvar av kristallglas.', produces: { stone: 10, iron: 3, glass: 7 } },
+  ] },
+  iron_mine: { name: 'Järngruva', description: 'Utvinning av järnmalm.', terrains: ['iron_vein', 'mountain'], requiresTech: 'iron_smelting', cost: { wood: 20, stone: 12 }, produces: { iron: 7 }, forms: [
+    { name: 'Djupgruva', description: 'Går djupare och får upp både malm och sten.', produces: { iron: 9, stone: 3 } },
+    { name: 'Malmverk', description: 'Krossar och sorterar malmen på plats.', produces: { iron: 12, stone: 5 } },
+  ] },
+  wheat_farm: { name: 'Veteåker', description: 'Odlar vete på bördig jord och äng.', terrains: ['fertile', 'meadow'], cost: { wood: 12 }, produces: { grain: 8 }, forms: [
+    { name: 'Storgård', description: 'Större åkrar och en egen vedbod.', produces: { grain: 11, wood: 2 } },
+    { name: 'Lantbruk', description: 'Tröskverk och magasin.', produces: { grain: 14, wood: 3, bread: 1 } },
+  ] },
+  windmill: { name: 'Väderkvarn', description: 'Förstärker intilliggande åkrar och bagerier.', terrains: ['meadow', 'fertile', 'coast'], cost: { wood: 18, stone: 8 }, produces: { grain: 4, coins: 2 }, forms: [
+    { name: 'Kvarngård', description: 'Mal åt hela skärgården och säljer mjölet.', produces: { grain: 5, coins: 4 } },
+    { name: 'Vindkraftverk', description: 'Vingarna driver en dynamo som fascinerar forskarna.', produces: { grain: 6, coins: 5, science: 3 } },
+  ] },
+  bakery: { name: 'Bageri', description: 'Bakar vete till bröd.', terrains: ['meadow', 'fertile', 'coast'], cost: { wood: 16, stone: 8 }, consumes: { grain: 4 }, produces: { bread: 6 }, forms: [
+    { name: 'Ångbageri', description: 'Ångugnar och brödbod.', produces: { bread: 8, coins: 2 }, consumes: { grain: 5 } },
+    { name: 'Brödfabrik', description: 'Löpande band med limpor.', produces: { bread: 11, coins: 4 }, consumes: { grain: 6 } },
+  ] },
+  smithy: { name: 'Smedja', description: 'Smider verktyg och järnbeslag som krävs för att bygga Kanalbro.', terrains: ['mountain', 'iron_vein', 'meadow'], requiresTech: 'iron_smelting', cost: { wood: 20, stone: 14 }, consumes: { iron: 3, wood: 2 }, produces: { tools: 5 }, forms: [
+    { name: 'Gjuteri', description: 'Gjuter stål av järnmalmen.', produces: { tools: 5, steel: 4 }, consumes: { iron: 4, wood: 2 } },
+    { name: 'Stålverk', description: 'Masugnar som aldrig slocknar.', produces: { tools: 7, steel: 7 }, consumes: { iron: 5, wood: 3 } },
+  ] },
+  harbor: { name: 'Handelshamn', description: 'Öppnar handeln med skepp och ger mynt.', terrains: ['coast'], cost: { wood: 24, stone: 12 }, produces: { coins: 6, wood: 2 }, forms: [
+    { name: 'Frihamn', description: 'Fler kajer och mer last.', produces: { coins: 9, wood: 3 } },
+    { name: 'Storhamn', description: 'Ångkranar och skepp från hela världen.', produces: { coins: 12, wood: 4, tools: 1 } },
+  ] },
+  library: { name: 'Arkivbibliotek', description: 'Genererar forskning.', terrains: ['meadow', 'forest', 'fertile'], requiresTech: 'archiving', cost: { wood: 24, stone: 16, coins: 10 }, produces: { science: 8 }, forms: [
+    { name: 'Akademi', description: 'Föreläsningar mot betalning.', produces: { science: 11, coins: 2 } },
+    { name: 'Universitet', description: 'Professorer i alla ämnen, även de tveksamma.', produces: { science: 14, coins: 4 } },
+  ] },
+  alchemy_tower: { name: 'Alkemistorn', description: 'Ger forskning och mynt.', terrains: ['mountain', 'iron_vein', 'meadow'], requiresTech: 'crystal_optics', cost: { stone: 30, iron: 12, tools: 6 }, produces: { science: 10, coins: 6 }, forms: [
+    { name: 'Laboratorium', description: 'Kokar kemikalier i bubblande kolvar.', produces: { science: 11, coins: 6, chemicals: 4 } },
+    { name: 'Galna labbet', description: 'Något lever i den gröna tanken.', produces: { science: 14, coins: 8, chemicals: 7 } },
+  ] },
   bridge: { name: 'Kanalbro', description: 'Spänner över kanalen (kräver Smedja) så du kan expandera till andra sidan.', terrains: ['canal'], maxLevel: 1, requiresTech: 'border_expedition', cost: { wood: 16, stone: 10 }, produces: { coins: 2 } },
 };
 
-export const DUEL_TECHS: Record<TechKey, { name: string; description: string; cost: Partial<Record<ResourceKey, number>> }> = {
-  beacon_masonry: { name: 'Fyrmurning', description: 'Förstärker torngrunden och låser upp Fyrtorn nivå 2.', cost: { science: 14, wood: 12 } },
-  iron_smelting: { name: 'Järnsmide', description: 'Låser upp Järngruva, Smedja och Fyrtorn nivå 3.', cost: { science: 20, wood: 18 } },
-  border_expedition: { name: 'Brobygge', description: 'Låser upp Kanalbro över kanalen (kräver byggd Smedja).', cost: { science: 22, wood: 16, coins: 8 } },
-  coastal_navigation: { name: 'Kustnavigation', description: 'Ger +20% högre belöning från alla handelsskepp.', cost: { science: 24, wood: 14, coins: 10 } },
-  archiving: { name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek och Fyrtorn nivå 4.', cost: { science: 28, wood: 18, stone: 12 } },
-  deep_veins: { name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 32, stone: 18, iron: 8 } },
-  oil_lamps: { name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 5.', cost: { science: 44, iron: 16, tools: 6 } },
-  crystal_optics: { name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 42, iron: 12, tools: 5 } },
-  grand_beacon: { name: 'Mästerfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, iron: 30, tools: 14 } },
+/** What a building is at a level: its name, what it makes and what it uses in one round. */
+export function buildingForm(type: DuelBuildingType, level: number): BuildingForm {
+  const { name, description, produces = {}, consumes, forms } = DUEL_BUILDINGS[type];
+  if (level > 1 && forms) return forms[Math.min(level, forms.length + 1) - 2];
+  const growth = 1 + (level - 1) * 0.35;
+  return { name, description, produces: scaleAmounts(produces, growth), consumes: consumes && scaleAmounts(consumes, growth) };
+}
+
+export function scaleAmounts(amounts: ResourceAmounts, multiplier: number): ResourceAmounts {
+  return Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][]).map(([key, amount]) => [key, amount * multiplier])) as ResourceAmounts;
+}
+
+/** The materials only evolved buildings make, and the building each one starts from. */
+export const REFINED_SOURCES: Partial<Record<ResourceKey, DuelBuildingType>> = {
+  planks: 'woodcutter', glass: 'quarry', steel: 'smithy', chemicals: 'alchemy_tower',
 };
+
+export interface DuelTech { name: string; description: string; cost: Partial<Record<ResourceKey, number>>; act: ResearchAct }
+
+/**
+ * The research chain, in order: every step needs the one before it (see TECH_CHAIN). Besides
+ * science, each act asks for materials that only evolved buildings make: planks for the lighthouse
+ * keeper, glass and steel for the inventor, chemicals for the mad scientist.
+ */
+export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
+  beacon_masonry: { act: 1, name: 'Fyrmurning', description: 'Förstärker torngrunden och låser upp Fyrtorn nivå 2.', cost: { science: 8, stone: 6 } },
+  coastal_navigation: { act: 1, name: 'Kustnavigation', description: 'Ger +20% högre belöning från alla handelsskepp.', cost: { science: 8, wood: 8 } },
+  archiving: { act: 1, name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek, som ger mer forskning.', cost: { science: 10, planks: 4 } },
+  iron_smelting: { act: 1, name: 'Järnsmide', description: 'Låser upp Järngruva, Smedja och Fyrtorn nivå 3.', cost: { science: 14, planks: 6 } },
+  border_expedition: { act: 1, name: 'Brobygge', description: 'Låser upp Kanalbro över kanalen (kräver byggd Smedja).', cost: { science: 18, planks: 10 } },
+  deep_veins: { act: 1, name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 24, planks: 14 } },
+  oil_lamps: { act: 2, name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 4.', cost: { science: 32, glass: 12 } },
+  crystal_optics: { act: 2, name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 40, glass: 16 } },
+  storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader.', cost: { science: 48, glass: 12, steel: 6 } },
+  coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 58, steel: 16 } },
+  grand_beacon: { act: 3, name: 'Mästerfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, steel: 12, chemicals: 14 } },
+};
+
+/** The order of the chain. */
+export const TECH_CHAIN = Object.keys(DUEL_TECHS) as DuelTechKey[];
+
+export const RESEARCH_ACTS: { act: ResearchAct; name: string }[] = [
+  { act: 1, name: 'Fyrvaktaren' },
+  { act: 2, name: 'Uppfinnaren' },
+  { act: 3, name: 'Galna vetenskapsmannen' },
+];
 
 export const DUEL_SHIP_ORDERS = [
   { name: 'Skärgårdsskutan Freja', request: { wood: 18, bread: 4 }, reward: { coins: 24, science: 8 } },
