@@ -6,7 +6,8 @@ export type DuelPlayerId = 'player' | DuelCpuId;
 /** Every seat's state. The human and the first CPU always play; the others only in larger matches. */
 export type DuelPlayers = Record<'player' | 'cpu', DuelPlayer> & Partial<Record<'cpu2' | 'cpu3', DuelPlayer>>;
 /** Research in a duel: the shared keys plus the steps only the duel's chain has. */
-export type DuelTechKey = TechKey | 'storm_catcher' | 'coffee_machine';
+export type DuelTechKey = TechKey | 'storm_catcher' | 'coffee_machine'
+  | 'mirror_shield' | 'bomb_net' | 'beacon_laser' | 'bomb_ship' | 'shield_dome' | 'laser_overload' | 'chain_bomb';
 export type DuelTechs = Partial<Record<DuelTechKey, boolean>>;
 /** The three acts of the research chain: lighthouse keeper, inventor, mad scientist. */
 export type ResearchAct = 1 | 2 | 3;
@@ -36,7 +37,19 @@ export interface DuelPlayer {
   shipsFulfilled: number;
   goalIndex: number;
   actionsRemaining: number;
+  /** The round of the latest laser shot: the beam needs a round to charge. */
+  laserAt?: number;
+  /** The bomb ship at sea. It arrives when its owner's next turn begins. */
+  bombShip?: BombShip | null;
+  /** How many attacks this seat has taken in a round, so three rivals cannot flatten one island at once. */
+  hits?: { round: number; count: number };
+  /** Shots and ships sent in a dygn. The easy computer holds back. */
+  attacks?: { turn: number; count: number };
 }
+
+export type DuelWeapon = 'laser' | 'bomb';
+
+export interface BombShip { row: number; column: number; target: DuelPlayerId; launchedAt: number }
 
 /** A royal contract both players race for. The first to deliver takes the reward. */
 export interface RoyalContract {
@@ -133,7 +146,8 @@ export interface BuildingForm {
   consumes?: ResourceAmounts;
 }
 
-export interface DuelBuildingDefinition extends BuildingDefinition {
+export interface DuelBuildingDefinition extends Omit<BuildingDefinition, 'requiresTech'> {
+  requiresTech?: DuelTechKey;
   /** What it becomes at level 2, 3 and so on. Buildings without forms only grow. */
   forms?: BuildingForm[];
 }

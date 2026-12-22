@@ -2,7 +2,9 @@ export type ResourceKey = 'wood' | 'stone' | 'iron' | 'grain' | 'bread' | 'tools
   // Refined materials: only the duel's evolved buildings make them.
   | 'planks' | 'glass' | 'steel' | 'chemicals';
 export type TerrainKey = 'coast' | 'meadow' | 'forest' | 'mountain' | 'iron_vein' | 'fertile' | 'canal';
-export type BuildingType = 'lighthouse' | 'cottage' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower' | 'bridge';
+export type BuildingType = 'lighthouse' | 'cottage' | 'woodcutter' | 'quarry' | 'iron_mine' | 'wheat_farm' | 'windmill' | 'bakery' | 'smithy' | 'harbor' | 'library' | 'alchemy_tower' | 'bridge'
+  // Only the duel has weapons to shield against.
+  | 'mirror_shield';
 export type TechKey =
   | 'beacon_masonry'
   | 'iron_smelting'
@@ -36,6 +38,10 @@ export interface BuildingInstance {
   damaged?: boolean;
   /** Duel mode: a bridge tile that is not the head of its span. Only the head earns the toll. */
   bridgeTail?: boolean;
+  /** Duel mode: laser shots a mirror shield has stopped since dawn. */
+  spent?: number;
+  /** Duel mode: bombs the net over a harbour can still stop. */
+  net?: number;
 }
 
 export interface IslandTile {

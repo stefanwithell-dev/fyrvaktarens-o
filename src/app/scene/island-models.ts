@@ -1162,6 +1162,34 @@ function buildBaseModel(
     return group;
   }
 
+  if (type === 'mirror_shield') {
+    // Tilted mirrors around a post. Each level adds more, and the last one crowns it with a prism.
+    const mirror = makeMat(0xd6f4ff, 0.08, 0.35, { emissive: 0x5fb9d6, emissiveIntensity: 0.35 });
+    const height = 0.5 + level * 0.12;
+    place(group, new THREE.CylinderGeometry(0.32, 0.38, 0.12, 8), darkStone, 0, 0.06, 0);
+    place(group, new THREE.CylinderGeometry(0.05, 0.08, height, 8), iron, 0, 0.12 + height / 2, 0);
+    for (let tier = 0; tier < Math.min(level, 2); tier += 1) {
+      for (let side = 0; side < 4; side += 1) {
+        const arm = new THREE.Group();
+        arm.rotation.y = side * (Math.PI / 2) + tier * (Math.PI / 4);
+        const size = 0.3 - tier * 0.06;
+        const frame = place(arm, new THREE.CylinderGeometry(size * 0.62, size * 0.62, 0.03, 12), gold, 0, 0.42 + tier * 0.3, 0.2);
+        frame.rotation.x = Math.PI / 2 - 0.35;
+        const glass = place(arm, new THREE.CylinderGeometry(size * 0.52, size * 0.52, 0.036, 12), mirror, 0, 0.42 + tier * 0.3, 0.206);
+        glass.rotation.x = Math.PI / 2 - 0.35;
+        group.add(arm);
+      }
+    }
+    if (level >= 3) {
+      const prismY = height + 0.32;
+      const crown = place(group, new THREE.OctahedronGeometry(0.13, 0), mirror, 0, prismY, 0);
+      animations.alchemyCrystals.push({ mesh: crown, baseY: prismY, phase: tile.row + tile.column });
+    }
+    litDoor(group, 0, 0.36, 0, 0.08, 0.1, 0.02);
+    pennant(0.36, -0.36, 0.5);
+    return group;
+  }
+
   if (type === 'bridge') {
     const isEastHalf = placement.bridgeAngle === undefined && tile.column === 5;
     const dir = isEastHalf ? -1 : 1;

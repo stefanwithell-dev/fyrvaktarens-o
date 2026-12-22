@@ -40,11 +40,20 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.humans = (server.humans ?? []).map((id) => seat(id)!);
   local.winner = seat(server.winner);
   local.players = Object.fromEntries(Object.entries(server.players).map(([id, player]) => [seat(id as DuelPlayerId), player])) as DuelGameState['players'];
+  for (const player of Object.values(local.players)) {
+    if (player.bombShip) player.bombShip = { ...player.bombShip, column: column(player.bombShip.column), target: seat(player.bombShip.target)! };
+  }
   local.contractsWon = Object.fromEntries(Object.entries(server.contractsWon).map(([id, won]) => [seat(id as DuelPlayerId), won]));
   local.cpuActors = (server.cpuActors ?? []).map((id) => seat(id)) as DuelGameState['cpuActors'];
   local.cpuSpots = (server.cpuSpots ?? []).map((spot) => (spot ? { row: spot.row, column: column(spot.column) } : null));
   local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));
   local.names = Object.fromEntries(server.seats.map((id, index) => [seat(id), names[index] ?? '']));
+
+  // Log lines name seats with markers like {cpu2}: "dig" for you, the name for everyone else.
+  local.cpuLog = server.cpuLog.map((line) => line.replace(/\{(player|cpu\d?)\}/g, (_, id: DuelPlayerId) => {
+    const mine = seat(id)!;
+    return mine === 'player' ? 'dig' : local.names?.[mine] || 'en motståndare';
+  }));
 
   const rows: DuelTile[][] = server.grid.map((row) => {
     const tiles = row.map((tile) => {

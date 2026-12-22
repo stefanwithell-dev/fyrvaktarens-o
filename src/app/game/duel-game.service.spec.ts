@@ -213,7 +213,7 @@ describe('DuelGameService', () => {
 
   it('gates each of the 5 lighthouse upgrades behind research and wins at level 6', () => {
     game.state.update((state) => {
-      state.players.player.resources = { wood: 500, stone: 500, iron: 500, grain: 500, bread: 500, tools: 500, coins: 500, science: 500, planks: 500, glass: 500, steel: 500, chemicals: 500 };
+      state.players.player.resources = { wood: 2000, stone: 2000, iron: 2000, grain: 2000, bread: 2000, tools: 2000, coins: 2000, science: 2000, planks: 2000, glass: 2000, steel: 2000, chemicals: 2000 };
       return state;
     });
 

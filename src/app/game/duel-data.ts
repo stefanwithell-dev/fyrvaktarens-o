@@ -1,5 +1,5 @@
 import { ResourceAmounts, ResourceKey } from './game.models';
-import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, ResearchAct } from './duel.models';
+import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, DuelWeapon, ResearchAct } from './duel.models';
 
 export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v4';
 
@@ -68,8 +68,8 @@ export interface DifficultyProfile {
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
   easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.8, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
-  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1, crowdProduction: { 3: 1, 4: 1.02 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
-  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.2, crowdProduction: { 3: 1.2, 4: 1.15 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
+  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.03, crowdProduction: { 3: 1, 4: 0.96 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.12, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 
 export const DUEL_GOALS: { title: string; description: string }[] = [
@@ -77,7 +77,7 @@ export const DUEL_GOALS: { title: string; description: string }[] = [
   { title: 'Järnbeslagen fyr (2/5)', description: 'Forska Järnsmide och uppgradera ditt fyrtorn till nivå 3.' },
   { title: 'Ljus över vågorna (3/5)', description: 'Forska Spegellins & Oljelampa och uppgradera ditt fyrtorn till nivå 4.' },
   { title: 'Spegellinsens sken (4/5)', description: 'Forska Kaffemaskin 3000 och uppgradera ditt fyrtorn till nivå 5.' },
-  { title: 'Mästerfyrens triumf (5/5)', description: 'Forska Mästerfyr och uppgradera ditt fyrtorn till nivå 6.' },
+  { title: 'Domedagsfyren (5/5)', description: 'Forska Domedagsfyr och uppgradera ditt fyrtorn till nivå 6.' },
 ];
 
 export const DUEL_CYCLE_LABELS = ['Dag 1', 'Dag 2', 'Dag 3', 'Skymning 4', 'Natt 1', 'Natt 2'] as const;
@@ -128,6 +128,10 @@ export const DUEL_BUILDINGS: Record<DuelBuildingType, DuelBuildingDefinition> = 
     { name: 'Laboratorium', description: 'Kokar kemikalier i bubblande kolvar.', produces: { science: 11, coins: 6, chemicals: 4 } },
     { name: 'Galna labbet', description: 'Något lever i den gröna tanken.', produces: { science: 14, coins: 8, chemicals: 7 } },
   ] },
+  mirror_shield: { name: 'Spegelsköld', description: 'Stoppar en laserstråle per dygn för byggnaderna runt sig. Laddas om i gryningen.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], requiresTech: 'mirror_shield', cost: { stone: 12, glass: 10, steel: 4 }, produces: {}, forms: [
+    { name: 'Spegeltorn', description: 'Högre speglar som skyddar två rutor bort.', produces: {} },
+    { name: 'Prismasköld', description: 'Skyddar två rutor bort och studsar strålen tillbaka mot skytten.', produces: {} },
+  ] },
   bridge: { name: 'Kanalbro', description: 'Spänner över kanalen (kräver Smedja) så du kan expandera till andra sidan.', terrains: ['canal'], maxLevel: 1, requiresTech: 'border_expedition', cost: { wood: 16, stone: 10 }, produces: { coins: 2 } },
 };
 
@@ -165,9 +169,26 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   oil_lamps: { act: 2, name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 4.', cost: { science: 32, glass: 12 } },
   crystal_optics: { act: 2, name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 40, glass: 16 } },
   storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader.', cost: { science: 48, glass: 12, steel: 6 } },
+  mirror_shield: { act: 2, name: 'Spegelsköld', description: 'Låser upp Spegelsköld, som stoppar laserstrålar. Från och med nu kan andra också sikta på dig.', cost: { science: 52, glass: 12, steel: 6 } },
+  bomb_net: { act: 2, name: 'Bomnät', description: 'Låter dig montera nät på dina hamnar. Ett nät stoppar en bomb.', cost: { science: 55, planks: 16, steel: 8 } },
   coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 58, steel: 16 } },
-  grand_beacon: { act: 3, name: 'Mästerfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, steel: 12, chemicals: 14 } },
+  beacon_laser: { act: 3, name: 'Fyrlaser', description: 'I skymning och natt kan fyren skjuta på motståndares byggnader. Första träffen skadar, andra förstör.', cost: { science: 60, glass: 14, chemicals: 4 } },
+  bomb_ship: { act: 3, name: 'Bombskepp', description: 'Skicka skepp med bomber mot hamnar, broar och byggnader vid kusten. Kräver egen hamn.', cost: { science: 64, planks: 20, chemicals: 12 } },
+  shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 68, glass: 30, steel: 24 } },
+  laser_overload: { act: 3, name: 'Överladdad laser', description: 'Fyrlasern förstör direkt i stället för att skada.', cost: { science: 72, steel: 24, chemicals: 26 } },
+  chain_bomb: { act: 3, name: 'Kedjebomb', description: 'Bomben skadar även byggnaderna intill målet.', cost: { science: 76, steel: 20, chemicals: 34 } },
+  grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, steel: 28, chemicals: 42 } },
 };
+
+/** What one shot or one bomb ship costs, on top of an action. */
+export const WEAPON_COSTS: Record<DuelWeapon, ResourceAmounts> = {
+  laser: { science: 25, iron: 4 },
+  bomb: { science: 20, tools: 4 },
+};
+/** A net over one harbour. Mounting it costs no action. */
+export const NET_COST: ResourceAmounts = { planks: 8, steel: 4 };
+/** The most attacks one seat can take in a round, from all rivals together. */
+export const HITS_PER_ROUND = 2;
 
 /** The order of the chain. */
 export const TECH_CHAIN = Object.keys(DUEL_TECHS) as DuelTechKey[];
