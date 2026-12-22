@@ -2,8 +2,8 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, buildingForm } from './game/duel-data';
-import { DuelCpuId, DuelDifficulty, DuelGameState, DuelRequirement, DuelTechKey, DuelTile } from './game/duel.models';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
+import { DuelCpuId, DuelDifficulty, DuelGameState, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -32,6 +32,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Följ "Nästa steg"', text: 'Uppdraget visar vad nästa fyrnivå kräver. Forskningen görs i ordning, och rundans första forskning kostar ingen handling. Förrådet överst visar vad du sparar till: gult saknas, grönt räcker. Tryck på ett material så ser du vad det behövs till och var det kommer ifrån.' },
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
+  { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör. Fyrtornet och stugan är alltid fredade.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -231,9 +232,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       const state = this.sceneView();
       const selected = this.selectedTile();
       const cardIndex = this.selectedCardIndex();
-      this.scene.updateHighlights(state, selected, this.selectedCardType,
-        (row, column) => cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
-        (row, column) => cardIndex !== null && this.matchesSelectedCardTerrain(row, column));
+      this.scene.updateHighlights(state, selected, this.highlightType, ...this.highlightRules(cardIndex));
     });
   }
 
@@ -293,6 +292,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void { this.scene.dispose(); }
   chooseTile(row: number, column: number): void {
     this.selectedTile.set({ row, column });
+    const weapon = this.aiming();
+    if (weapon) {
+      const blocker = this.game.targetBlocker(weapon, row, column);
+      this.aimTarget.set(blocker ? null : { row, column });
+      this.aimNote.set(blocker);
+      this.refreshScene();
+      return;
+    }
     const cardIndex = this.selectedCardIndex();
     if (cardIndex === null && this.game.isletAt(row, column) !== null && !this.state().grid[row][column].building) {
       this.activeTab.set('rivalry');
@@ -309,6 +316,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.refreshScene();
   }
   chooseCard(index: number): void {
+    this.stopAiming();
     this.selectedCardIndex.set(this.selectedCardIndex() === index ? null : index);
     const card = this.player.hand[index];
     if (this.selectedCardIndex() !== null && card) this.game.status.set(`Valt kort: ${DUEL_BUILDINGS[card.buildingType].name}. Välj en markerad ruta.`);
@@ -478,6 +486,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   isletCost(index: number) { return this.game.isletClaimCost(index, this.state()); }
   isletBlocker(index: number): string { return this.game.isletBlocker(index, 'player', this.state()); }
   openEndTurnDialog(): void {
+    this.stopAiming();
     if (this.state().phase !== 'player' || this.state().winner) return;
     this.selectedCardIndex.set(null);
     this.discardSelection.set([]);
@@ -633,6 +642,79 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
     this.refreshScene();
   }
+  // Weapons and defences ----------------------------------------------------
+  readonly weaponCosts = WEAPON_COSTS;
+  readonly netCost = NET_COST;
+  /** The weapon being aimed, and the building picked for it. Firing asks for one more tap, since it cannot be undone. */
+  readonly aiming = signal<DuelWeapon | null>(null);
+  readonly aimTarget = signal<{ row: number; column: number } | null>(null);
+  /** Why the building tapped last cannot be hit. */
+  readonly aimNote = signal('');
+  readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; note: string }[] = [
+    { key: 'laser', tech: 'beacon_laser', icon: '☀', note: 'Skjuter direkt, i skymning och natt. Ett skott per runda.' },
+    { key: 'bomb', tech: 'bomb_ship', icon: '✹', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
+  ];
+  /** The arms race starts for you when anyone at the table can shield themselves. */
+  readonly armsOpen = computed(() => Object.values(this.state().players).some((player) => player.techs.mirror_shield));
+  readonly ownShields = computed(() => this.state().grid.flat().filter((tile) => tile.owner === 'player' && tile.building?.type === 'mirror_shield'));
+  readonly ownHarbors = computed(() => this.state().grid.flat().filter((tile) => tile.owner === 'player' && tile.building?.type === 'harbor'));
+  /** Bomb ships on their way to you. */
+  readonly incoming = computed(() => {
+    const state = this.state();
+    return state.seats.flatMap((seat) => {
+      const ship = state.players[seat]?.bombShip;
+      const building = ship && state.grid[ship.row][ship.column].building;
+      return ship?.target === 'player' && building
+        ? [{ from: this.game.seatName(seat, state), name: this.buildingName(building), harbor: building.type === 'harbor', row: ship.row, column: ship.column }] : [];
+    });
+  });
+  /** What the picked shot would do, in words. */
+  readonly aimForecast = computed(() => {
+    const weapon = this.aiming();
+    const at = this.aimTarget();
+    const state = this.state();
+    const tile = at && state.grid[at.row][at.column];
+    if (!weapon || !tile?.building) return null;
+    const destroys = tile.building.damaged || (weapon === 'laser' && !!state.players.player.techs.laser_overload);
+    const stopped = weapon === 'laser' ? this.game.isShieldedAt(tile.row, tile.column) : !!tile.building.net;
+    const effect = stopped ? (weapon === 'laser' ? 'En spegelsköld stoppar strålen.' : 'Bomnätet stoppar bomben.') : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
+    return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect, stopped };
+  });
+  weaponBlocker(weapon: DuelWeapon): string { return this.game.weaponBlocker(weapon, 'player', this.state()); }
+  netBlocker(row: number, column: number): string { return this.game.netBlocker(row, column, 'player', this.state()); }
+  canTarget(weapon: DuelWeapon): boolean {
+    const { row, column } = this.selectedTile();
+    return !this.game.targetBlocker(weapon, row, column, 'player', this.state());
+  }
+  startAiming(weapon: DuelWeapon, at: { row: number; column: number } | null = null): void {
+    this.selectedCardIndex.set(null);
+    this.tileSheetOpen.set(false);
+    // On a phone the panel covers the board you are about to aim at.
+    this.dockOpen.set(false);
+    this.aiming.set(weapon);
+    this.aimTarget.set(at);
+    this.aimNote.set('');
+    this.refreshScene();
+  }
+  stopAiming(): void {
+    if (!this.aiming()) return;
+    this.aiming.set(null);
+    this.aimTarget.set(null);
+    this.refreshScene();
+  }
+  fire(): void {
+    const weapon = this.aiming();
+    const at = this.aimTarget();
+    if (!weapon || !at) return;
+    const done = weapon === 'laser' ? this.game.fireLaser(at.row, at.column) : this.game.launchBomb(at.row, at.column);
+    if (done && weapon === 'laser') this.scene.triggerPlacementEffect(at.row, at.column, '#8dff4d');
+    if (done) this.playTones(weapon === 'laser' ? [1320, 990, 660, 330] : [196, 165, 131], 0.08, 'sawtooth');
+    this.stopAiming();
+  }
+  mountNet(row: number, column: number): void {
+    if (this.game.mountNet(row, column)) this.playTones([330, 440, 554], 0.07, 'triangle');
+    this.refreshScene();
+  }
   get repairCost() { const { row, column } = this.selectedTile(); return this.game.repairCostAt(row, column); }
   get selectedOutput() { const { row, column } = this.selectedTile(); return this.game.buildingOutput(row, column); }
 
@@ -741,7 +823,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   cardSymbol(type: BuildingType): string {
     const symbols: Record<BuildingType, string> = {
       lighthouse: '✦', cottage: '⌂', woodcutter: '⌁', quarry: '◇', iron_mine: '◈', wheat_farm: '♧', windmill: '✣',
-      bakery: '◉', smithy: '⚒', harbor: '⚓', library: '▤', alchemy_tower: '✧', bridge: '⋈',
+      bakery: '◉', smithy: '⚒', harbor: '⚓', library: '▤', alchemy_tower: '✧', bridge: '⋈', mirror_shield: '⛨',
     };
     return symbols[type];
   }
@@ -751,11 +833,19 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const tile = this.state().grid[row]?.[column];
     return !!type && !!tile && !tile.building && DUEL_BUILDINGS[type].terrains.includes(tile.terrain);
   }
+  /** While a card is chosen or a weapon aims, the board lights up the tiles that fit. */
+  private get highlightType(): BuildingType | null { return this.aiming() ? 'mirror_shield' : this.selectedCardType; }
+  private highlightRules(cardIndex: number | null): [canPlace: (row: number, column: number) => boolean, matches: (row: number, column: number) => boolean] {
+    const weapon = this.aiming();
+    if (weapon) return [(row, column) => !this.game.targetBlocker(weapon, row, column, 'player', this.state()), () => false];
+    return [
+      (row, column) => cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
+      (row, column) => cardIndex !== null && this.matchesSelectedCardTerrain(row, column),
+    ];
+  }
   private refreshScene(): void {
     const cardIndex = this.selectedCardIndex();
     if (cardIndex === null) this.hoverTile.set(null);
-    this.scene.sync(this.sceneView(), this.selectedTile(), this.selectedCardType,
-      (row, column) => cardIndex !== null && this.game.canBuildAt(row, column, cardIndex),
-      (row, column) => cardIndex !== null && this.matchesSelectedCardTerrain(row, column));
+    this.scene.sync(this.sceneView(), this.selectedTile(), this.highlightType, ...this.highlightRules(cardIndex));
   }
 }

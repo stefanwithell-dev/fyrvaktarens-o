@@ -211,6 +211,9 @@ button:disabled { cursor: not-allowed; }
 .renovate-btn small { margin-left: 6px; opacity: 0.75; font-size: 11px; }
 .renovate-btn.ready { animation: ready-glow 1.8s ease-in-out infinite; }
 .max-badge { margin-top: 10px; padding: 6px 10px; border-radius: 10px; background: rgba(246, 216, 145, 0.14); color: var(--gold-hi); font: 700 13px 'Cinzel', serif; text-align: center; }
+.placement-banner.aim { z-index: 12; background: #2a2114; flex-wrap: wrap; justify-content: center; width: max-content; border-radius: 16px; }
+.placement-banner em { font-style: normal; font-size: 13px; }
+.row-card small + small { display: block; margin-top: 3px; }
 .repair-box { display: grid; gap: 6px; margin-top: 10px; padding: 8px 10px; border: 1px dashed rgba(255, 140, 100, 0.6); border-radius: 10px; background: rgba(255, 120, 80, 0.12); color: var(--warn); }
 .repair-box p { color: var(--text); font-size: 12px; }
 .btn-repair { justify-content: center; background: linear-gradient(180deg, #7fd49a, #3f9a62); color: #0d2516; }
@@ -359,9 +362,9 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 860px) {
   .hud-top { grid-template-columns: auto auto; top: 8px; left: 8px; right: 8px; gap: 8px; }
   .resource-bar { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-self: stretch; }
-  .res { --icon: 21px; gap: 3px; padding: 4px 3px 6px; }
-  .res-amount { font-size: 15px; }
-  .res-amount em { font-size: 10px; }
+  .res { --icon: 20px; gap: 2px; padding: 4px 2px 6px 3px; }
+  .res-amount { font-size: 14px; letter-spacing: -0.2px; }
+  .res-amount em { font-size: 9.5px; }
   .res-copy small { font-size: 9px; }
   .crest-copy > span, .day-dial { display: none; }
   .crest { padding: 5px 12px 5px 5px; }

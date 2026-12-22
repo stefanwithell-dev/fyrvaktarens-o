@@ -97,7 +97,7 @@
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" [class.tab-alert]="canResearch()" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" [class.tab-locked]="!hasHarbor" [title]="hasHarbor ? 'Handel' : 'Handel kräver en handelshamn'"><span>⚓</span><small>Handel</small></button>
-    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'rivalry'" [class.active]="dockOpen() && activeTab() === 'rivalry'" [class.tab-alert]="!!state().contract" (click)="setTab('rivalry')" title="Kungens uppdrag och kanalholmarna"><span>♛</span><small>Kamp</small></button>
+    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'rivalry'" [class.active]="dockOpen() && activeTab() === 'rivalry'" [class.tab-alert]="!!state().contract || incoming().length > 0" (click)="setTab('rivalry')" title="Kungens uppdrag och kanalholmarna"><span>♛</span><small>Kamp</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'cpu'" [class.active]="dockOpen() && activeTab() === 'cpu'" (click)="setTab('cpu')" title="Motståndaren"><span>⚔</span><small>CPU</small></button>
   </div>
   @if (dockOpen()) {<div class="dock-panel frame">
@@ -138,6 +138,27 @@
         @if (hasHarbor) {<p class="panel-note">{{ player.shipsFulfilled }} leveranser</p>}
       }
       @case ('rivalry') {
+        @if (armsOpen()) {
+          <h3 class="panel-title">Vapen och skydd</h3>
+          @for (ship of incoming(); track $index) {
+            <article class="row-card theirs"><div><strong>✹ Bombskepp på väg</strong><p>{{ ship.from }} siktar på din {{ ship.name }}.</p>@if (ship.harbor) {<small>{{ netBlocker(ship.row, ship.column) || 'Ett bomnät stoppar det.' }}</small>}</div>
+              @if (ship.harbor) {<button type="button" class="btn btn-gold btn-small" [disabled]="!!netBlocker(ship.row, ship.column)" (click)="mountNet(ship.row, ship.column)">Nät</button>}</article>
+          }
+          @for (weapon of weapons; track weapon.key) {
+            @if (player.techs[weapon.tech]) {
+              <article class="row-card"><div><strong>{{ weapon.icon }} {{ researchName(weapon.tech) }}</strong><p>{{ weapon.note }}</p><small><app-cost [cost]="weaponCosts[weapon.key]" [have]="player.resources" /></small>@if (weaponBlocker(weapon.key); as reason) {<small>{{ reason }}</small>}</div>
+                <button type="button" class="btn btn-gold btn-small" [disabled]="!!weaponBlocker(weapon.key) || state().phase !== 'player'" (click)="startAiming(weapon.key)">Sikta</button></article>
+            }
+          }
+          @for (tile of ownShields(); track $index) {<p class="panel-note">⛨ {{ buildingName(tile.building!) }}: {{ tile.building!.damaged ? 'skadad, skyddar inte' : game.shieldCharges(tile.row, tile.column) ? 'laddad' : 'laddas om i gryningen' }}</p>}
+          @if (player.techs.bomb_net) {
+            @for (tile of ownHarbors(); track $index) {
+              <article class="row-card"><div><strong>⚓ {{ buildingName(tile.building!) }}</strong><p>{{ tile.building!.net ? 'Nätet stoppar ' + (tile.building!.net === 1 ? 'en bomb.' : tile.building!.net + ' bomber.') : 'Inget bomnät.' }}</p><small><app-cost [cost]="netCost" [have]="player.resources" /></small></div>
+                <button type="button" class="btn btn-gold btn-small" [disabled]="!!netBlocker(tile.row, tile.column) || state().phase !== 'player'" (click)="mountNet(tile.row, tile.column)">Montera</button></article>
+            }
+          }
+          <p class="panel-note">{{ player.techs.mirror_shield ? 'Du kan bli beskjuten. Skydda det viktigaste.' : 'Du är fredad tills du forskar Spegelsköld.' }}</p>
+        }
         <h3 class="panel-title">Kungens uppdrag</h3>
         @if (state().contract; as contract) {
           <article class="row-card royal">
@@ -184,7 +205,7 @@
     </div>
     @if (building.damaged) {
       <div class="repair-box" [class.repaired-flash]="false">
-        <div><strong>⚡ Stormskadad</strong><p>Producerar bara hälften tills den lagas.</p></div>
+        <div><strong>⚡ Skadad</strong><p>{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
         @if (selectedTileData.owner === 'player') {
           <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost)">🔧 Reparera · ingen handling</button>
@@ -203,7 +224,13 @@
         </div>
       }
     </div>
+    @if (selectedTileData.owner !== 'player') {
+      @for (weapon of weapons; track weapon.key) {
+        @if (player.techs[weapon.tech] && canTarget(weapon.key)) {<button class="btn btn-gold btn-small" type="button" [disabled]="!!weaponBlocker(weapon.key) || state().phase !== 'player'" [title]="weaponBlocker(weapon.key)" (click)="startAiming(weapon.key, selectedTile())">{{ weapon.icon }} {{ weapon.key === 'laser' ? 'Sikta med lasern' : 'Skicka bombskepp' }}</button>}
+      }
+    }
     @if (selectedTileData.owner === 'player') {
+      @if (building.type === 'harbor' && player.techs.bomb_net) {<button class="btn btn-small" type="button" [disabled]="!!netBlocker(selectedTile().row, selectedTile().column)" [title]="netBlocker(selectedTile().row, selectedTile().column)" (click)="mountNet(selectedTile().row, selectedTile().column)">{{ building.net ? 'Bomnätet är på plats' : 'Montera bomnät' }}</button>}
       @if (canUpgrade) {
         <div class="renovate">
           <div class="cost-chips">@for (item of costItems(upgradeCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need" [title]="resourceName(item.key) + ': ' + formatNumber(item.have) + ' av ' + item.need"><app-resource-icon [key]="item.key" />{{ formatNumber(Math.min(item.have, item.need)) }}/{{ item.need }}</span>}</div>
@@ -231,6 +258,12 @@
 @if (selectedCardType; as type) {<div class="placement-banner" [class.placement-blocked]="placementCount() === 0" role="status">
   <strong>{{ buildingDefinitions[type].name }}</strong><span>{{ placementCount() }} {{ placementCount() === 1 ? 'giltig ruta' : 'giltiga rutor' }} · {{ formatCost(buildingDefinitions[type].cost) }}</span>
   <button class="btn btn-small btn-ghost" type="button" (click)="selectedCardIndex.set(null)">Avbryt</button></div>}
+
+@if (aiming(); as weapon) {<div class="placement-banner aim" role="status">
+  @if (aimForecast(); as shot) {<strong>{{ shot.name }}</strong><em [class.warn]="shot.stopped">{{ shot.effect }}</em>
+    <button class="btn btn-small btn-gold" type="button" (click)="fire()">{{ weapon === 'laser' ? 'Skjut' : 'Skicka' }}</button>}
+  @else {<strong>{{ weapon === 'laser' ? 'Fyrlaser' : 'Bombskepp' }}</strong><em [class.warn]="aimNote()">{{ aimNote() || 'Välj en byggnad med rött märke.' }}</em>}
+  <button class="btn btn-small btn-ghost" type="button" (click)="stopAiming()">Avbryt</button></div>}
 
 @if (hoverPreview(); as preview) {<div class="hover-preview" [class.hover-blocked]="!preview.buildable" [style.left.px]="preview.x" [style.top.px]="preview.y" role="status">
   <strong>{{ preview.name }}</strong>

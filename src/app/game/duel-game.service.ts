@@ -124,6 +124,21 @@ export class DuelGameService extends DuelRules {
     this.send(this.state() !== before, { type: 'demolish', ...this.link.serverTile(row, column) });
   }
 
+  override fireLaser(row: number, column: number): boolean {
+    if (!this.link) return super.fireLaser(row, column);
+    return this.send(super.fireLaser(row, column), { type: 'laser', ...this.link.serverTile(row, column) });
+  }
+
+  override launchBomb(row: number, column: number): boolean {
+    if (!this.link) return super.launchBomb(row, column);
+    return this.send(super.launchBomb(row, column), { type: 'bomb', ...this.link.serverTile(row, column) });
+  }
+
+  override mountNet(row: number, column: number): boolean {
+    if (!this.link) return super.mountNet(row, column);
+    return this.send(super.mountNet(row, column), { type: 'net', ...this.link.serverTile(row, column) });
+  }
+
   override unlockTech(key: DuelTechKey): boolean {
     if (!this.link) return super.unlockTech(key);
     return this.send(super.unlockTech(key), { type: 'research', tech: key });

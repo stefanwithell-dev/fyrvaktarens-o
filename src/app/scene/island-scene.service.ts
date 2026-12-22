@@ -1028,17 +1028,21 @@ export class IslandSceneService {
       frame.position.set(tileMesh.position.x, topY + 0.024, tileMesh.position.z);
       this.placementLayer.add(frame);
 
-      const heightOffset = tile.terrain === 'forest'
-        ? 0.98
-        : tile.terrain === 'mountain' || tile.terrain === 'iron_vein'
-          ? 0.72
-          : 0.36;
+      // A marker on a building is a target: red, and high enough to clear the roof.
+      const target = !!tile.building;
+      const heightOffset = target
+        ? 1.5
+        : tile.terrain === 'forest'
+          ? 0.98
+          : tile.terrain === 'mountain' || tile.terrain === 'iron_vein'
+            ? 0.72
+            : 0.36;
       const beaconBaseY = topY + heightOffset;
       const beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.115, 0),
+        new THREE.OctahedronGeometry(target ? 0.24 : 0.115, 0),
         new THREE.MeshStandardMaterial({
-          color: 0xfff2a8,
-          emissive: 0xf4b63f,
+          color: target ? 0xff4a2e : 0xfff2a8,
+          emissive: target ? 0xff2a10 : 0xf4b63f,
           emissiveIntensity: 0.9,
           roughness: 0.25,
           transparent: true,

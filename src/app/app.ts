@@ -330,7 +330,7 @@ export class App implements AfterViewInit, OnDestroy {
       harbor: '⚓',
       library: '▤',
       alchemy_tower: '✧',
-      bridge: '⋈',
+      bridge: '⋈', mirror_shield: '⛨',
     };
     return symbols[type];
   }
