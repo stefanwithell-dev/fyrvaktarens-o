@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ResearchAct } from '../game/duel.models';
 import { BuildingType, IslandTile } from '../game/game.models';
 
 /** Lights of one building that are on at night only while the building is still working. */
@@ -18,6 +19,7 @@ export interface SceneModelAnimations {
   /** Ships sailing a loop out from a harbour pier and back. Positions are in the harbour's local frame. */
   harborVoyages: { ship: THREE.Group; dockX: number; dockZ: number; reachX: number; reachZ: number; baseY: number; phase: number }[];
   alchemyRings: THREE.Group[];
+  shieldDomes: THREE.Group[];
   alchemyCrystals: { mesh: THREE.Mesh; baseY: number; phase: number }[];
   emberGlows: { material: THREE.MeshStandardMaterial; baseIntensity: number; phase: number }[];
   nightEmissives: { material: THREE.MeshStandardMaterial; dayIntensity: number; nightIntensity: number }[];
@@ -35,6 +37,7 @@ export function createModelAnimations(): SceneModelAnimations {
     harborBoats: [],
     harborVoyages: [],
     alchemyRings: [],
+    shieldDomes: [],
     alchemyCrystals: [],
     emberGlows: [],
     nightEmissives: [],
@@ -363,6 +366,12 @@ export interface ModelPlacement {
   canalSide?: boolean;
   /** Bridge: turn that points the deck's +x along the span. */
   bridgeAngle?: number;
+  /** Lighthouse: how far its keeper has come in the research chain. */
+  act?: ResearchAct;
+  /** Harbour: bombs its net can still catch. */
+  net?: number;
+  /** Mirror shield: beams it can still stop. */
+  charges?: number;
 }
 
 /**
@@ -580,6 +589,118 @@ function addEvolution(
   }
 }
 
+/** The lighthouse follows its keeper: brass and copper for the inventor, coils and a green lens for the mad scientist. */
+function addAct(group: THREE.Group, level: number, act: ResearchAct, animations: SceneModelAnimations, key: number): void {
+  if (act < 2) return;
+  const towerH = 1.06 + level * 0.06;
+  const deckY = 0.14 + towerH;
+  const lanternY = deckY + 0.15;
+  const brass = makeMat(0xe0ae48, 0.35, 0.45);
+  const copper = makeMat(0xc9713c, 0.4, 0.45);
+  const iron = makeMat(0x3a4046, 0.34, 0.82);
+  const radiusAt = (y: number) => 0.29 - 0.12 * (y - 0.14) / towerH;
+  const ball = (radius: number, material: THREE.Material, x: number, y: number, z: number) =>
+    place(group, new THREE.SphereGeometry(radius, 12, 8), material, x, y, z);
+
+  // A fat copper pipe climbs the tower from a boiler at its foot.
+  const boiler = place(group, new THREE.CylinderGeometry(0.13, 0.13, 0.3, 12), copper, 0.36, 0.2, 0.2);
+  boiler.rotation.z = 0.06;
+  ball(0.13, copper, 0.35, 0.35, 0.2);
+  place(group, new THREE.TorusGeometry(0.135, 0.018, 6, 14), brass, 0.36, 0.2, 0.2).rotateX(Math.PI / 2);
+  const climb = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, step) => {
+    const y = 0.4 + step / 8 * (deckY - 0.45);
+    const angle = 0.9 + step * 0.42;
+    const reach = radiusAt(y) + (step ? 0.035 : 0.12);
+    return new THREE.Vector3(Math.sin(angle) * reach, y, Math.cos(angle) * reach);
+  }));
+  place(group, new THREE.TubeGeometry(climb, 40, 0.026, 7), brass, 0, 0, 0);
+  // A gear on the wall and a crooked antenna on the roof.
+  const gear = new THREE.Group();
+  gear.position.set(-0.2, 0.72, 0.19);
+  gear.rotation.y = -0.8;
+  place(gear, new THREE.TorusGeometry(0.11, 0.03, 6, 16), brass, 0, 0, 0);
+  for (let tooth = 0; tooth < 8; tooth += 1) {
+    const angle = tooth / 8 * Math.PI * 2;
+    place(gear, new THREE.BoxGeometry(0.045, 0.045, 0.045), brass, Math.cos(angle) * 0.145, Math.sin(angle) * 0.145, 0).rotation.z = angle;
+  }
+  group.add(gear);
+  animations.windmillRotors.push(gear);
+  place(group, new THREE.CylinderGeometry(0.01, 0.014, 0.36, 5), iron, 0.09, lanternY + 0.36, 0).rotation.z = -0.35;
+  ball(0.035, makeMat(0xffc46b, 0.2, 0.1, { emissive: 0xff9a2e, emissiveIntensity: 1.3 }), 0.15, lanternY + 0.53, 0);
+
+  if (act < 3) return;
+  const slime = makeMat(0x8dff4d, 0.2, 0.1, { emissive: 0x4be01a, emissiveIntensity: 1.6 });
+  const violet = makeMat(0x7a3fa0, 0.5, 0.15);
+  // Two Tesla coils hold the lantern between them.
+  for (const side of [-1, 1]) {
+    place(group, new THREE.CylinderGeometry(0.03, 0.045, 0.42, 8), iron, side * 0.25, deckY + 0.25, 0);
+    for (let turn = 0; turn < 4; turn += 1) place(group, new THREE.TorusGeometry(0.062 - turn * 0.007, 0.014, 6, 14), copper, side * 0.25, deckY + 0.13 + turn * 0.085, 0).rotateX(Math.PI / 2);
+    const knob = ball(0.075, violet, side * 0.25, deckY + 0.51, 0);
+    animations.alchemyCrystals.push({ mesh: knob, baseY: deckY + 0.51, phase: side });
+  }
+  // The great lens, a ring that turns around the lantern, and vats of something green.
+  const ring = new THREE.Group();
+  ring.position.y = lanternY;
+  place(ring, new THREE.TorusGeometry(0.23, 0.02, 6, 24), slime, 0, 0, 0);
+  group.add(ring);
+  animations.alchemyRings.push(ring);
+  place(group, new THREE.ConeGeometry(0.23, 0.24, 10), violet, 0, lanternY + 0.2, 0);
+  ball(0.06, slime, 0, lanternY + 0.36, 0);
+  for (const [x, z, size] of [[-0.36, 0.24, 0.1], [-0.4, 0, 0.075]]) {
+    place(group, new THREE.CylinderGeometry(size, size, 0.05, 10), iron, x, 0.03, z);
+    ball(size, slime, x, 0.05 + size, z);
+    place(group, new THREE.CylinderGeometry(size * 0.3, size * 0.3, size, 8), iron, x, 0.05 + size * 2.2, z);
+  }
+  addChimneySmoke(group, animations, 0.36, 0.5, 0.2, 8, 0.7, 0.12, 0.4, false, key);
+}
+
+/** A net on buoys around the pier. Under the dome research it hangs in two rows. */
+function addBombNet(group: THREE.Group, rows: number, angle: number): void {
+  const holder = new THREE.Group();
+  holder.rotation.y = angle;
+  const rope = new THREE.LineBasicMaterial({ color: 0xf2e3b8, transparent: true, opacity: 0.9 });
+  const buoy = makeMat(0xe0542f, 0.5, 0.05);
+  const steps = 12;
+  for (let row = 0; row < rows; row += 1) {
+    const reach = 0.56 + row * 0.16;
+    const post = (step: number, y: number) => {
+      const turn = -Math.PI / 2 + step / steps * Math.PI;
+      return new THREE.Vector3(Math.sin(turn) * reach, y, 0.72 + Math.cos(turn) * reach * 0.75);
+    };
+    const lines: THREE.Vector3[] = [];
+    for (let step = 0; step < steps; step += 1) {
+      for (const [low, high] of [[0.02, 0.13], [0.13, 0.24]]) lines.push(post(step, low), post(step + 1, high), post(step, high), post(step + 1, low));
+      lines.push(post(step, 0.24), post(step + 1, 0.24));
+    }
+    holder.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), rope));
+    for (let step = 0; step <= steps; step += 3) {
+      const at = post(step, 0.25);
+      place(holder, new THREE.SphereGeometry(0.05, 10, 8), buoy, at.x, at.y, at.z);
+      place(holder, new THREE.CylinderGeometry(0.012, 0.012, 0.26, 5), buoy, at.x, 0.12, at.z);
+    }
+  }
+  group.add(holder);
+}
+
+/** The shimmer over a charged shield: one shell for each beam it can still stop. */
+function addShieldDome(group: THREE.Group, charges: number, animations: SceneModelAnimations): void {
+  for (let shell = 0; shell < charges; shell += 1) {
+    const radius = 0.56 + shell * 0.09;
+    const dome = new THREE.Group();
+    dome.position.y = 0.05;
+    dome.add(new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.13, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+    ));
+    dome.add(new THREE.LineSegments(
+      new THREE.WireframeGeometry(new THREE.SphereGeometry(radius, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)),
+      new THREE.LineBasicMaterial({ color: 0xc9f7ff, transparent: true, opacity: 0.4, depthWrite: false }),
+    ));
+    group.add(dome);
+    animations.shieldDomes.push(dome);
+  }
+}
+
 /** The model of a building at its level: its first shape, plus what the upgrades have added. */
 export function buildBuildingModel(
   tile: IslandTile,
@@ -589,6 +710,9 @@ export function buildBuildingModel(
   placement: ModelPlacement = {},
 ): THREE.Group {
   const group = buildBaseModel(tile, type, level, animations, placement);
+  if (type === 'lighthouse') addAct(group, level, placement.act ?? 1, animations, tile.row * 100 + tile.column);
+  if (type === 'harbor' && placement.net) addBombNet(group, placement.net, placement.waterAngle ?? harborWaterAngle(tile.row, tile.column));
+  if (type === 'mirror_shield' && placement.charges) addShieldDome(group, placement.charges, animations);
   if (level > 1) {
     addEvolution(group, type, level, animations, tile.row * 100 + tile.column, placement.waterAngle ?? harborWaterAngle(tile.row, tile.column));
   }
@@ -690,6 +814,7 @@ function buildBaseModel(
   };
 
   if (type === 'lighthouse') {
+    const madBeam = placement.act === 3;
     const extraH = level * 0.06;
     const towerH = 1.06 + extraH;
     place(group, new THREE.CylinderGeometry(0.36, 0.42, 0.14, 8), darkStone, 0, 0.07, 0);
@@ -718,7 +843,7 @@ function buildBaseModel(
     }
 
     const lanternY = deckY + 0.15;
-    place(group, new THREE.CylinderGeometry(0.145, 0.145, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0xffe89e, emissive: 0xf4ae34, emissiveIntensity: 1.4, roughness: 0.18 }), 0, lanternY, 0, false, false);
+    place(group, new THREE.CylinderGeometry(0.145, 0.145, 0.22, 10), new THREE.MeshStandardMaterial({ color: madBeam ? 0xc9ff9e : 0xffe89e, emissive: madBeam ? 0x4be01a : 0xf4ae34, emissiveIntensity: 1.4, roughness: 0.18 }), 0, lanternY, 0, false, false);
     for (let bar = 0; bar < 6; bar += 1) {
       const a = (bar / 6) * Math.PI * 2;
       place(group, new THREE.BoxGeometry(0.014, 0.22, 0.014), iron, Math.sin(a) * 0.148, lanternY, Math.cos(a) * 0.148, false);
@@ -737,7 +862,7 @@ function buildBaseModel(
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       uniforms: {
-        beamColor: { value: new THREE.Color(0xffe6a1) },
+        beamColor: { value: new THREE.Color(madBeam ? 0x9dff6a : 0xffe6a1) },
         beamOpacity: { value: 0.34 },
         beamLength: { value: beamLength },
         beamRadius: { value: 0.84 },
@@ -773,7 +898,7 @@ function buildBaseModel(
     beam.position.y = lanternY;
     beam.add(new THREE.Mesh(beamGeometry, beamMaterial));
     group.add(beam);
-    const beaconLight = new THREE.PointLight(0xffd579, 2.4, 6, 2);
+    const beaconLight = new THREE.PointLight(madBeam ? 0x8dff4d : 0xffd579, 2.4, 6, 2);
     beaconLight.position.y = lanternY;
     group.add(beaconLight);
     animations.lighthouseBeams.push(beam);

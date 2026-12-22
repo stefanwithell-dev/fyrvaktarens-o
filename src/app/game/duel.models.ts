@@ -49,6 +49,26 @@ export interface DuelPlayer {
 
 export type DuelWeapon = 'laser' | 'bomb';
 
+/**
+ * One attack as the board shows it: a laser shot, a bomb ship setting out, or a bomb landing.
+ * The rules have already settled it, so this only says what to draw.
+ */
+export interface AttackShot {
+  /** Counts up through the match, so a phone knows which shots it has shown. */
+  id: number;
+  by: DuelPlayerId;
+  kind: 'laser' | 'launch' | 'landing';
+  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'miss' | 'sent';
+  /** What was aimed at. */
+  at: BoardSpot;
+  /** The shield that answered. When the beam bounced, hits holds where it went. */
+  shield?: BoardSpot;
+  /** Every tile that took damage. A bridge lies on several. */
+  hits: BoardSpot[];
+}
+
+export interface BoardSpot { row: number; column: number }
+
 export interface BombShip { row: number; column: number; target: DuelPlayerId; launchedAt: number }
 
 /** A royal contract both players race for. The first to deliver takes the reward. */
@@ -98,6 +118,10 @@ export interface DuelGameState {
   cpuLog: string[];
   /** Where each CPU move in cpuLog happened, or null for moves without a tile. */
   cpuSpots?: ({ row: number; column: number } | null)[];
+  /** The attack behind each line in cpuLog, or null for other moves. */
+  cpuShots?: (AttackShot | null)[];
+  /** The latest attack by anyone. */
+  lastShot?: AttackShot;
   /** Online only: how many log lines were dropped before cpuLog[0], so phones can tell what is new. */
   logStart?: number;
   /** Which CPU made each move in cpuLog. */

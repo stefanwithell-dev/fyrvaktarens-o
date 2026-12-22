@@ -1,0 +1,372 @@
+import * as THREE from 'three';
+import { getSmokeTexture } from './island-models';
+
+/** One attack, with every place already worked out in scene coordinates. */
+export interface BattleShot {
+  by: string;
+  kind: 'laser' | 'launch' | 'landing';
+  outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'miss' | 'sent';
+  /** The attacker's lantern, where the beam starts. */
+  lantern: THREE.Vector3 | null;
+  at: THREE.Vector3;
+  shield: THREE.Vector3 | null;
+  hits: THREE.Vector3[];
+  /** The ship's way over the water, from its harbour to the target. */
+  route: THREE.Vector3[];
+  color: number;
+}
+
+/** A bomb ship lying at sea until its owner's next turn. The id is its owner's seat. */
+export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number }
+
+/** How far along its route a ship lies and waits. */
+const WAIT_AT = 0.62;
+/** Milliseconds until something on the board is hit. */
+const BEAM_CHARGE = 420;
+const BEAM_BOUNCE = 200;
+const BOMB_FALLS = 1150;
+
+interface Part {
+  object: THREE.Object3D;
+  startsAt: number;
+  duration: number;
+  step: (progress: number, object: THREE.Object3D) => void;
+}
+
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const glow = (color: number, opacity = 1) => new THREE.MeshBasicMaterial({
+  color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
+});
+const paint = (color: number, emissive = 0) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, flatShading: true, emissive, emissiveIntensity: emissive ? 1.4 : 0 });
+
+/** A smooth line through the water. A harbour right beside its target gets a short hop on the spot. */
+const courseOf = (route: THREE.Vector3[]): THREE.Curve<THREE.Vector3> => new THREE.CatmullRomCurve3(
+  route.length > 1 ? route : [route[0].clone().add(new THREE.Vector3(-0.3, 0, 0)), route[0]], false, 'centripetal',
+);
+
+/** The jagged comic-book star behind an explosion. */
+function starShape(points: number, outer: number, inner: number): THREE.ShapeGeometry {
+  const shape = new THREE.Shape();
+  for (let index = 0; index < points * 2; index += 1) {
+    const reach = index % 2 ? inner : outer * (0.82 + (index * 7 % 5) * 0.09);
+    const angle = index / (points * 2) * Math.PI * 2;
+    if (index) shape.lineTo(Math.cos(angle) * reach, Math.sin(angle) * reach);
+    else shape.moveTo(Math.cos(angle) * reach, Math.sin(angle) * reach);
+  }
+  return new THREE.ShapeGeometry(shape);
+}
+
+/** Lasers, bomb ships and explosions. Everything here is for show: the rules have already settled the attack. */
+export class BattleEffects {
+  readonly layer = new THREE.Group();
+  private readonly parts: Part[] = [];
+  private readonly ships = new Map<string, { group: THREE.Group; signature: string }>();
+  /** When each seat's ship reaches its waiting place. Until then another ship is sailing there. */
+  private readonly arrivals = new Map<string, number>();
+
+  /** Plays an attack and returns how many milliseconds pass before the board should show the damage. */
+  play(shot: BattleShot, pace = 1, calm = false): number {
+    if (shot.kind === 'laser') return this.playLaser(shot, pace, calm);
+    if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
+    return this.playLanding(shot, pace, calm);
+  }
+
+  /** Shows the ships at sea, each lying still on its way. */
+  showShips(waiting: WaitingShip[]): void {
+    const wanted = new Set(waiting.map((ship) => ship.id));
+    for (const [id, ship] of this.ships) if (!wanted.has(id)) { this.remove(ship.group); this.ships.delete(id); }
+    for (const { id, route, color } of waiting) {
+      if (!route.length) continue;
+      const signature = route.map((point) => `${point.x.toFixed(1)},${point.z.toFixed(1)}`).join(' ');
+      const known = this.ships.get(id);
+      if (known?.signature === signature) continue;
+      if (known) this.remove(known.group);
+      const group = this.buildShip(color);
+      this.sail(group, courseOf(route), WAIT_AT);
+      this.layer.add(group);
+      this.ships.set(id, { group, signature });
+    }
+  }
+
+  update(time: number, camera: THREE.Camera): void {
+    let phase = 0;
+    for (const [id, { group }] of this.ships) {
+      group.visible = time >= (this.arrivals.get(id) ?? 0);
+      group.children[0].position.y = Math.sin(time * 0.0024 + phase) * 0.02;
+      group.children[0].rotation.x = Math.sin(time * 0.002 + phase) * 0.06;
+      phase += 1.7;
+    }
+    for (let index = this.parts.length - 1; index >= 0; index -= 1) {
+      const part = this.parts[index];
+      const progress = (time - part.startsAt) / part.duration;
+      if (progress >= 1) {
+        this.remove(part.object);
+        this.parts.splice(index, 1);
+        continue;
+      }
+      part.object.visible = progress >= 0;
+      if (progress < 0) continue;
+      if (part.object.userData['facesCamera']) part.object.quaternion.copy(camera.quaternion);
+      part.step(progress, part.object);
+    }
+  }
+
+  clear(): void {
+    for (const part of this.parts) this.remove(part.object);
+    this.parts.length = 0;
+    this.arrivals.clear();
+    this.showShips([]);
+  }
+
+  // The attacks --------------------------------------------------------------
+
+  private playLaser(shot: BattleShot, pace: number, calm: boolean): number {
+    const charge = calm ? 120 : BEAM_CHARGE * pace;
+    const first = shot.shield ?? shot.at;
+    if (shot.lantern) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), glow(0x9dff4a, 0.9));
+      orb.position.copy(shot.lantern);
+      this.add(orb, 0, charge + 380, (t) => {
+        orb.scale.setScalar(t < 0.5 ? 0.2 + t * 2.6 : 1.5 * (1.5 - t));
+      });
+      this.beam(shot.lantern, first, charge, calm);
+    }
+    if (!shot.shield) {
+      for (const hit of shot.hits) this.explode(hit, charge, shot.outcome === 'destroyed', calm, 0x9dff4a);
+      return charge;
+    }
+    this.shieldFlash(shot.shield, charge, calm);
+    if (!shot.hits.length) return charge;
+    const impact = charge + BEAM_BOUNCE * pace;
+    this.beam(shot.shield, shot.hits[0], impact, calm);
+    for (const hit of shot.hits) this.explode(hit, impact, shot.outcome === 'destroyed', calm, 0x9dff4a);
+    return impact;
+  }
+
+  private playLaunch(shot: BattleShot, pace: number, calm: boolean): number {
+    if (calm || !shot.route.length) return 0;
+    const ship = this.buildShip(shot.color);
+    const duration = 1500 * pace;
+    const course = courseOf(shot.route);
+    this.add(ship, 0, duration, (t) => this.sail(ship, course, easeOut(t) * WAIT_AT));
+    this.arrivals.set(shot.by, performance.now() + duration);
+    this.splash(shot.route[0], 0);
+    return 0;
+  }
+
+  private playLanding(shot: BattleShot, pace: number, calm: boolean): number {
+    const target = shot.at.clone();
+    if (calm) {
+      for (const hit of shot.hits) this.explode(hit, 0, shot.outcome === 'destroyed', true, 0xff9a2e);
+      return 0;
+    }
+    const falls = BOMB_FALLS * pace;
+    const thrown = falls * 0.52;
+    const end = shot.route.at(-1) ?? target;
+    if (shot.route.length) {
+      const ship = this.buildShip(shot.color);
+      const course = courseOf(shot.route);
+      this.add(ship, 0, falls + 700, (t) => {
+        const sailed = Math.min(1, t * (falls + 700) / thrown);
+        this.sail(ship, course, WAIT_AT + (0.97 - WAIT_AT) * easeOut(sailed));
+        // Its bomb is off the deck once thrown, and then the ship slips under.
+        ship.getObjectByName('bomb')!.visible = sailed < 1;
+        const sinking = Math.max(0, (t * (falls + 700) - falls) / 700);
+        ship.position.y -= sinking * 0.5;
+        ship.rotation.z = sinking * 0.7;
+      });
+    }
+    if (shot.outcome === 'miss') {
+      this.splash(end, falls);
+      return falls;
+    }
+    const caught = shot.outcome === 'net';
+    const landing = caught ? end.clone().lerp(target, 0.35) : target;
+    const bomb = this.buildBomb(0.17);
+    this.add(bomb, thrown, falls - thrown, (t) => {
+      bomb.position.lerpVectors(end, landing, t);
+      bomb.position.y += 0.35 * (1 - t) + Math.sin(t * Math.PI) * 1.5;
+      bomb.rotation.set(t * 7, 0, t * 4);
+    });
+    if (caught) {
+      this.splash(landing, falls);
+      this.ring(landing, falls, 0xf2e3b8, 1.1);
+    } else {
+      shot.hits.forEach((hit, index) => this.explode(hit, falls + index * 110, shot.outcome === 'destroyed' && index === 0, false, 0xff9a2e));
+    }
+    return falls;
+  }
+
+  // The pieces ---------------------------------------------------------------
+
+  private beam(from: THREE.Vector3, to: THREE.Vector3, delay: number, calm: boolean): void {
+    const length = from.distanceTo(to);
+    const beam = new THREE.Group();
+    beam.position.copy(from);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    for (const [radius, color, opacity] of [[0.028, 0xffffff, 1], [0.075, 0xa6ff5c, 0.75], [0.17, 0x46ff2a, 0.28]]) {
+      const geometry = new THREE.CylinderGeometry(radius, radius, length, 10, 1, true);
+      geometry.translate(0, length / 2, 0);
+      beam.add(new THREE.Mesh(geometry, glow(color, opacity)));
+    }
+    this.add(beam, delay - 70, 620, (t) => {
+      const width = calm ? 1 : (1 + Math.sin(t * 60) * 0.18) * (t > 0.6 ? (1 - t) / 0.4 : 1);
+      beam.scale.set(width, Math.min(1, t * 9), width);
+    });
+  }
+
+  private explode(at: THREE.Vector3, delay: number, big: boolean, calm: boolean, tint: number): void {
+    const size = big ? 1.35 : 0.95;
+    this.ring(at, delay, tint, size * 1.5);
+    if (calm) return;
+    const middle = at.clone();
+    middle.y += 0.32;
+
+    // Two stars on top of each other: a dark orange outline and a yellow heart.
+    for (const [index, color] of [0xff5a1f, 0xffe75a].entries()) {
+      const star = new THREE.Mesh(starShape(11, 0.95 - index * 0.3, 0.52 - index * 0.18), new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+      star.renderOrder = 8 + index;
+      const holder = new THREE.Group();
+      holder.position.copy(middle);
+      holder.add(star);
+      holder.userData['facesCamera'] = true;
+      this.add(holder, delay, 430, (t) => {
+        holder.scale.setScalar(size * (t < 0.25 ? 0.3 + t * 3.4 : 1.15 - (t - 0.25) * 0.5));
+        star.rotation.z = index * 0.3 + t * 0.5;
+        (star.material as THREE.MeshBasicMaterial).opacity = t < 0.55 ? 1 : (1 - t) / 0.45;
+      });
+    }
+
+    const texture = getSmokeTexture();
+    if (texture) for (let index = 0; index < (big ? 9 : 6); index += 1) {
+      const angle = index * 2.4;
+      const reach = 0.12 + (index % 3) * 0.14;
+      const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: index % 3 ? 0x4a4048 : 0x7d6a5e, transparent: true, depthWrite: false }));
+      this.add(smoke, delay + 90 + index * 35, 1250, (t) => {
+        const out = easeOut(t);
+        smoke.position.set(middle.x + Math.cos(angle) * reach * (0.5 + out * 1.6), middle.y + out * (0.75 + (index % 4) * 0.2), middle.z + Math.sin(angle) * reach * (0.5 + out * 1.6));
+        smoke.scale.setScalar(size * (0.45 + out * 0.85));
+        smoke.material.opacity = (1 - t) * 0.95;
+      });
+    }
+
+    const scrap = [0x875835, 0x5b6670, 0xa8483a, 0x3a3034];
+    for (let index = 0; index < (big ? 14 : 7); index += 1) {
+      const angle = index * 2.13;
+      const speed = 0.7 + (index % 4) * 0.28;
+      const lift = 1.9 + (index % 3) * 0.6;
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.06), paint(scrap[index % scrap.length]));
+      this.add(piece, delay, 850, (t) => {
+        const y = lift * t - 3.4 * t * t;
+        piece.position.set(middle.x + Math.cos(angle) * speed * t, Math.max(at.y + 0.03, middle.y + y), middle.z + Math.sin(angle) * speed * t);
+        piece.rotation.set(t * 9 + index, t * 7, index);
+        piece.scale.setScalar(t > 0.8 ? (1 - t) * 5 : 1);
+      });
+    }
+  }
+
+  private ring(at: THREE.Vector3, delay: number, color: number, reach: number): void {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 40), glow(color, 0.9));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(at.x, at.y + 0.05, at.z);
+    this.add(ring, delay, 620, (t) => {
+      ring.scale.setScalar(0.3 + easeOut(t) * reach * 1.6);
+      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
+    });
+  }
+
+  private shieldFlash(at: THREE.Vector3, delay: number, calm: boolean): void {
+    const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 2), glow(0x7fe9ff, 0.7));
+    dome.position.copy(at);
+    const cells = new THREE.Mesh(new THREE.IcosahedronGeometry(0.64, 1), new THREE.MeshBasicMaterial({ color: 0xe6fcff, wireframe: true, transparent: true, depthWrite: false }));
+    dome.add(cells);
+    this.add(dome, delay, 760, (t) => {
+      dome.scale.setScalar(calm ? 1 : 0.85 + Math.sin(Math.min(1, t * 3) * Math.PI) * 0.22);
+      (dome.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.7;
+      (cells.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+    });
+    if (calm) return;
+    for (let index = 0; index < 9; index += 1) {
+      const angle = index / 9 * Math.PI * 2;
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), glow(0xd9ff9e));
+      this.add(spark, delay, 520, (t) => {
+        const out = 0.4 + easeOut(t) * 0.9;
+        spark.position.set(at.x + Math.cos(angle) * out, at.y + 0.2 + Math.sin(index * 1.9) * 0.4 * out, at.z + Math.sin(angle) * out);
+        spark.scale.setScalar(1 - t);
+      });
+    }
+  }
+
+  private splash(at: THREE.Vector3, delay: number): void {
+    this.ring(at, delay, 0xcdf3ff, 0.8);
+    for (let index = 0; index < 8; index += 1) {
+      const angle = index / 8 * Math.PI * 2;
+      const drop = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), new THREE.MeshBasicMaterial({ color: 0xdff6ff }));
+      this.add(drop, delay, 560, (t) => {
+        drop.position.set(at.x + Math.cos(angle) * t * 0.5, at.y + (1.7 + (index % 3) * 0.4) * t * (1 - t), at.z + Math.sin(angle) * t * 0.5);
+        drop.scale.setScalar(1 - t * 0.6);
+      });
+    }
+  }
+
+  /** A stubby steamer with a bomb far too big for its deck. It points along +x. */
+  private buildShip(color: number): THREE.Group {
+    const ship = new THREE.Group();
+    const body = new THREE.Group();
+    ship.add(body);
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z = 0) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      body.add(mesh);
+      return mesh;
+    };
+    const hull = paint(0x3a2f45);
+    const bow = add(new THREE.ConeGeometry(0.15, 0.24, 4), hull, 0.36, 0.07);
+    bow.rotation.set(Math.PI / 4, 0, -Math.PI / 2, 'ZXY');
+    bow.scale.z = 0.95;
+    add(new THREE.BoxGeometry(0.5, 0.17, 0.25), hull, 0, 0.07);
+    add(new THREE.BoxGeometry(0.52, 0.045, 0.27), paint(color), 0, 0.15);
+    add(new THREE.BoxGeometry(0.14, 0.15, 0.18), paint(0xefe2c0), -0.17, 0.24);
+    add(new THREE.CylinderGeometry(0.035, 0.045, 0.2, 8), paint(color), -0.19, 0.4);
+    const bomb = this.buildBomb(0.14);
+    bomb.name = 'bomb';
+    bomb.position.set(0.08, 0.29, 0);
+    body.add(bomb);
+    return ship;
+  }
+
+  private buildBomb(radius: number): THREE.Group {
+    const bomb = new THREE.Group();
+    bomb.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), new THREE.MeshStandardMaterial({ color: 0x25222e, roughness: 0.35, metalness: 0.3 })));
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.32, radius * 0.32, radius * 0.4, 8), paint(0x55505f));
+    neck.position.y = radius;
+    const fuse = new THREE.Mesh(new THREE.OctahedronGeometry(radius * 0.36, 0), paint(0xffd24a, 0xff7a1a));
+    fuse.position.set(radius * 0.2, radius * 1.55, 0);
+    bomb.add(neck, fuse);
+    return bomb;
+  }
+
+  /** Puts a ship at a share of its route, bow first. */
+  private sail(ship: THREE.Group, course: THREE.Curve<THREE.Vector3>, share: number): void {
+    course.getPointAt(share, ship.position);
+    const ahead = course.getTangentAt(share);
+    ship.rotation.y = Math.atan2(-ahead.z, ahead.x);
+  }
+
+  private add(object: THREE.Object3D, delay: number, duration: number, step: Part['step']): void {
+    object.visible = false;
+    this.layer.add(object);
+    this.parts.push({ object, startsAt: performance.now() + delay, duration, step });
+  }
+
+  private remove(object: THREE.Object3D): void {
+    object.removeFromParent();
+    object.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      } else if (child instanceof THREE.Sprite) child.material.dispose();
+    });
+  }
+}

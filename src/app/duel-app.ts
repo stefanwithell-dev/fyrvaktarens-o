@@ -3,7 +3,7 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm } from './game/duel-data';
-import { DuelCpuId, DuelDifficulty, DuelGameState, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon } from './game/duel.models';
+import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { IslandSceneService } from './scene/island-scene.service';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -40,7 +40,11 @@ const INTRO_STEPS: { title: string; text: string }[] = [
 /** Burst colour where each CPU builds during the replay, matching its flags. */
 const SEAT_BURST: Record<string, string> = { cpu: '#e0603c', cpu2: '#5b9be0', cpu3: '#a87ad6' };
 
-interface CpuReplay { lines: string[]; spots: ({ row: number; column: number } | null)[]; actors: DuelCpuId[]; shown: number; tempo: string }
+interface CpuReplay { lines: string[]; spots: (BoardSpot | null)[]; shots: (AttackShot | null)[]; actors: DuelCpuId[]; shown: number; tempo: string }
+
+const spotKey = (spot: BoardSpot) => spot.row * 100 + spot.column;
+/** Every tile an attack changes. */
+const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ? [shot.shield] : []), ...shot.hits];
 
 @Component({
   selector: 'app-root',
@@ -164,6 +168,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly replay = signal<CpuReplay | null>(null);
   /** The board as it was before the CPU moved, so its builds can appear one by one. */
   private readonly replayBefore = signal<DuelTile[][] | null>(null);
+  /** Your own attack while it is on its way, with the board as it was before the hit. */
+  private readonly heldShot = signal<{ shot: AttackShot; before: DuelTile[][] } | null>(null);
+  private heldTimer?: ReturnType<typeof setTimeout>;
+  private impactTimer?: ReturnType<typeof setTimeout>;
   /** A label floating over the tile the CPU just built on. */
   readonly cpuPing = signal<{ id: number; x: number; y: number; text: string; who: string; seat: DuelCpuId } | null>(null);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
@@ -171,12 +179,33 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     const run = this.replay();
     const before = this.replayBefore();
-    if (!run || !before) return state;
-    const pending = new Set<number>();
-    run.spots.forEach((spot, index) => { if (spot && index >= run.shown) pending.add(spot.row * 100 + spot.column); });
-    for (let index = 0; index < run.shown; index += 1) { const spot = run.spots[index]; if (spot) pending.delete(spot.row * 100 + spot.column); }
+    const held = this.heldShot();
+    /** Tiles still shown as they were, and the attacks nobody has seen yet. */
+    const pending = new Map<number, DuelTile>();
+    const unseen: AttackShot[] = [];
+    if (run && before) {
+      const spotsOf = (index: number) => [...(run.spots[index] ? [run.spots[index]] : []), ...(run.shots[index] ? shotSpots(run.shots[index]) : [])];
+      for (let index = run.shown; index < run.lines.length; index += 1) {
+        for (const spot of spotsOf(index)) pending.set(spotKey(spot), before[spot.row][spot.column]);
+        const shot = run.shots[index];
+        if (shot) unseen.push(shot);
+      }
+      // A ship setting out changes nothing on land, so it must not give away what comes later.
+      for (let index = 0; index < run.shown; index += 1) if (run.shots[index]?.kind !== 'launch') for (const spot of spotsOf(index)) pending.delete(spotKey(spot));
+    }
+    if (held) {
+      for (const spot of shotSpots(held.shot)) pending.set(spotKey(spot), held.before[spot.row][spot.column]);
+      if (held.shot.kind === 'landing' && run) unseen.push(held.shot);
+    }
     if (!pending.size) return state;
-    return { ...state, grid: state.grid.map((row) => row.map((tile) => pending.has(tile.row * 100 + tile.column) ? before[tile.row][tile.column] : tile)) };
+    // Rewind the ships: one that has landed is still at sea, one that has set out is still in harbour.
+    const players = { ...state.players };
+    for (const shot of unseen.reverse()) {
+      const player = players[shot.by];
+      if (!player || shot.kind === 'laser') continue;
+      players[shot.by] = { ...player, bombShip: shot.kind === 'launch' ? null : { ...shot.at, target: shot.by, launchedAt: 0 } };
+    }
+    return { ...state, players, grid: state.grid.map((row) => row.map((tile) => pending.get(spotKey(tile)) ?? tile)) };
   });
   readonly hasProgress = computed(() => {
     const state = this.state();
@@ -400,15 +429,18 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
-  private startReplay(before: DuelTile[][]): void {
+  private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null): void {
     const state = this.state();
     if (state.winner) return;
     const lines = state.cpuLog.length ? this.cpuLines() : [this.game.cpuSeats(state).length > 1 ? 'Datorerna passade.' : 'CPU passade.'];
     const actors = state.cpuLog.length ? lines.map((_, index) => state.cpuActors?.[index] ?? 'cpu') : ['cpu' as const];
     const spots = state.cpuLog.length ? lines.map((_, index) => state.cpuSpots?.[index] ?? null) : [null];
+    const shots = lines.map((_, index) => state.cpuShots?.[index] ?? null);
     clearTimeout(this.replayTimer);
+    clearTimeout(this.heldTimer);
     this.replayBefore.set(before);
-    this.replay.set({ lines, spots, actors, shown: 0, tempo: state.cpuTempo });
+    this.heldShot.set(ownLanding && { shot: ownLanding, before });
+    this.replay.set({ lines, spots, shots, actors, shown: 0, tempo: state.cpuTempo });
     this.refreshScene();
     this.replayTimer = setTimeout(() => this.stepReplay(), 650 * this.replayPace());
   }
@@ -417,20 +449,35 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (!current) return;
     if (current.shown >= current.lines.length) { this.finishReplay(); return; }
     const spot = current.spots[current.shown];
+    const shot = current.shots[current.shown];
     this.replay.set({ ...current, shown: current.shown + 1 });
+    if (shot) {
+      const pace = Math.max(0.7, this.replayPace());
+      const impact = this.showShot(shot, pace);
+      this.impactTimer = setTimeout(() => {
+        this.refreshScene();
+        if (spot) this.pingReplay(current, spot);
+      }, impact);
+      this.replayTimer = setTimeout(() => this.stepReplay(), impact + 1150 * pace);
+      return;
+    }
     if (spot) {
       // Show the building landing on the CPU island with a burst and a label over it.
       this.refreshScene();
       this.scene.triggerPlacementEffect(spot.row, spot.column, SEAT_BURST[current.actors[current.shown]] ?? '#e0603c');
-      const point = this.scene.projectTile(spot.row, spot.column);
-      const actor = current.actors[current.shown];
-      const text = current.lines[current.shown].replace(/\.$/, '').replace(/^CPU \d: /, '');
-      if (point) this.cpuPing.set({ id: Date.now(), x: point.x, y: point.y, text, who: this.game.seatName(actor), seat: actor });
+      this.pingReplay(current, spot);
       this.playTones([220, 294], 0.07, 'triangle');
     } else {
       this.playTones([294 + current.shown * 30], 0.05, 'sine');
     }
     this.replayTimer = setTimeout(() => this.stepReplay(), (spot ? 1150 : 520) * this.replayPace());
+  }
+  /** A label over the tile the move at current.shown happened on. */
+  private pingReplay(current: CpuReplay, spot: BoardSpot): void {
+    const point = this.scene.projectTile(spot.row, spot.column);
+    const actor = current.actors[current.shown];
+    const text = current.lines[current.shown].replace(/\.$/, '').replace(/^CPU \d: /, '');
+    if (point) this.cpuPing.set({ id: Date.now(), x: point.x, y: point.y, text, who: this.game.seatName(actor), seat: actor });
   }
   /** With several CPUs there are many more moves to watch, so each one shows for a shorter time. */
   private replayPace(): number {
@@ -440,10 +487,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   finishReplay(): void {
     if (!this.replay()) return;
     clearTimeout(this.replayTimer);
+    clearTimeout(this.impactTimer);
     this.replay.set(null);
     this.replayBefore.set(null);
     this.cpuPing.set(null);
     this.refreshScene();
+    // Your own bomb ship arrives when your turn begins.
+    const held = this.heldShot();
+    if (held) this.showOwnShot(held.shot, held.before);
     this.showPhaseBanner();
   }
   upgrade(): void {
@@ -527,10 +578,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
     const before = { ...this.player.resources };
-    const boardBefore = this.state().grid;
+    const boardBefore = structuredClone(this.state().grid);
+    const lastSeen = this.state().lastShot?.id ?? 0;
     if (this.game.endTurn(indices)) {
       this.showFloats(before);
-      this.startReplay(boardBefore);
+      const latest = this.state().lastShot;
+      this.startReplay(boardBefore, latest && latest.id > lastSeen && latest.by === 'player' && latest.kind === 'landing' ? latest : null);
     }
     this.refreshScene();
   }
@@ -611,11 +664,11 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.soundOn() && vibration && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(vibration);
   }
 
-  private playTones(frequencies: number[], step: number, type: OscillatorType = 'triangle'): void {
+  private playTones(frequencies: number[], step: number, type: OscillatorType = 'triangle', delay = 0): void {
     if (!this.soundOn() || typeof AudioContext === 'undefined') return;
     try {
       this.audio ??= new AudioContext();
-      const start = this.audio.currentTime;
+      const start = this.audio.currentTime + delay;
       frequencies.forEach((frequency, index) => {
         const oscillator = this.audio!.createOscillator();
         const gain = this.audio!.createGain();
@@ -629,6 +682,31 @@ export class DuelApp implements AfterViewInit, OnDestroy {
         oscillator.start(at);
         oscillator.stop(at + step * 1.7);
       });
+    } catch {
+      // Audio is optional.
+    }
+  }
+
+  /** A rumble of filtered noise for an explosion. */
+  private playBoom(delay: number, big: boolean): void {
+    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
+    try {
+      this.audio ??= new AudioContext();
+      const length = big ? 1.1 : 0.7;
+      const buffer = this.audio.createBuffer(1, Math.ceil(this.audio.sampleRate * length), this.audio.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let index = 0; index < samples.length; index += 1) samples[index] = (Math.random() * 2 - 1) * (1 - index / samples.length) ** 2;
+      const source = this.audio.createBufferSource();
+      source.buffer = buffer;
+      const filter = this.audio.createBiquadFilter();
+      filter.type = 'lowpass';
+      const at = this.audio.currentTime + delay;
+      filter.frequency.setValueAtTime(big ? 900 : 700, at);
+      filter.frequency.exponentialRampToValueAtTime(60, at + length);
+      const gain = this.audio.createGain();
+      gain.gain.value = big ? 0.5 : 0.35;
+      source.connect(filter).connect(gain).connect(this.audio.destination);
+      source.start(at);
     } catch {
       // Audio is optional.
     }
@@ -706,10 +784,31 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const weapon = this.aiming();
     const at = this.aimTarget();
     if (!weapon || !at) return;
+    const before = structuredClone(this.state().grid);
     const done = weapon === 'laser' ? this.game.fireLaser(at.row, at.column) : this.game.launchBomb(at.row, at.column);
-    if (done && weapon === 'laser') this.scene.triggerPlacementEffect(at.row, at.column, '#8dff4d');
-    if (done) this.playTones(weapon === 'laser' ? [1320, 990, 660, 330] : [196, 165, 131], 0.08, 'sawtooth');
+    const shot = this.state().lastShot;
+    if (done && shot) this.showOwnShot(shot, before);
     this.stopAiming();
+  }
+  /** Plays your own attack, and changes the board when it hits. */
+  private showOwnShot(shot: AttackShot, before: DuelTile[][]): void {
+    clearTimeout(this.heldTimer);
+    this.heldShot.set({ shot, before });
+    this.refreshScene();
+    this.heldTimer = setTimeout(() => {
+      this.heldShot.set(null);
+      this.refreshScene();
+    }, this.showShot(shot, 1));
+  }
+  /** Draws and sounds an attack. Returns the milliseconds until it hits. */
+  private showShot(shot: AttackShot, pace: number): number {
+    const impact = this.scene.playShot(shot, pace, this.reducedMotion());
+    if (shot.kind === 'laser') this.playTones([220, 440, 880, 1760, 1320, 990, 660], 0.07, 'sawtooth');
+    else this.playTones([196, 165, 131], 0.09, 'sawtooth');
+    if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playTones([1568, 2093, 2637], 0.05, 'triangle', impact / 1000);
+    else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playTones([330, 220, 147], 0.07, 'sine', impact / 1000);
+    if (shot.hits.length) this.playBoom(impact / 1000, shot.outcome === 'destroyed');
+    return impact;
   }
   mountNet(row: number, column: number): void {
     if (this.game.mountNet(row, column)) this.playTones([330, 440, 554], 0.07, 'triangle');

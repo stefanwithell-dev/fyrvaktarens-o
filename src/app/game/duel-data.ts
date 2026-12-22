@@ -1,5 +1,5 @@
-import { ResourceAmounts, ResourceKey } from './game.models';
-import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, DuelWeapon, ResearchAct } from './duel.models';
+import { BuildingInstance, ResourceAmounts, ResourceKey } from './game.models';
+import { BuildingForm, DuelBuildingDefinition, DuelBuildingType, DuelDifficulty, DuelTechKey, DuelTechs, DuelWeapon, ResearchAct } from './duel.models';
 
 export const DUEL_SAVE_KEY = 'fyrvaktarens_o_duel_v4';
 
@@ -190,6 +190,12 @@ export const NET_COST: ResourceAmounts = { planks: 8, steel: 4 };
 /** The most attacks one seat can take in a round, from all rivals together. */
 export const HITS_PER_ROUND = 2;
 
+/** Hits a shield or a net takes: one, or two under the dome. */
+export const defenceStrength = (techs: DuelTechs): number => (techs.shield_dome ? 2 : 1);
+/** Beams a mirror shield can still stop this dygn. */
+export const chargesLeft = (shield: BuildingInstance, techs: DuelTechs): number =>
+  shield.damaged ? 0 : Math.max(0, defenceStrength(techs) - (shield.spent ?? 0));
+
 /** The order of the chain. */
 export const TECH_CHAIN = Object.keys(DUEL_TECHS) as DuelTechKey[];
 
@@ -198,6 +204,10 @@ export const RESEARCH_ACTS: { act: ResearchAct; name: string }[] = [
   { act: 2, name: 'Uppfinnaren' },
   { act: 3, name: 'Galna vetenskapsmannen' },
 ];
+
+/** The act a seat has reached: each one ends when its six steps are done. */
+export const researchAct = (techs: DuelTechs): ResearchAct =>
+  Math.min(3, 1 + Math.floor(TECH_CHAIN.filter((key) => techs[key]).length / 6)) as ResearchAct;
 
 export const DUEL_SHIP_ORDERS = [
   { name: 'Skärgårdsskutan Freja', request: { wood: 18, bread: 4 }, reward: { coins: 24, science: 8 } },

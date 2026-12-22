@@ -4,7 +4,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
-import { CanalIslet, DuelGameState } from '../game/duel.models';
+import { chargesLeft, researchAct } from '../game/duel-data';
+import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId } from '../game/duel.models';
+import { BattleEffects } from './battle-effects';
+import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
 import {
   NightGlow,
@@ -91,6 +94,7 @@ export class IslandSceneService {
   private lightSignature = '';
   private onHover?: (tile: { row: number; column: number } | null) => void;
   private readonly effectLayer = new THREE.Group();
+  private readonly battle = new BattleEffects();
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
   private readonly buildingSignatures = new Map<number, string>();
@@ -185,6 +189,7 @@ export class IslandSceneService {
     this.scene.add(this.hoverLayer);
     this.scene.add(this.lightLayer);
     this.scene.add(this.effectLayer);
+    this.scene.add(this.battle.layer);
     this.sync(state, null, null);
     this.resetView();
     this.previousFrameTime = 0;
@@ -195,6 +200,7 @@ export class IslandSceneService {
       this.animateSceneObjects(time, deltaSeconds);
       this.updateEntranceAnimations(time);
       this.updateEffectBursts(time);
+      this.battle.update(performance.now(), this.camera!);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
       if (this.scaffold) this.scaffold.scale.setScalar(1 + Math.sin(time * 0.006) * 0.025);
@@ -222,6 +228,7 @@ export class IslandSceneService {
       const previousHome = JSON.stringify(this.homeDirection);
       const previousSize = this.gridSize;
       this.clearBoard();
+      this.battle.clear();
       this.createBoard(state);
       this.lastGridSignature = '';
       this.buildingSignatures.clear();
@@ -236,13 +243,13 @@ export class IslandSceneService {
     for (const row of state.grid) for (const tile of row) {
       if (tile.building) {
         const key = tileKey(tile.row, tile.column);
-        const signature = `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}`;
+        const signature = this.buildingSignature(state, tile);
         const previous = this.buildingSignatures.get(key) ?? '';
         let kind: EntranceKind | null = null;
         if (previous !== signature) {
-          const [prevType, prevLevel] = previous.split(':');
+          const [prevType, prevLevel, , prevAct] = previous.split(':');
           if (!previous || prevType !== tile.building.type) kind = 'build';
-          else if (Number(prevLevel) < tile.building.level) kind = 'upgrade';
+          else if (Number(prevLevel) < tile.building.level || Number(prevAct) < this.actOf(state, tile)) kind = 'upgrade';
           else kind = 'refresh';
         }
         this.addBuilding(tile, tile.building.type, tile.building.level, kind, !!tile.building.damaged);
@@ -274,6 +281,7 @@ export class IslandSceneService {
       const entry = this.isletFlags.find((candidate) => candidate.name === islet.name);
       entry?.material.color.setHex(islet.owner ? SEAT_COLORS[islet.owner] : 0xf1ead8);
     }
+    this.showBombShips(state);
     this.clearPlacementMarkers();
     const dimColor = new THREE.Color(0x4b6366);
     const validTint = new THREE.Color(0xf6e086);
@@ -414,6 +422,54 @@ export class IslandSceneService {
     }
   }
 
+  /**
+   * Plays a laser shot, a launch or a landing bomb. Returns how many milliseconds pass until the
+   * board should show the damage. With calm on, nothing sails, flies or shakes.
+   */
+  playShot(shot: AttackShot, pace = 1, calm = false): number {
+    const state = this.latestState;
+    if (!this.scene || !state || !('players' in state)) return 0;
+    const lighthouse = state.grid.flat().find((tile) => tile.owner === shot.by && tile.building?.type === 'lighthouse');
+    const lantern = lighthouse ? this.spotTop(lighthouse) : null;
+    if (lantern) {
+      const level = lighthouse!.building!.level;
+      lantern.y += (1.35 + level * 0.06) * (1 + (level - 1) * 0.08);
+    }
+    const lifted = (spot: BoardSpot, height: number) => {
+      const point = this.spotTop(spot);
+      point.y += height;
+      return point;
+    };
+    const beam = shot.kind === 'laser';
+    return this.battle.play({
+      by: shot.by, kind: shot.kind, outcome: shot.outcome, lantern,
+      at: lifted(shot.at, beam ? 0.25 : 0.1),
+      shield: shot.shield ? lifted(shot.shield, 0.45) : null,
+      hits: shot.hits.map((spot) => lifted(spot, 0.05)),
+      route: beam ? [] : this.shipRoute(state, shot.by, shot.at),
+      color: SEAT_COLORS[shot.by],
+    }, pace, calm);
+  }
+
+  /** The bomb ships lying at sea, one for each seat that has sent one. */
+  private showBombShips(state: SceneState): void {
+    if (!('players' in state)) return;
+    this.battle.showShips(state.seats.flatMap((id) => {
+      const ship = state.players[id]?.bombShip;
+      return ship ? [{ id, route: this.shipRoute(state, id, ship), color: SEAT_COLORS[id] }] : [];
+    }));
+  }
+
+  private shipRoute(state: DuelGameState, by: DuelPlayerId, target: BoardSpot): THREE.Vector3[] {
+    return waterRoute(state, by, target).map(({ row, column }) => new THREE.Vector3((column - this.center) * 1.12, 0.13, (row - this.center) * 1.12));
+  }
+
+  /** The middle of a tile's surface, in scene coordinates. */
+  private spotTop({ row, column }: BoardSpot): THREE.Vector3 {
+    const terrain = this.latestState?.grid[row]?.[column]?.terrain ?? 'canal';
+    return new THREE.Vector3((column - this.center) * 1.12, TERRAINS[terrain].height + 0.1, (row - this.center) * 1.12);
+  }
+
   /** Shows golden scaffolding around a building while the player considers renovating it. */
   showScaffold(tile: { row: number; column: number } | null): void {
     if (this.scaffold) {
@@ -460,6 +516,7 @@ export class IslandSceneService {
     this.clearPlacementMarkers();
     this.clearHoverMarker();
     this.clearEffectBursts();
+    this.battle.clear();
     this.envTexture?.dispose();
     this.envTexture = undefined;
     this.scene?.traverse((object) => {
@@ -600,6 +657,7 @@ export class IslandSceneService {
       ring.rotation.y += deltaSeconds * 0.6;
       ring.rotation.x += deltaSeconds * 0.28;
     }
+    for (const dome of anim.shieldDomes) dome.rotation.y += deltaSeconds * 0.25;
     for (const crystal of anim.alchemyCrystals) {
       crystal.mesh.position.y = crystal.baseY + Math.sin(time * 0.003 + crystal.phase) * 0.035;
       crystal.mesh.rotation.y += deltaSeconds * 0.9;
@@ -939,7 +997,11 @@ export class IslandSceneService {
   }
 
   private addBuilding(tile: IslandTile, type: BuildingType, level: number, animate: EntranceKind | null = null, damaged = false): void {
-    const group = buildBuildingModel(tile, type, level, this.modelAnimations, this.placementOnRing(tile, type));
+    const group = buildBuildingModel(tile, type, level, this.modelAnimations, {
+      ...this.placementOnRing(tile, type),
+      ...(this.latestState ? { act: this.actOf(this.latestState, tile), charges: this.chargesOf(this.latestState, tile) } : {}),
+      net: tile.building?.net,
+    });
     if (damaged) {
       // Storm damage: the building leans and a pile of dark debris lies beside it.
       group.rotation.z = 0.14;
@@ -991,7 +1053,7 @@ export class IslandSceneService {
 
   private clearBuildings(): void {
     this.buildingLayer.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
+      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
         object.geometry.dispose();
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         materials.forEach((material) => material.dispose());
@@ -1174,13 +1236,31 @@ export class IslandSceneService {
 
   private computeGridSignature(state: SceneState): string {
     const cycle = 'cycleStep' in state ? state.cycleStep : state.day;
-    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}` : tile.terrain}`).join(',')).join(';')}`;
+    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${this.buildingSignature(state, tile)}:${tile.building.net ?? 0}:${this.chargesOf(state, tile)}` : tile.terrain}`).join(',')).join(';')}`;
+  }
+
+  /** What makes a building look new. A change starts a small construction scene. */
+  private buildingSignature(state: SceneState, tile: IslandTile): string {
+    return `${tile.building!.type}:${tile.building!.level}:${tile.building!.damaged ? 1 : 0}:${this.actOf(state, tile)}`;
+  }
+
+  private techsOf(state: SceneState, tile: IslandTile) {
+    const owner = 'owner' in tile ? tile.owner as DuelPlayerId | null : null;
+    return ('players' in state && owner && state.players[owner]?.techs) || {};
+  }
+
+  private actOf(state: SceneState, tile: IslandTile) {
+    return tile.building?.type === 'lighthouse' ? researchAct(this.techsOf(state, tile)) : 1;
+  }
+
+  private chargesOf(state: SceneState, tile: IslandTile): number {
+    return tile.building?.type === 'mirror_shield' ? chargesLeft(tile.building, this.techsOf(state, tile)) : 0;
   }
 
   private rememberBuildingSignatures(state: SceneState): void {
     this.buildingSignatures.clear();
     for (const row of state.grid) for (const tile of row) {
-      const signature = tile.building ? `${tile.building.type}:${tile.building.level}:${tile.building.damaged ? 1 : 0}` : '';
+      const signature = tile.building ? this.buildingSignature(state, tile) : '';
       this.buildingSignatures.set(tileKey(tile.row, tile.column), signature);
     }
   }

@@ -5,6 +5,7 @@ import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId } from './duel.models';
 import { BuildingType } from './game.models';
 import { seatMap, toLocalState } from '../online/seat-view';
+import { waterRoute } from '../scene/water-route';
 
 const upTo = (key: (typeof TECH_CHAIN)[number]) => Object.fromEntries(TECH_CHAIN.slice(0, TECH_CHAIN.indexOf(key) + 1).map((tech) => [tech, true]));
 
@@ -114,5 +115,34 @@ describe('weapons and defences', () => {
     expect(seen(1).cpuLog.at(-1)).toBe('Fyrlasern skadade Skogshuggare hos dig.');
     expect(seen(0).cpuLog.at(-1)).toBe('Fyrlasern skadade Skogshuggare hos Bo.');
     expect(seen(1).grid[2][1].building?.damaged).toBe(true);
+  });
+
+  it('records each attack for the board, in step with the log and mirrored online', () => {
+    put(3, 8, 'mirror_shield', 'cpu', 3);
+    put(7, 8, 'woodcutter', 'cpu');
+    expect(game.fireLaser(2, 8)).toBe(true);
+    const bounced = game.state().lastShot!;
+    expect(bounced).toMatchObject({ id: 1, by: 'player', kind: 'laser', at: { row: 2, column: 8 }, shield: { row: 3, column: 8 } });
+    expect(bounced.hits).toHaveLength(1);
+    expect(at(bounced.hits[0].row, bounced.hits[0].column)?.damaged).toBe(true);
+
+    change((state) => { state.humans = ['player', 'cpu']; state.players.player.laserAt = undefined; });
+    expect(game.fireLaser(7, 8)).toBe(true);
+    const state = game.state();
+    expect(state.cpuShots).toHaveLength(state.cpuLog.length);
+    expect(state.cpuShots!.at(-1)).toMatchObject({ id: 2, outcome: 'damaged', hits: [{ row: 7, column: 8 }] });
+
+    const rival = toLocalState(state, seatMap(state.seats, 1, 'duel'), ['Asta', 'Bo']);
+    expect(rival.lastShot).toMatchObject({ by: 'cpu', at: { row: 7, column: 1 }, hits: [{ row: 7, column: 1 }] });
+  });
+
+  it('finds the bomb ship a way over the water, around the islets', () => {
+    put(5, 3, 'harbor', 'player');
+    put(8, 6, 'harbor', 'cpu');
+    const route = waterRoute(game.state(), 'player', { row: 8, column: 6 });
+    expect(route.length).toBeGreaterThan(2);
+    for (const spot of route) expect(['canal', undefined]).toContain(game.state().grid[spot.row]?.[spot.column]?.zone);
+    route.slice(1).forEach((spot, index) => expect(Math.abs(spot.row - route[index].row) + Math.abs(spot.column - route[index].column)).toBe(1));
+    expect(route.at(-1)).toEqual({ row: 8, column: 5 });
   });
 });
