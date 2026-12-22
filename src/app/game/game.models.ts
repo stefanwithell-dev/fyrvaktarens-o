@@ -52,8 +52,8 @@ export interface BuildingInstance {
   net?: number;
   /** Duel mode: hearts a lighthouse has lost. When all are gone it falls and its keeper is out. */
   wounds?: number;
-  /** Duel mode: the dygn it was built or last hit. It guards the lighthouse beside it again from the next dawn. */
-  shakenTurn?: number;
+  /** Duel mode: the dygn it was last shot at. It burns until dawn and cannot be repaired before that. */
+  burningTurn?: number;
 }
 
 export interface IslandTile {

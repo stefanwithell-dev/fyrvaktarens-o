@@ -35,7 +35,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Hela byggnader rakt intill den skyddar den, så skjut bort dem först. Samma sak gäller din: håll grannrutorna bebyggda, res spegelsköldar och laga fyren en gång per dygn. Från dygn 8 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -834,7 +834,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Your lighthouse: hearts left, hearts at most and the buildings that guard it. */
+  /** Your lighthouse: hearts left and hearts at most. */
   readonly health = computed(() => this.game.lighthouseHealth('player', this.state()));
   /** The hearts of the lighthouse on the chosen tile. */
   get selectedHealth() {

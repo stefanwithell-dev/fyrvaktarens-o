@@ -47,8 +47,6 @@ export interface DuelPlayer {
   attacks?: { turn: number; count: number };
   /** True once the lighthouse has fallen: the island is gone and the seat plays no more turns. */
   out?: boolean;
-  /** The dygn the lighthouse was last mended. */
-  mendedTurn?: number;
 }
 
 export type DuelWeapon = 'laser' | 'bomb';

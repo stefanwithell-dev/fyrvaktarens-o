@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DOOM_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, lighthouseHearts } from './duel-data';
+import { DOOM_DAY, MEND_COST, TECH_CHAIN, TRUCE_ENDS_DAY, lighthouseHearts } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId } from './duel.models';
@@ -46,16 +46,36 @@ describe('knocking out a lighthouse', () => {
     expect(game.state().winner).toBeNull();
   });
 
-  it('makes whole buildings beside the lighthouse shield it, until the dawn after they were hit', () => {
+  it('lets the lighthouse be hit directly, whatever stands beside it', () => {
     const { row, column } = fyr('cpu');
     put(row - 1, column, 'woodcutter', 'cpu');
-    expect(game.targetBlocker('laser', row, column)).toContain('skyddas av 1 hel byggnad');
-    expect(shoot(row - 1, column)).toBe(true);
     expect(game.targetBlocker('laser', row, column)).toBe('');
-    change((state) => { state.grid[row - 1][column].building!.damaged = false; });
-    expect(game.targetBlocker('laser', row, column)).toBe('');
-    change((state) => { state.turnNumber += 1; });
-    expect(game.targetBlocker('laser', row, column)).not.toBe('');
+  });
+
+  it('stops a building that was hit until dawn, also for repairs, and halves it after that', () => {
+    const { row, column } = fyr('player');
+    put(row - 1, column, 'quarry', 'player', { damaged: true, burningTurn: game.state().turnNumber });
+    const spot = () => game.state().grid[row - 1][column];
+    expect(game.isBurning(spot())).toBe(true);
+    expect(game.buildingOutput(row - 1, column).stone ?? 0).toBe(0);
+    expect(game.repairAt(row - 1, column)).toBe(false);
+    change((state) => { state.turnNumber += 1; state.cycleStep = 1; });
+    const limping = game.buildingOutput(row - 1, column).stone!;
+    expect(limping).toBeGreaterThan(0);
+    expect(game.repairAt(row - 1, column)).toBe(true);
+    expect(game.buildingOutput(row - 1, column).stone).toBeGreaterThan(limping);
+  });
+
+  it('makes the computer hit the production while its rival can pay for repairs, and the lighthouse once it cannot', () => {
+    const { row, column } = fyr('cpu');
+    put(row - 1, column, 'quarry', 'cpu');
+    change(() => { fyr('cpu').building!.level = 4; });
+    const value = (tile: object) => (game as unknown as { targetValue(state: DuelGameState, tile: object): number }).targetValue(game.state(), tile);
+    const quarry = () => game.state().grid[row - 1][column];
+    change((state) => { Object.assign(state.players.cpu.resources, { stone: 200, planks: 200, steel: 200 }); });
+    expect(value(quarry())).toBeGreaterThan(value(fyr('cpu')));
+    change((state) => { state.players.cpu.resources.steel = 0; });
+    expect(value(fyr('cpu'))).toBeGreaterThan(value(quarry()));
   });
 
   it('takes a heart a hit, and the match with the last one', () => {
@@ -90,12 +110,16 @@ describe('knocking out a lighthouse', () => {
     expect(game.targetBlocker('laser', row, column)).toBe('');
   });
 
-  it('mends one heart a dygn for an action', () => {
-    change(() => { Object.assign(fyr('player').building!, { level: 3, wounds: 2 }); });
+  it('mends as many hearts as the stores can pay for, without an action', () => {
+    change((state) => {
+      Object.assign(fyr('player').building!, { level: 3, wounds: 3 });
+      state.players.player.resources.steel = MEND_COST.steel! * 2;
+    });
     const { row, column } = fyr('player');
     expect(game.repairAt(row, column)).toBe(true);
+    expect(game.repairAt(row, column)).toBe(true);
     expect(fyr('player').building!.wounds).toBe(1);
-    expect(game.state().players.player.actionsRemaining).toBe(2);
+    expect(game.state().players.player.actionsRemaining).toBe(3);
     expect(game.repairAt(row, column)).toBe(false);
   });
 

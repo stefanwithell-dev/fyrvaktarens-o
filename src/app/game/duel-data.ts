@@ -77,9 +77,9 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.97, crowdProduction: { 3: 0.94, 4: 0.88 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
-  normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.01, crowdProduction: { 3: 1, 4: 0.96 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
-  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.1, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.2, crowdProduction: { 3: 1.1, 4: 1.05 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 
 export const DUEL_GOALS: { title: string; description: string }[] = [
@@ -203,12 +203,12 @@ export const HITS_PER_ROUND = 2;
 /** The hearts of a whole lighthouse: every level makes it sturdier. */
 export const lighthouseHearts = (level: number): number => HEARTS_BASE + level;
 export const HEARTS_BASE = 1;
-/** Mending one heart also takes an action, and works once a dygn. */
-export const MEND_COST: ResourceAmounts = { stone: 24, planks: 8, steel: 4 };
+/** The price of mending one heart. It takes no action and has no limit, so only a working economy keeps up with a laser. */
+export const MEND_COST: ResourceAmounts = { stone: 16, planks: 6, steel: 3 };
 /** Seats without the shield research are left alone until this dygn, so nobody can hide behind not knowing. */
 export const TRUCE_ENDS_DAY = 5;
 /** From this dygn doomsday weather takes hearts from every lighthouse at dawn: one the first time, then one more each dygn. */
-export const DOOM_DAY = 8;
+export const DOOM_DAY = 7;
 export const doomLoss = (turnNumber: number): number => Math.max(0, turnNumber - DOOM_DAY + 1);
 
 /** Hits a shield or a net takes: one, or two under the dome. */

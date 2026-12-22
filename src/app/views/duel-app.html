@@ -202,7 +202,7 @@
       }
       @case ('cpu') {
         <h3 class="panel-title">{{ rivals().length > 1 ? 'Motståndarna' : 'Motståndaren' }} · {{ difficulties[state().difficulty].label }}</h3>
-        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.out ? 'Utslagen' : heartRow(rival.health) + ' · fyrtorn nivå ' + rival.level + ' · ' + (rival.health.guards ? rival.health.guards + ' hela byggnader skyddar fyren' : 'fyren är oskyddad') }}</p>}
+        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.out ? 'Utslagen' : heartRow(rival.health) + ' · fyrtorn nivå ' + rival.level }}</p>}
         @if (state().cpuTempo) {<p class="panel-note foe-note">{{ state().cpuTempo }}</p>}
         @if (cpuLines().length) {<ol class="log">@for (line of cpuLines(); track $index) {<li>{{ line }}</li>}</ol>} @else {<p class="panel-note">Ingen CPU har gjort något drag än.</p>}
         @if (state().roundReport.length) {<h3 class="panel-title small">Din senaste runda</h3><ul class="log">@for (line of state().roundReport; track $index) {<li>{{ line }}</li>}</ul>}
@@ -226,19 +226,19 @@
     @if (selectedHealth; as fyr) {
       <div class="heart-box">
         <strong class="hearts" [attr.aria-label]="fyr.hearts + ' av ' + fyr.most + ' hjärtan'">{{ heartRow(fyr) }}</strong>
-        <p>{{ fyr.guards ? 'Skyddas av ' + fyr.guards + (fyr.guards === 1 ? ' hel byggnad' : ' hela byggnader') + ' intill.' : 'Oskyddad: ingen hel byggnad står rakt intill.' }} Nya och träffade byggnader skyddar från nästa gryning.</p>
+        <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
         @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
-          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · 1 HP</button>
+          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>
         }
       </div>
     }
     @if (building.damaged) {
       <div class="repair-box" [class.repaired-flash]="false">
-        <div><strong>⚠ Skadad</strong><p>{{ damageStory(building) }}</p><p class="hurt-effect">{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
+        <div><strong>⚠ Skadad</strong><p>{{ damageStory(building) }}</p><p class="hurt-effect">{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : game.isBurning(selectedTileData, state()) ? 'Brinner: producerar inget och går inte att laga före gryningen.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
         @if (selectedTileData.owner === 'player') {
           <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
-          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost)">🔧 Reparera · ingen handling</button>
+          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost) || game.isBurning(selectedTileData, state())">🔧 Reparera · ingen handling</button>
         }
       </div>
     }
