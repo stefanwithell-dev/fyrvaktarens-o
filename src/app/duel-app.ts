@@ -323,7 +323,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return !!building && building.level < (DUEL_BUILDINGS[building.type].maxLevel ?? 3);
   }
   get selectedLightStatus() {
-    if (!this.game.isNight) return 'Dagsljus';
+    if (!this.shownNight()) return 'Dagsljus';
     return this.game.isProtectedAt(this.selectedTile().row, this.selectedTile().column) ? 'Skyddad' : 'Oskyddad';
   }
   get hasHarbor() { return this.state().grid.flat().some((tile) => tile.owner === 'player' && tile.building?.type === 'harbor'); }
