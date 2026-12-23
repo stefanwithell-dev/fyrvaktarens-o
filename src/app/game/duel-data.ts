@@ -178,7 +178,7 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   deep_veins: { act: 1, name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 17, planks: 10 } },
   oil_lamps: { act: 2, name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 4.', cost: { science: 22, glass: 8 } },
   crystal_optics: { act: 2, name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 28, glass: 11 } },
-  storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader.', cost: { science: 34, glass: 8, steel: 4 } },
+  storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader. Låser också upp Dimma på flaska, som släcker en motståndares laser en natt.', cost: { science: 34, glass: 8, steel: 4 } },
   mirror_shield: { act: 2, name: 'Spegelsköld', description: 'Låser upp Spegelsköld, som stoppar laserstrålar. Från och med nu kan andra också sikta på dig, och från dygn 5 kan de det ändå.', cost: { science: 36, glass: 8, steel: 4 } },
   bomb_net: { act: 2, name: 'Bomnät', description: 'Låter dig montera nät på dina hamnar. Ett nät stoppar en bomb.', cost: { science: 39, planks: 11, steel: 6 } },
   coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 41, steel: 11 } },
@@ -194,7 +194,10 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
 export const WEAPON_COSTS: Record<DuelWeapon, ResourceAmounts> = {
   laser: { science: 25, iron: 4 },
   bomb: { science: 20, tools: 4 },
+  fog: { glass: 10, steel: 5 },
 };
+/** Dygn from one fog over a lighthouse to the next: every other night is clear, so no laser is shut out for good. */
+export const FOG_EVERY = 2;
 /** A net over one harbour. Mounting it costs no action. */
 export const NET_COST: ResourceAmounts = { planks: 8, steel: 4 };
 /** The most attacks one seat can take in a round, from all rivals together. */

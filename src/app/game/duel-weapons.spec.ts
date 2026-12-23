@@ -169,6 +169,62 @@ describe('weapons and defences', () => {
     expect(route.at(-1)).toEqual({ row: 8, column: 5 });
   });
 
+  describe('fog in a flask', () => {
+    const fog = () => { const tile = game.state().grid.flat().find((spot) => spot.owner === 'cpu' && spot.building?.type === 'lighthouse')!; return [tile.row, tile.column] as const; };
+    beforeEach(() => change((state) => { state.players.cpu.techs = upTo('beacon_laser'); Object.assign(state.players.cpu.resources, { science: 500, iron: 500 }); state.players.cpu.actionsRemaining = 3; }));
+
+    it('puts out a rival laser until dawn, for materials and an action', () => {
+      expect(game.weaponBlocker('laser', 'cpu')).toBe('');
+      expect(game.releaseFog(...fog())).toBe(true);
+      expect(game.state().players.player).toMatchObject({ actionsRemaining: 2, resources: { glass: 490, steel: 495 } });
+      expect(game.state().lastShot).toMatchObject({ kind: 'fog', by: 'player', hits: [] });
+      expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
+      change((state) => { state.cycleStep = 6; });
+      expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
+      change((state) => { state.turnNumber += 1; state.cycleStep = 4; });
+      expect(game.weaponBlocker('laser', 'cpu')).toBe('');
+    });
+
+    it('hides a level 6 lighthouse by day too, but not its owner’s other weapons or your own laser', () => {
+      const [row, column] = fog();
+      change((state) => { state.grid[row][column].building!.level = 6; state.cycleStep = 2; });
+      expect(game.weaponBlocker('laser', 'cpu')).toBe('');
+      expect(game.releaseFog(row, column)).toBe(true);
+      expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
+      change((state) => { state.cycleStep = 4; });
+      expect(game.fireLaser(2, 8)).toBe(true);
+    });
+
+    it('leaves every other night clear', () => {
+      expect(game.releaseFog(...fog())).toBe(true);
+      expect(game.releaseFog(...fog())).toBe(false);
+      change((state) => { state.turnNumber += 1; });
+      expect(game.targetBlocker('fog', ...fog())).toContain('förra natten');
+      change((state) => { state.turnNumber += 1; });
+      expect(game.targetBlocker('fog', ...fog())).toBe('');
+    });
+
+    it('only goes over the lighthouse of someone with a laser, and needs the storm catcher', () => {
+      expect(game.targetBlocker('fog', 2, 8)).toContain('över en fyr');
+      change((state) => { state.players.cpu.techs = upTo('mirror_shield'); });
+      expect(game.targetBlocker('fog', ...fog())).toContain('ingen laser');
+      change((state) => { state.players.player.techs = upTo('crystal_optics'); });
+      expect(game.weaponBlocker('fog')).toContain('Stormfångare');
+    });
+
+    it('works online, where the other person reads about it', () => {
+      const online = duelEngine.create(2, 7, [0, 1]);
+      online.duel.players.player.techs = upTo('storm_catcher');
+      online.duel.players.cpu.techs = upTo('beacon_laser');
+      Object.assign(online.duel.players.player.resources, { glass: 50, steel: 50 });
+      const at = online.duel.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse')!;
+      expect(duelEngine.apply(online, 0, { type: 'fog', row: at.row, column: at.column })).toBeNull();
+      const local = toLocalState(duelEngine.view(online, 1).duel, seatMap(online.duel.seats, 1, 'duel'), ['Ada', 'Bo']);
+      expect(local.cpuLog.at(-1)).toBe('Dimma släckte lasern hos dig till gryningen.');
+      expect(local.players.player.foggedTurn).toBe(local.turnNumber);
+    });
+  });
+
   describe('islet stations', () => {
     const hold = (index: number, owner: DuelPlayerId, station?: IsletStation) => change((state) => { Object.assign(state.islets[index], { owner, station, spent: false }); });
 

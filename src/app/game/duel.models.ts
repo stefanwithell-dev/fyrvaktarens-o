@@ -41,6 +41,8 @@ export interface DuelPlayer {
   laserAt?: number;
   /** The bomb ship at sea. It arrives when its owner's next turn begins. */
   bombShip?: BombShip | null;
+  /** The latest dygn someone let fog out over this seat's lighthouse. Its laser is out until that dygn ends. */
+  foggedTurn?: number;
   /** How many attacks this seat has taken in a round, so three rivals cannot flatten one island at once. */
   hits?: { round: number; count: number };
   /** Shots and ships sent in a dygn. The easy computer holds back. */
@@ -49,17 +51,18 @@ export interface DuelPlayer {
   out?: boolean;
 }
 
-export type DuelWeapon = 'laser' | 'bomb';
+/** The fog harms nothing: it only puts out a rival's laser until dawn. */
+export type DuelWeapon = 'laser' | 'bomb' | 'fog';
 
 /**
- * One attack as the board shows it: a laser shot, a bomb ship setting out, or a bomb landing.
+ * One attack as the board shows it: a laser shot, a bomb ship setting out, a bomb landing, or a flask of fog.
  * The rules have already settled it, so this only says what to draw.
  */
 export interface AttackShot {
   /** Counts up through the match, so a phone knows which shots it has shown. */
   id: number;
   by: DuelPlayerId;
-  kind: 'laser' | 'launch' | 'landing';
+  kind: 'laser' | 'launch' | 'landing' | 'fog';
   outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'mine' | 'miss' | 'sent';
   /** The islet station that took part: the mirror the beam went by, or the mines the ship ran into. */
   via?: BoardSpot;

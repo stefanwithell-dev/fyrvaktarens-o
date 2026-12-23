@@ -19,7 +19,7 @@ export type DuelAction =
   | { type: 'islet'; index: number }
   | { type: 'station'; index: number; station: IsletStation }
   | { type: 'ship'; id: number }
-  | { type: 'laser' | 'bomb' | 'net'; row: number; column: number };
+  | { type: 'laser' | 'bomb' | 'fog' | 'net'; row: number; column: number };
 
 export type TurnEnd = 'done' | 'timeout' | 'cpu';
 
@@ -82,6 +82,7 @@ export const duelEngine = {
             case 'repair': return isInt(action.row) && isInt(action.column) && rules.repairAt(action.row, action.column);
             case 'laser': return isInt(action.row) && isInt(action.column) && rules.fireLaser(action.row, action.column);
             case 'bomb': return isInt(action.row) && isInt(action.column) && rules.launchBomb(action.row, action.column);
+            case 'fog': return isInt(action.row) && isInt(action.column) && rules.releaseFog(action.row, action.column);
             case 'net': return isInt(action.row) && isInt(action.column) && rules.mountNet(action.row, action.column);
             case 'demolish':
               if (!isInt(action.row) || !isInt(action.column)) return false;

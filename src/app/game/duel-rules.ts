@@ -2,7 +2,7 @@ import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
-  LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, researchAct, scaleAmounts,
+  FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -36,6 +36,9 @@ const KING_ISLET_VALUE = 30;
 const MAX_AI_SHIELDS = 3;
 /** The most attacks the easy computer makes in a dygn. */
 const EASY_ATTACKS_PER_DAY = 2;
+/** What the AI thinks it is worth to stop one shot from a rival's laser. */
+const FOG_SHOT_VALUE = 25;
+const WEAPON_TECHS: Record<DuelWeapon, DuelTechKey> = { laser: 'beacon_laser', bomb: 'bomb_ship', fog: 'storm_catcher' };
 /** Extra value the AI puts on getting a material the coming research needs and that it does not make yet. */
 const MISSING_SOURCE_VALUE = 60;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
@@ -540,8 +543,9 @@ export class DuelRules {
   /** Why the owner cannot fire a weapon at all right now, or '' when they can. */
   weaponBlocker(weapon: DuelWeapon, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
     const player = this.seat(state, owner);
-    const tech = weapon === 'laser' ? 'beacon_laser' : 'bomb_ship';
+    const tech = WEAPON_TECHS[weapon];
     if (!player.techs[tech]) return `Forska ${DUEL_TECHS[tech].name} först.`;
+    if (weapon === 'laser' && this.isFogged(owner, state)) return 'Dimman döljer din fyr. Lasern är släckt till gryningen.';
     if (weapon === 'laser' && state.cycleStep < 4 && this.lighthouseLevel(state, owner) < 6) return 'Lasern syns bara i mörker. Vänta till skymningen.';
     if (weapon === 'laser' && player.laserAt === roundStamp(state)) return 'Lasern laddar om till nästa runda.';
     if (weapon === 'bomb' && player.bombShip) return 'Bombskeppet är redan ute.';
@@ -555,12 +559,29 @@ export class DuelRules {
   targetBlocker(weapon: DuelWeapon, row: number, column: number, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
     const tile = state.grid[row]?.[column];
     if (!tile?.building || !tile.owner || tile.owner === owner) return 'Välj en motståndares byggnad.';
+    if (weapon === 'fog') return this.fogBlocker(tile, state);
     if (tile.building.type === 'cottage') return 'Stugan är fredad.';
     if (weapon === 'bomb' && !['harbor', 'bridge'].includes(tile.building.type) && tile.terrain !== 'coast') return 'Bombskepp når bara hamnar, broar och byggnader vid kusten.';
     const victim = this.seat(state, tile.owner);
     if (!victim.techs.mirror_shield && state.turnNumber < TRUCE_ENDS_DAY) return `${this.seatName(tile.owner, state)} är fredad till dygn ${TRUCE_ENDS_DAY}, eller tills Spegelsköld är forskad.`;
     if (this.hitsTaken(state, tile.owner) >= HITS_PER_ROUND) return `${this.seatName(tile.owner, state)} har redan träffats ${HITS_PER_ROUND} gånger den här rundan.`;
     return '';
+  }
+
+  /** Fog only goes over the lighthouse of someone with a laser, and never two nights in a row. */
+  private fogBlocker(tile: DuelTile, state: DuelGameState): string {
+    const name = this.seatName(tile.owner!, state);
+    const victim = this.seat(state, tile.owner!);
+    if (tile.building!.type !== 'lighthouse') return 'Dimman ska släppas över en fyr.';
+    if (!victim.techs.beacon_laser) return `${name} har ingen laser att släcka.`;
+    if (this.isFogged(tile.owner!, state)) return `Dimman ligger redan över fyren hos ${name}.`;
+    if (state.turnNumber - (victim.foggedTurn ?? -FOG_EVERY) < FOG_EVERY) return `Fyren hos ${name} låg i dimma förra natten. Vänta till nästa gryning.`;
+    return '';
+  }
+
+  /** True while fog hides the owner's lighthouse, which keeps its laser from firing. */
+  isFogged(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
+    return this.seat(state, owner).foggedTurn === state.turnNumber;
   }
 
   /** Hearts the owner's laser takes from a lighthouse now: two in the dark from level 6, otherwise one. */
@@ -670,6 +691,11 @@ export class DuelRules {
     return this.attack('bomb', row, column);
   }
 
+  /** Lets fog out over a rival's lighthouse. Its laser cannot fire before dawn. */
+  releaseFog(row: number, column: number): boolean {
+    return this.attack('fog', row, column);
+  }
+
   private attack(weapon: DuelWeapon, row: number, column: number): boolean {
     const state = this.state();
     if (state.phase !== 'player') return false;
@@ -760,6 +786,11 @@ export class DuelRules {
     const player = this.seat(state, owner);
     this.pay(player, WEAPON_COSTS[weapon]);
     player.actionsRemaining -= 1;
+    if (weapon === 'fog') {
+      this.seat(state, tile.owner!).foggedTurn = state.turnNumber;
+      this.logAttack(state, `Dimma släckte ${this.whose(state, 'lasern', tile.owner!)} till gryningen.`, tile, owner, { kind: 'fog', outcome: 'sent', at: spotOf(tile), hits: [] });
+      return `Dimman har släckt lasern hos ${this.seatName(tile.owner!, state)} till gryningen.`;
+    }
     player.attacks = { turn: state.turnNumber, count: this.attacksToday(state, owner) + 1 };
     const victim = tile.owner!;
     const name = buildingForm(tile.building!.type, tile.building!.level).name;
@@ -1796,6 +1827,29 @@ export class DuelRules {
     });
   }
 
+  /** Fog for the computer: worth more the more shots the rival's laser has left before dawn. */
+  private fogMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
+    if (this.weaponBlocker('fog', owner, state)) return [];
+    const player = this.seat(state, owner);
+    const steps = (seat: DuelPlayer) => TECH_CHAIN.filter((key) => seat.techs[key]).length;
+    const spare = this.canSpare(player, WEAPON_COSTS.fog);
+    const best = state.grid.flat()
+      .filter((tile) => tile.building?.type === 'lighthouse' && !this.targetBlocker('fog', tile.row, tile.column, owner, state))
+      // Whoever is behind puts out the leader's laser first and saves up for research later.
+      .filter((tile) => spare || steps(this.seat(state, tile.owner!)) > steps(player))
+      .map((tile) => ({ tile, shots: this.laserShotsLeft(state, tile.owner!, owner), lead: this.seat(state, tile.owner!).goalIndex }))
+      .filter(({ shots }) => shots >= 2)
+      .sort((a, b) => b.shots - a.shots || b.lead - a.lead)[0];
+    return best ? [{ score: best.shots * FOG_SHOT_VALUE, label: '', run: () => { this.attackFor(state, 'fog', best.tile, owner); } }] : [];
+  }
+
+  /** Rounds before dawn when a rival's laser could still fire, seen from the seat whose turn it is. */
+  private laserShotsLeft(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): number {
+    const next = state.cycleStep + (state.seats.indexOf(rival) > state.seats.indexOf(owner) ? 0 : 1);
+    const first = this.lighthouseLevel(state, rival) >= 6 ? next : Math.max(next, 4);
+    return Math.max(0, 7 - first);
+  }
+
   /** What a mirror shield on a tile would protect, once anyone is close to having a laser. */
   private shieldValue(state: DuelGameState, owner: DuelPlayerId, tile: DuelTile): number {
     // A few shields are enough; the land is needed for materials.
@@ -1823,6 +1877,7 @@ export class DuelRules {
     if (this.lighthouseOf(state, owner)?.building?.wounds) add(MEND_COST, 2);
     if (player.techs.beacon_laser) add(WEAPON_COSTS.laser, 2);
     if (player.techs.bomb_ship) add(WEAPON_COSTS.bomb);
+    if (player.techs.storm_catcher && this.rivalsOf(state, owner).some((rival) => this.seat(state, rival).techs.beacon_laser)) add(WEAPON_COSTS.fog);
     // Save up for the building that makes a material the research waits for.
     for (const source of this.missingSources(state, owner)) add(source.cost);
     // Look one step further ahead so producers are ready in time.
@@ -2039,7 +2094,7 @@ export class DuelRules {
       moves.push(move);
     });
 
-    moves.push(...this.stationMoves(state, owner), ...this.attackMoves(state, owner));
+    moves.push(...this.stationMoves(state, owner), ...this.attackMoves(state, owner), ...this.fogMoves(state, owner));
 
     const viable = moves.filter((move) => move.score > 0).sort((a, b) => b.score - a.score);
     if (!viable.length) return false;
