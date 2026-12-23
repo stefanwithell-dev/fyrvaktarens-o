@@ -122,6 +122,17 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   });
   readonly siteCounts = computed(() => this.state().players.player.hand.map((card) => this.game.siteCount(card.buildingType)));
   readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
+  /** Short night line in the day box at the top. */
+  readonly nightLabel = computed(() => {
+    if (this.game.isNight) return '☾ Natt · proviant krävs';
+    const rounds = this.roundsToNight();
+    return `☼ Natt om ${rounds} ${rounds === 1 ? 'runda' : 'rundor'}`;
+  });
+  /** Tapping the night line spells out upkeep, unlit buildings and storms in the herald. */
+  explainNight(): void {
+    const damaged = this.damagedCount();
+    this.game.status.set(`Natten kräver ${this.formatCost(this.upkeep())} per runda · ${this.unlitCount()} oupplysta${damaged ? ` · ${damaged} skadade` : ''}`);
+  }
   readonly stormNote = computed(() => {
     const state = this.state();
     if (state.players.player.techs.storm_catcher) return 'Stormfångaren skyddar dina byggnader.';
