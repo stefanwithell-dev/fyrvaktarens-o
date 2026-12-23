@@ -87,7 +87,7 @@ export const DUEL_GOALS: { title: string; description: string }[] = [
   { title: 'Järnbeslagen fyr (2/5)', description: 'Forska Järnsmide och uppgradera ditt fyrtorn till nivå 3.' },
   { title: 'Ljus över vågorna (3/5)', description: 'Forska Spegellins & Oljelampa och uppgradera ditt fyrtorn till nivå 4.' },
   { title: 'Spegellinsens sken (4/5)', description: 'Forska Kaffemaskin 3000 och uppgradera ditt fyrtorn till nivå 5.' },
-  { title: 'Domedagsfyren (5/5)', description: 'Forska Domedagsfyr och uppgradera ditt fyrtorn till nivå 6. Då skjuter lasern även på dagen och tar två hjärtan åt gången.' },
+  { title: 'Domedagsfyren (5/5)', description: 'Forska Domedagsfyr och uppgradera ditt fyrtorn till nivå 6. Då tar lasern två hjärtan i mörkret och kan skjuta även på dagen, men då tar den ett.' },
 ];
 
 export const DUEL_CYCLE_LABELS = ['Dag 1', 'Dag 2', 'Dag 3', 'Skymning 4', 'Natt 1', 'Natt 2'] as const;
@@ -138,9 +138,9 @@ export const DUEL_BUILDINGS: Record<DuelBuildingType, DuelBuildingDefinition> = 
     { name: 'Laboratorium', description: 'Kokar kemikalier i bubblande kolvar.', produces: { science: 11, coins: 6, chemicals: 4 } },
     { name: 'Galna labbet', description: 'Något lever i den gröna tanken.', produces: { science: 14, coins: 8, chemicals: 7 } },
   ] },
-  mirror_shield: { name: 'Spegelsköld', description: 'Stoppar en laserstråle per dygn för byggnaderna runt sig. Laddas om i gryningen.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], requiresTech: 'mirror_shield', cost: { stone: 12, glass: 10, steel: 4 }, produces: {}, forms: [
-    { name: 'Spegeltorn', description: 'Högre speglar som skyddar två rutor bort.', produces: {} },
-    { name: 'Prismasköld', description: 'Skyddar två rutor bort och studsar strålen tillbaka mot skytten.', produces: {} },
+  mirror_shield: { name: 'Spegelsköld', description: 'Stoppar en laserstråle per dygn för byggnader upp till två rutor bort. Laddas om i gryningen.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], requiresTech: 'mirror_shield', cost: { stone: 12, glass: 10, steel: 4 }, produces: {}, forms: [
+    { name: 'Spegeltorn', description: 'Högre speglar som skyddar upp till tre rutor bort.', produces: {} },
+    { name: 'Prismasköld', description: 'Skyddar upp till tre rutor bort och studsar strålen tillbaka mot skytten.', produces: {} },
   ] },
   bridge: { name: 'Kanalbro', description: 'Spänner över kanalen (kräver Smedja) så du kan expandera till andra sidan.', terrains: ['canal'], maxLevel: 1, requiresTech: 'border_expedition', cost: { wood: 16, stone: 10 }, produces: { coins: 2 } },
 };
@@ -187,7 +187,7 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 48, glass: 21, steel: 17 } },
   laser_overload: { act: 3, name: 'Överladdad laser', description: 'Fyrlasern förstör direkt i stället för att skada, och tömmer hela den sköld som stoppar den.', cost: { science: 50, steel: 17, chemicals: 18 } },
   chain_bomb: { act: 3, name: 'Kedjebomb', description: 'Bomben skadar även byggnaderna intill målet.', cost: { science: 53, steel: 14, chemicals: 24 } },
-  grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Låser upp Fyrtorn nivå 6, där lasern tar två hjärtan från en fyr och skjuter även på dagen.', cost: { science: 63, steel: 20, chemicals: 29 } },
+  grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Låser upp Fyrtorn nivå 6, där lasern tar två hjärtan från en fyr i mörkret och ett på dagen.', cost: { science: 63, steel: 20, chemicals: 29 } },
 };
 
 /** What one shot or one bomb ship costs, on top of an action. */

@@ -34,6 +34,8 @@ const DEFAULT_ISLET_REACH = 1.5;
 const KING_ISLET_VALUE = 30;
 /** The most mirror shields the AI builds. */
 const MAX_AI_SHIELDS = 3;
+/** The most attacks the easy computer makes in a dygn. */
+const EASY_ATTACKS_PER_DAY = 2;
 /** Extra value the AI puts on getting a material the coming research needs and that it does not make yet. */
 const MISSING_SOURCE_VALUE = 60;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
@@ -61,7 +63,7 @@ function modernize(state: DuelGameState): DuelGameState {
 interface Blow { destroyed: boolean; razed?: BoardSpot[] }
 
 /** How many tiles away a mirror shield protects, in any direction. */
-const shieldReach = (level: number) => (level > 1 ? 2 : 1);
+const shieldReach = (level: number) => (level > 1 ? 3 : 2);
 
 interface AiMove { score: number; label: string; run: () => void; at?: DuelTile }
 
@@ -561,6 +563,11 @@ export class DuelRules {
     return '';
   }
 
+  /** Hearts the owner's laser takes from a lighthouse now: two in the dark from level 6, otherwise one. */
+  laserHearts(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
+    return this.lighthouseLevel(state, owner) >= 6 && state.cycleStep >= 4 ? 2 : 1;
+  }
+
   private lighthouseOf(state: DuelGameState, owner: DuelPlayerId): DuelTile | undefined {
     return state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'lighthouse');
   }
@@ -770,7 +777,7 @@ export class DuelRules {
       if (relay) relay.spent = true;
       const past = relay ? ` förbi skölden via ${relay.name}` : '';
       const hits = this.footprint(state, tile);
-      const blow = this.strike(state, tile, !!player.techs.laser_overload, { cause: 'laser', by: owner }, this.lighthouseLevel(state, owner) >= 6 ? 2 : 1);
+      const blow = this.strike(state, tile, !!player.techs.laser_overload, { cause: 'laser', by: owner }, this.laserHearts(owner, state));
       this.logAttack(state, `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}${past}.${this.heartNote(state, victim, tile, blow)}`, tile, owner, { kind: 'laser', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...(blow.razed ? { razed: blow.razed } : {}), ...(relay ? { via: isletSpot(relay) } : {}) });
       return `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${name}${past}.${this.heartNote(state, victim, tile, blow)}`;
     }
@@ -1771,8 +1778,8 @@ export class DuelRules {
 
   private attackMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
     const player = this.seat(state, owner);
-    // The easy computer attacks at most once a dygn.
-    if (!this.isHuman(state, owner) && state.difficulty === 'easy' && this.attacksToday(state, owner) > 0) return [];
+    // The easy computer holds back after a few attacks a dygn.
+    if (!this.isHuman(state, owner) && state.difficulty === 'easy' && this.attacksToday(state, owner) >= EASY_ATTACKS_PER_DAY) return [];
     return (['laser', 'bomb'] as const).flatMap((weapon) => {
       if (this.weaponBlocker(weapon, owner, state) || !this.canSpare(player, WEAPON_COSTS[weapon])) return [];
       const best = state.grid.flat()

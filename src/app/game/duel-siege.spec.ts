@@ -92,14 +92,30 @@ describe('knocking out a lighthouse', () => {
     expect(game.state().lastShot?.razed?.length).toBeGreaterThan(0);
   });
 
-  it('hits twice as hard and by day from level 6', () => {
+  it.each([[2, 1], [5, 2]] as const)('fires at any hour from level 6, but takes two hearts only in the dark (step %i: %i)', (step, hearts) => {
     change((state) => {
-      state.cycleStep = 2;
+      state.cycleStep = step;
       fyr('player').building!.level = 6;
       fyr('cpu').building!.level = 3;
     });
     expect(shoot(fyr('cpu').row, fyr('cpu').column)).toBe(true);
-    expect(game.lighthouseHealth('cpu').hearts).toBe(lighthouseHearts(3) - 2);
+    expect(game.lighthouseHealth('cpu').hearts).toBe(lighthouseHearts(3) - hearts);
+  });
+
+  it('lets the easy computer attack twice a dygn, and no more', () => {
+    change((state) => {
+      state.difficulty = 'easy';
+      state.players.cpu.techs = upTo('beacon_laser');
+      state.players.cpu.actionsRemaining = 3;
+      state.players.player.techs = upTo('mirror_shield');
+      for (const key of Object.keys(state.players.cpu.resources) as ResourceKey[]) state.players.cpu.resources[key] = 900;
+    });
+    const moves = (count: number) => {
+      change((state) => { state.players.cpu.attacks = { turn: state.turnNumber, count }; });
+      return (game as unknown as { attackMoves(state: DuelGameState, owner: DuelPlayerId): unknown[] }).attackMoves(game.state(), 'cpu').length;
+    };
+    expect(moves(1)).toBeGreaterThan(0);
+    expect(moves(2)).toBe(0);
   });
 
   it('ends the truce for a seat that never researches shields', () => {
