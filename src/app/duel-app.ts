@@ -1,4 +1,4 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, PLATFORM_ID, ViewChild, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, PLATFORM_ID, ViewChild, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
@@ -290,8 +290,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // Online: the match starting closes the title, and the others' turns replay when yours comes back.
     effect(() => { if (this.online.inMatch()) this.titleOpen.set(false); });
     void this.online.resumeSaved();
-    effect(() => { const run = this.game.onlineReplay(); if (run) this.startReplay(run.before, null, run.ahead); });
-    effect(() => { const roll = this.game.onlineDice(); if (roll) this.rollDice(roll.roll, roll.won, roll.name); });
+    // Untracked, or every step of the replay would count as a reason to start it over.
+    effect(() => { const run = this.game.onlineReplay(); if (run) untracked(() => this.startReplay(run.before, null, run.ahead)); });
+    effect(() => { const roll = this.game.onlineDice(); if (roll) untracked(() => this.rollDice(roll.roll, roll.won, roll.name)); });
     effect(() => {
       const state = this.sceneView();
       const selected = this.selectedTile();
