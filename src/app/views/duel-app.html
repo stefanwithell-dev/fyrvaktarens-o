@@ -8,12 +8,12 @@
   <div class="crest">
     <button class="crest-mark" type="button" (click)="openTitle()" title="Meny" aria-label="Öppna menyn"><span>F</span></button>
     <div class="crest-copy">
-      <strong>Dygn <span class="num">{{ state().turnNumber }}</span></strong>
-      <span>{{ game.cycleLabel }} · {{ difficulties[state().difficulty].label }}</span>
-      <button type="button" class="crest-night" [class.alert]="game.isNight || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
+      <strong>Dygn <span class="num">{{ shownPhase().turnNumber }}</span></strong>
+      <span>{{ shownCycleLabel() }} · {{ difficulties[state().difficulty].label }}</span>
+      <button type="button" class="crest-night" [class.alert]="shownNight() || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
     </div>
-    <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + game.cycleLabel">
-      @for (phase of dayPhases; track phase) {<i [class.dial-night]="phase > 3" [class.dial-done]="phase < state().cycleStep - 1" [class.dial-now]="phase === state().cycleStep - 1"></i>}
+    <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + shownCycleLabel()">
+      @for (phase of dayPhases; track phase) {<i [class.dial-night]="phase > 3" [class.dial-done]="phase < shownPhase().cycleStep - 1" [class.dial-now]="phase === shownPhase().cycleStep - 1"></i>}
     </div>
   </div>
 
@@ -324,7 +324,7 @@
     </div>
     <button class="btn btn-ghost btn-small" type="button" (click)="undo()" [disabled]="game.undoCount() === 0 || state().phase !== 'player'" title="Ångra senaste handlingen (Z)">↶ Ångra</button>
     <button class="end-turn" type="button" [class.pulse]="player.actionsRemaining === 0" (click)="openEndTurnDialog()" [disabled]="state().phase !== 'player' || !!state().winner" title="Avsluta runda (E)">
-      <span class="end-icon" aria-hidden="true">{{ game.isNight ? '☾' : '☼' }}</span><span>Avsluta<br>runda</span>
+      <span class="end-icon" aria-hidden="true">{{ shownNight() ? '☾' : '☼' }}</span><span>Avsluta<br>runda</span>
     </button>
   </div>
 </footer>

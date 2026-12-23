@@ -1,5 +1,5 @@
 import { duelEngine } from '../game/duel-engine';
-import { seatMap, toLocalState, toServerTile } from './seat-view';
+import { seatMap, seatsAhead, toLocalState, toServerTile } from './seat-view';
 
 describe('seat view', () => {
   it('puts the second duel seat in "player", mirrors the board and maps taps back', () => {
@@ -24,6 +24,7 @@ describe('seat view', () => {
     const local = toLocalState(game.duel, map, ['A', '', 'C', '']);
     expect(map.mirrored).toBe(false);
     expect(map.toLocal).toEqual({ cpu2: 'player', cpu3: 'cpu', player: 'cpu2', cpu: 'cpu3' });
+    expect(seatsAhead(map)).toEqual(['cpu2', 'cpu3']);
     expect(local.humans).toEqual(['cpu2', 'player']);
     expect(local.grid.flat().filter((tile) => tile.home === 'player').length)
       .toBe(game.duel.grid.flat().filter((tile) => tile.home === 'cpu2').length);

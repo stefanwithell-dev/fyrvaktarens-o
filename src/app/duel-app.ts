@@ -2,7 +2,8 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, MEND_COST, doomLoss } from './game/duel-data';
+import { CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomLoss } from './game/duel-data';
+import { DuelPhase, replayPhases } from './game/replay-phase';
 import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
@@ -43,7 +44,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
 /** Burst colour where each CPU builds during the replay, matching its flags. */
 const SEAT_BURST: Record<string, string> = { cpu: '#e0603c', cpu2: '#5b9be0', cpu3: '#a87ad6' };
 
-interface CpuReplay { lines: string[]; spots: (BoardSpot | null)[]; shots: (AttackShot | null)[]; actors: DuelCpuId[]; shown: number; tempo: string }
+interface CpuReplay { lines: string[]; spots: (BoardSpot | null)[]; shots: (AttackShot | null)[]; actors: DuelCpuId[]; phases: DuelPhase[]; shown: number; tempo: string }
 
 const spotKey = (spot: BoardSpot) => spot.row * 100 + spot.column;
 /** Every tile an attack changes. */
@@ -55,7 +56,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'game.isNight', '[class.dusk-theme]': 'state().cycleStep === 4', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
+  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
@@ -121,10 +122,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return goals;
   });
   readonly siteCounts = computed(() => this.state().players.player.hand.map((card) => this.game.siteCount(card.buildingType)));
-  readonly roundsToNight = computed(() => { const step = this.state().cycleStep; return step >= 5 ? 0 : 5 - step; });
+  readonly roundsToNight = computed(() => { const step = this.shownPhase().cycleStep; return step >= 5 ? 0 : 5 - step; });
   /** Short night line in the day box at the top. */
   readonly nightLabel = computed(() => {
-    if (this.game.isNight) return '☾ Natt · proviant krävs';
+    if (this.shownNight()) return '☾ Natt · proviant krävs';
     const rounds = this.roundsToNight();
     return `☼ Natt om ${rounds} ${rounds === 1 ? 'runda' : 'rundor'}`;
   });
@@ -190,9 +191,20 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private impactTimer?: ReturnType<typeof setTimeout>;
   /** A label floating over the tile the CPU just built on. */
   readonly cpuPing = signal<{ id: number; x: number; y: number; text: string; who: string; seat: DuelCpuId } | null>(null);
+  /** Keeps the old phase while the last beam of a skipped replay is still seen. */
+  private readonly heldPhase = signal<DuelPhase | null>(null);
+  private phaseTimer?: ReturnType<typeof setTimeout>;
+  /** The time of day on screen. During a replay it is the round the shown move was made in, not the one that has begun. */
+  readonly shownPhase = computed<DuelPhase>(() => {
+    const run = this.replay();
+    return (run ? run.phases[Math.max(0, run.shown - 1)] : this.heldPhase()) ?? this.state();
+  });
+  readonly shownNight = computed(() => this.shownPhase().cycleStep >= 5);
+  readonly shownCycleLabel = computed(() => DUEL_CYCLE_LABELS[this.shownPhase().cycleStep - 1]);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
   readonly sceneView = computed<DuelGameState>(() => {
-    const state = this.state();
+    const { cycleStep, turnNumber } = this.shownPhase();
+    const state: DuelGameState = { ...this.state(), cycleStep, turnNumber };
     const run = this.replay();
     const before = this.replayBefore();
     const held = this.heldShot();
@@ -242,7 +254,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly introStep = signal<number | null>(null);
   readonly soundOn = signal(true);
   readonly lightMode = signal<LightMode>('auto');
-  readonly lightVisible = computed(() => this.lightMode() === 'on' || (this.lightMode() === 'auto' && this.state().cycleStep >= 4));
+  readonly lightVisible = computed(() => this.lightMode() === 'on' || (this.lightMode() === 'auto' && this.shownPhase().cycleStep >= 4));
   readonly hoverTile = signal<{ row: number; column: number } | null>(null);
   readonly hoverPreview = computed(() => {
     const tile = this.hoverTile();
@@ -273,7 +285,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // Online: the match starting closes the title, and the others' turns replay when yours comes back.
     effect(() => { if (this.online.inMatch()) this.titleOpen.set(false); });
     void this.online.resumeSaved();
-    effect(() => { const run = this.game.onlineReplay(); if (run) this.startReplay(run.before); });
+    effect(() => { const run = this.game.onlineReplay(); if (run) this.startReplay(run.before, null, run.ahead); });
     effect(() => { const roll = this.game.onlineDice(); if (roll) this.rollDice(roll.roll, roll.won, roll.name); });
     effect(() => {
       const state = this.sceneView();
@@ -457,7 +469,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
-  private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null): void {
+  private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null, ahead: DuelPlayerId[] = []): void {
     const state = this.state();
     if (state.winner) {
       // The blow that ended the match is worth seeing before the last word.
@@ -471,9 +483,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const shots = lines.map((_, index) => state.cpuShots?.[index] ?? null);
     clearTimeout(this.replayTimer);
     clearTimeout(this.heldTimer);
+    this.releasePhase();
     this.replayBefore.set(before);
     this.heldShot.set(ownLanding && { shot: ownLanding, before });
-    this.replay.set({ lines, spots, shots, actors, shown: 0, tempo: state.cpuTempo });
+    this.replay.set({ lines, spots, shots, actors, phases: replayPhases(actors, state, ahead), shown: 0, tempo: state.cpuTempo });
     this.refreshScene();
     this.replayTimer = setTimeout(() => this.stepReplay(), this.showStorm(before) + 650 * this.replayPace());
   }
@@ -536,9 +549,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const run = this.replay();
     if (!run) return;
     // Skipping the replay still shows the last beam, or it would only be seen as damage out of nowhere.
-    const skippedLaser = run.shots.slice(run.shown).filter((shot) => shot?.kind === 'laser').at(-1);
+    const skippedAt = run.shots.map((shot, index) => index >= run.shown && shot?.kind === 'laser').lastIndexOf(true);
+    const skippedLaser = run.shots[skippedAt];
     clearTimeout(this.replayTimer);
     clearTimeout(this.impactTimer);
+    if (skippedLaser) {
+      this.heldPhase.set(run.phases[skippedAt]);
+      this.phaseTimer = setTimeout(() => { this.releasePhase(); this.refreshScene(); }, 1900);
+    }
     this.replay.set(null);
     this.replayBefore.set(null);
     this.cpuPing.set(null);
@@ -554,6 +572,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (held) this.showOwnShot(held.shot, held.before);
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => this.showPhaseBanner(), 1900);
+  }
+  private releasePhase(): void {
+    clearTimeout(this.phaseTimer);
+    this.heldPhase.set(null);
   }
   upgrade(): void {
     const { row, column } = this.selectedTile();
@@ -900,7 +922,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** Why the building tapped last cannot be hit. */
   readonly aimNote = signal('');
   readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; note: string; intro: string }[] = [
-    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Ett skott per runda.' },
+    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen. Ett skott per runda.' },
     { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
   ];
   /** The arms race starts for you when anyone at the table can shield themselves. */
@@ -1098,6 +1120,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // A new match on the phone also leaves any online match, so its board cannot come back.
     if (this.online.room()) this.online.leaveRoom();
     this.scenesSeen.clear();
+    this.releasePhase();
     this.game.startNewMatch(difficulty, seats);
     this.selectedTile.set(this.game.homeTile());
     this.selectedCardIndex.set(null);

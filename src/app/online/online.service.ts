@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { DuelGameService } from '../game/duel-game.service';
 import { DuelView } from '../game/duel-engine';
 import { OnlineSocket, OnlineStatus, onlineEnabled } from './online-socket';
-import { SeatMap, seatMap, toLocalState, toServerTile } from './seat-view';
+import { SeatMap, seatMap, seatsAhead, toLocalState, toServerTile } from './seat-view';
 
 export interface OnlinePlayer { id: string; name: string; inGame: boolean }
 export interface OnlineInvite { from: OnlinePlayer; code: string }
@@ -220,6 +220,7 @@ export class OnlineService {
         move: (action) => this.roomSocket?.send({ t: 'move', action }),
         done: (discards) => this.roomSocket?.send({ t: 'done', discards }),
         serverTile: (row, column) => toServerTile(row, column, this.map!, this.width),
+        seatsAhead: () => seatsAhead(this.map!),
       });
     }
     // Computer seats keep their usual names (CPU 1, CPU 2 …), so they can be told apart.
