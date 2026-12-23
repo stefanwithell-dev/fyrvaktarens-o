@@ -10,6 +10,7 @@
     <div class="crest-copy">
       <strong>Dygn <span class="num">{{ state().turnNumber }}</span></strong>
       <span>{{ game.cycleLabel }} · {{ difficulties[state().difficulty].label }}</span>
+      <button type="button" class="crest-night" [class.alert]="game.isNight || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
     </div>
     <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + game.cycleLabel">
       @for (phase of dayPhases; track phase) {<i [class.dial-night]="phase > 3" [class.dial-done]="phase < state().cycleStep - 1" [class.dial-now]="phase === state().cycleStep - 1"></i>}
@@ -76,18 +77,6 @@
       <button type="button" class="btn btn-gold btn-small" [disabled]="!step.techDone || !requirementsMet(step.upgradeCost) || player.actionsRemaining === 0" (click)="upgradeLighthouse()">Uppgradera · 1 HP</button>
     </div>
     @if (step.techDone) {<ng-container [ngTemplateOutlet]="researchStep" />}
-  }
-  <div class="night-watch" [class.alert]="game.isNight || roundsToNight() <= 1">
-    <span class="moon" aria-hidden="true">{{ game.isNight ? '☾' : '☼' }}</span>
-    <div><strong>{{ game.isNight ? 'Natt · proviant krävs' : 'Natt om ' + roundsToNight() + (roundsToNight() === 1 ? ' runda' : ' rundor') }}</strong>
-      <p><app-cost [cost]="upkeep()" /> per nattrunda · {{ unlitCount() }} oupplysta@if (damagedCount()) { · <b class="warn">{{ damagedCount() }} skadade</b>}</p>
-      <p>{{ stormNote() }}</p></div>
-  </div>
-  @if (rivals().length) {
-    <button type="button" class="rival-strip" (click)="setTab('cpu')" title="Fyrarnas hjärtan">
-      <span data-seat="player"><i></i>Du <b class="hearts">♥ {{ health().hearts }}</b></span>
-      @for (rival of rivals(); track rival.id) {<span [attr.data-seat]="rival.id" [class.fallen]="rival.out"><i></i>{{ rival.name }} <b class="hearts">{{ rival.out ? 'ute' : '♥ ' + rival.health.hearts }}</b></span>}
-    </button>
   }
 </aside>
 
