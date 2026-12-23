@@ -1,38 +1,21 @@
-.cutscene { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); background: #0d0610; color: #f6ecd8; outline: none; animation: cut-fade 260ms ease-out; }
+.cutscene { --ink: #17110c; --paper: #f3e8cd; position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)); background: #0d0610; color: #f6ecd8; outline: none; animation: cut-fade 260ms ease-out; }
 .cutscene header, .cutscene footer { width: min(100%, 1180px); margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cutscene footer { justify-content: flex-end; }
-.cutscene h2 { font: 700 22px 'Cinzel', serif; color: #ffd84a; }
+.cutscene h2 { margin: 0; font: 400 30px/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; color: #ffd84a; }
 .cutscene button { padding: 9px 16px; border: 1px solid rgba(255, 216, 74, 0.4); border-radius: 10px; background: transparent; color: #f6ecd8; white-space: nowrap; font: 700 14px 'Barlow Semi Condensed', sans-serif; cursor: pointer; }
 .cutscene footer button { border-color: #ffe6a8; background: linear-gradient(180deg, #ffe08a, #d9a742); color: #2a1c06; font-size: 16px; }
 .cutscene button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.cut-frames { width: min(100%, 1180px, calc((100dvh - 170px) * 16 / 9)); margin: 0 auto; }
-.cut-frames figure { margin: 0; }
-.cut-frames figure:not(.now) { display: none; }
-.cut-picture { width: 100%; aspect-ratio: 16 / 9; border: 3px solid #000; border-radius: 6px; background: #17101f; overflow: hidden; }
-.cut-frames figcaption { min-height: 1.4em; padding: 8px 2px 0; font-size: 17px; line-height: 1.35; text-align: center; }
-.cut-frames figure.now .cut-picture { animation: cut-enter 320ms cubic-bezier(0.2, 1.4, 0.5, 1); }
 
-@media (max-height: 520px) {
-  .cutscene { gap: 4px; padding-block: 6px; }
-  .cutscene h2 { font-size: 16px; }
-  .cutscene footer { position: absolute; right: 14px; bottom: 8px; width: auto; }
-  .cut-frames { width: min(100%, calc((100dvh - 78px) * 16 / 9)); }
-  .cut-frames figcaption { padding-top: 4px; font-size: 14px; }
-}
-
-/* An upright phone: a comic page that fills up frame by frame. */
-@media (orientation: portrait) {
-  .cutscene h2 { font-size: 18px; }
-  .cut-frames { display: grid; gap: 8px; width: 100%; }
-  /* The captions use the whole width, so they stay on one line and leave the height to the pictures. */
-  .cut-picture, .cut-frames figure.waiting { width: min(100%, calc((100dvh - 250px) / 3 * 16 / 9)); margin-inline: auto; }
-  .cut-frames figure:not(.now) { display: block; }
-  .cut-frames figure:nth-child(odd) { transform: rotate(-0.5deg); }
-  .cut-frames figure:nth-child(even) { transform: rotate(0.5deg); }
-  .cut-frames figure.waiting { aspect-ratio: 16 / 9; margin-bottom: 26px; border: 2px dashed rgba(246, 236, 216, 0.14); border-radius: 6px; }
-  .cut-frames figcaption { padding-top: 4px; font-size: 14px; }
-}
-
+/* The page: two panels with a slanted gutter on top, the punch line across the bottom. */
+.cut-page { --slant: 26px; --gutter: 9px; box-sizing: border-box; display: grid; grid-template: 5.7fr 9fr / 1fr 1fr; gap: var(--gutter); width: min(100%, 1180px, calc((100dvh - 118px) * 1.36)); aspect-ratio: 1.36; margin: 0 auto; padding: 12px; border-radius: 3px; background: var(--paper); box-shadow: 0 10px 40px #000; container-type: size; }
+.cut-panel { position: relative; min-width: 0; min-height: 0; margin: 0; padding: 3px; background: var(--ink); }
+.cut-panel:nth-child(1) { --shape: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); }
+.cut-panel:nth-child(2) { --shape: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%); margin-left: calc(var(--slant) * -1); }
+.cut-panel:nth-child(3) { grid-column: 1 / -1; }
+.cut-panel, .cut-picture { clip-path: var(--shape, none); }
+.cut-panel.waiting { background: rgba(23, 17, 12, 0.09); }
+.cut-panel.now { animation: cut-enter 320ms cubic-bezier(0.2, 1.4, 0.5, 1); }
+.cut-picture { width: 100%; height: 100%; overflow: hidden; }
 /* The pictures are stills, so the camera moves. Every move ends and rests there. */
 .cut-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cut-in { animation: cut-in 6s ease-out both; }
@@ -40,14 +23,52 @@
 .cut-quake { animation: cut-in 6s ease-out both, cut-shake 170ms linear 20; }
 .cut-blast { animation: cut-blast 700ms cubic-bezier(0.1, 0.9, 0.3, 1) both, cut-shake 110ms linear 9; }
 
+/* The lettering: the narrator's boxes, speech bubbles and sound effects. */
+.cut-text { position: absolute; max-width: 62%; color: var(--ink); font: 700 clamp(12px, 2.2cqw, 23px)/1.18 'Comic Neue', 'Source Sans 3', sans-serif; text-align: center; text-wrap: balance; animation: cut-letter 260ms 380ms cubic-bezier(0.2, 1.6, 0.5, 1) both; }
+.cut-text.box { padding: 0.35em 0.6em; border: 2px solid var(--ink); background: #ffe27a; text-align: left; max-width: 82%; text-wrap: wrap; }
+.cut-text.speech { padding: 0.6em 1.1em; border: 2.5px solid var(--ink); border-radius: 50% / 48%; background: #fff; }
+.cut-text.speech::before, .cut-text.speech::after { content: ''; position: absolute; background: var(--ink); }
+.cut-text.speech::after { background: #fff; }
+.cut-text.tail-left::before { left: -1.5em; top: 34%; width: 2.2em; height: 1.1em; clip-path: polygon(0 0, 100% 15%, 88% 100%); }
+.cut-text.tail-left::after { left: -1em; top: calc(34% + 3px); width: 2em; height: calc(1.1em - 6px); clip-path: polygon(0 0, 100% 10%, 92% 100%); }
+.cut-text.tail-up::before { left: 52%; top: -1.4em; width: 1.2em; height: 1.8em; clip-path: polygon(70% 0, 0 90%, 100% 100%); }
+.cut-text.tail-up::after { left: calc(52% + 3px); top: -0.95em; width: calc(1.2em - 6px); height: 1.7em; clip-path: polygon(72% 0, 0 90%, 100% 100%); }
+.cut-text.sfx { max-width: none; color: #ffd84a; font: 400 clamp(30px, 6.5cqw, 72px)/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; -webkit-text-stroke: 0.16em var(--ink); paint-order: stroke fill; rotate: -7deg; }
+
+/* A phone on its side: two small panels stacked, the big one beside them. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .cutscene { justify-content: flex-start; gap: 6px; padding-block: 6px; }
+  .cutscene h2 { font-size: 22px; }
+  .cutscene button { padding: 6px 12px; }
+  .cutscene footer { position: absolute; right: 118px; top: 6px; width: auto; }
+  .cutscene footer button { font-size: 14px; }
+  .cut-page { --slant: 0px; --gutter: 6px; grid-template: 1fr 1fr / 1fr 2fr; width: min(100%, calc((100dvh - 56px) * 2.62)); aspect-ratio: 2.62; padding: 7px; }
+  .cut-panel:nth-child(3) { grid-area: 1 / 2 / 3 / 3; }
+  .cut-panel:nth-child(2) { grid-area: 2 / 1; }
+  .cut-text { font-size: 13px; line-height: 1.12; }
+  .cut-text.sfx { font-size: 34px; }
+}
+
+/* An upright screen: three wide panels under each other. */
+@media (orientation: portrait) {
+  .cutscene { padding-inline: 8px; }
+  .cutscene h2 { font-size: 26px; }
+  .cut-page { --slant: 0px; --gutter: 7px; grid-template: repeat(3, 1fr) / 1fr; width: 100%; height: min(calc(100dvh - 114px), calc(100vw * 1.72)); aspect-ratio: auto; padding: 8px; }
+  .cut-panel:nth-child(3) { grid-column: auto; }
+  .cut-text { font-size: clamp(14px, 3.6cqw, 24px); }
+  .cut-text.sfx { font-size: clamp(40px, 12cqw, 90px); }
+}
+
 @keyframes cut-fade { from { opacity: 0; } }
-@keyframes cut-enter { from { opacity: 0; transform: scale(0.93); } }
-@keyframes cut-in { from { transform: scale(1.01); } to { transform: scale(1.12); } }
+@keyframes cut-enter { from { opacity: 0; transform: scale(0.9) rotate(-1deg); } }
+@keyframes cut-in { from { transform: scale(1.01); } to { transform: scale(1.07); } }
 @keyframes cut-blast { from { transform: scale(1.7); filter: brightness(2.4); } to { transform: scale(1.03); } }
 /* Uses translate, not transform, so it adds to the zoom. */
 @keyframes cut-shake { 0%, 100% { translate: 0; } 25% { translate: 0.25% -0.2%; } 75% { translate: -0.25% 0.2%; } }
 
+@keyframes cut-letter { from { opacity: 0; scale: 0.5; } }
+
 /* The app shortens every animation to a blink here, so the pictures simply stand still. */
 @media (prefers-reduced-motion: reduce) {
-  .cutscene, .cut-frames .cut-picture, .cut-picture img { animation: none !important; }
+  .cutscene, .cut-panel, .cut-picture img, .cut-text { animation: none !important; }
 }
