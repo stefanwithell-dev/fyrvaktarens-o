@@ -6,9 +6,8 @@ import { CUTSCENES } from './scenes';
 const FRAME_MS = 3900;
 
 /**
- * Plays one cutscene over the game. A wide screen shows one frame at a time. On an upright phone
- * the frames line up under each other like a comic page. With reduced motion they are still
- * pictures that wait for a tap.
+ * Plays one cutscene over the game as a comic page that fills up panel by panel, with the words
+ * lettered on the panels. With reduced motion the pictures stand still and wait for a tap.
  */
 @Component({
   selector: 'app-cutscene',
@@ -22,14 +21,16 @@ const FRAME_MS = 3900;
   },
   template: `
     <header><h2>{{ scene().title }}</h2><button type="button" (click)="finish($event)">Hoppa över</button></header>
-    <div class="cut-frames">
+    <div class="cut-page">
       @for (frame of frames(); track $index) {
-        <figure [class.now]="$index === shown()" [class.waiting]="$index > shown()">
+        <figure class="cut-panel" [class.now]="$index === shown()" [class.waiting]="$index > shown()">
           @if ($index <= shown()) {
             <div class="cut-picture">
-              <img [src]="frame.image" [class]="'cut-' + frame.camera" [style.transform-origin]="frame.focus" alt="" (load)="ready($index)" (error)="ready($index)" />
+              <img [src]="frame.image" [class]="'cut-' + frame.camera" [style.object-position]="frame.focus" [style.transform-origin]="frame.focus" alt="" (load)="ready($index)" (error)="ready($index)" />
             </div>
-            <figcaption>{{ frame.caption }}</figcaption>
+            @for (line of frame.texts; track line.text) {
+              <figcaption [class]="'cut-text ' + line.kind + (line.tail ? ' tail-' + line.tail : '')" [style.left]="line.at.left" [style.right]="line.at.right" [style.top]="line.at.top" [style.bottom]="line.at.bottom">{{ line.text }}</figcaption>
+            }
           }
         </figure>
       }

@@ -34,6 +34,7 @@ describe('CutscenePlayer', () => {
     expect(frames).toEqual([0]);
     for (let i = 0; i < 3; i += 1) pictureLoads(fixture);
     expect(frames).toEqual([0, 1, 2]);
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('figcaption')).toHaveLength(4);
     expect(closed()).toBe(0);
     fixture.componentInstance.next();
     expect(closed()).toBe(1);
@@ -47,10 +48,13 @@ describe('CutscenePlayer', () => {
     expect(closed()).toBe(1);
   });
 
-  it('has three pictures for each act, and every file is there', () => {
+  it('has three panels for each act, each with its picture and words', () => {
     for (const scene of Object.values(CUTSCENES)) {
       expect(scene.frames).toHaveLength(3);
-      for (const frame of scene.frames) expect(existsSync(`public/${frame.image}`), frame.image).toBe(true);
+      for (const frame of scene.frames) {
+        expect(existsSync(`public/${frame.image}`), frame.image).toBe(true);
+        expect(frame.texts.length).toBeGreaterThan(0);
+      }
     }
   });
 });
