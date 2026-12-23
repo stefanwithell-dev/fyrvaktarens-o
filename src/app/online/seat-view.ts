@@ -47,7 +47,7 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.cpuActors = (server.cpuActors ?? []).map((id) => seat(id)) as DuelGameState['cpuActors'];
   local.cpuSpots = (server.cpuSpots ?? []).map((spot) => (spot ? { row: spot.row, column: column(spot.column) } : null));
   const spot = (at: BoardSpot): BoardSpot => ({ row: at.row, column: column(at.column) });
-  const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.shield ? { shield: spot(one.shield) } : {}), ...(one.via ? { via: spot(one.via) } : {}) });
+  const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.razed ? { razed: one.razed.map(spot) } : {}), ...(one.shield ? { shield: spot(one.shield) } : {}), ...(one.via ? { via: spot(one.via) } : {}) });
   local.cpuShots = (server.cpuShots ?? []).map((one) => (one ? shot(one) : null));
   if (server.lastShot) local.lastShot = shot(server.lastShot);
   local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));

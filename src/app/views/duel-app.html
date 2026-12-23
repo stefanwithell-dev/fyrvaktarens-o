@@ -41,10 +41,10 @@
   </nav>
 
   <div class="hud-right">
-    <div class="rival" title="Kapplöpningen mot datorerna">
-      <div class="race-row"><span class="race-name you">Du</span><span class="pips">@for (pip of [1,2,3,4,5]; track pip) {<i [class.on]="pip <= player.goalIndex"></i>}</span></div>
+    <div class="rival" title="Fyrarnas hjärtan">
+      <div class="race-row"><span class="race-name you">Du</span><span class="hearts">{{ heartRow(health()) }}</span></div>
       @for (rival of rivals(); track rival.id) {
-        <div class="race-row" [attr.data-seat]="rival.id"><span class="race-name foe">{{ rival.name }}</span><span class="pips foe">@for (pip of [1,2,3,4,5]; track pip) {<i [class.on]="pip <= rival.goal"></i>}</span></div>
+        <div class="race-row" [attr.data-seat]="rival.id"><span class="race-name foe">{{ rival.name }}</span><span class="hearts">{{ rival.out ? 'utslagen' : heartRow(rival.health) }}</span></div>
       }
     </div>
     <button class="round-icon" type="button" (click)="openIntro()" title="Så spelar du (?)" aria-label="Så spelar du">?</button>
@@ -83,10 +83,10 @@
       <p><app-cost [cost]="upkeep()" /> per nattrunda · {{ unlitCount() }} oupplysta@if (damagedCount()) { · <b class="warn">{{ damagedCount() }} skadade</b>}</p>
       <p>{{ stormNote() }}</p></div>
   </div>
-  @if (rivals().length > 1) {
-    <button type="button" class="rival-strip" (click)="setTab('cpu')" title="Kapplöpningen: etapper klara av fem">
-      <span data-seat="player"><i></i>Du <b>{{ player.goalIndex }}</b></span>
-      @for (rival of rivals(); track rival.id) {<span [attr.data-seat]="rival.id"><i></i>{{ rival.name }} <b>{{ rival.goal }}</b></span>}
+  @if (rivals().length) {
+    <button type="button" class="rival-strip" (click)="setTab('cpu')" title="Fyrarnas hjärtan">
+      <span data-seat="player"><i></i>Du <b class="hearts">♥ {{ health().hearts }}</b></span>
+      @for (rival of rivals(); track rival.id) {<span [attr.data-seat]="rival.id" [class.fallen]="rival.out"><i></i>{{ rival.name }} <b class="hearts">{{ rival.out ? 'ute' : '♥ ' + rival.health.hearts }}</b></span>}
     </button>
   }
 </aside>
@@ -104,6 +104,7 @@
     @switch (activeTab()) {
       @case ('goals') {
         <h3 class="panel-title">Etapper</h3>
+        <p class="panel-note">Den sista fyren som lyser vinner. Varje etapp gör din starkare.</p>
         @for (goal of goals; track goal.title; let index = $index) {
           <div class="goal" [class.done]="index < player.goalIndex" [class.now]="index === player.goalIndex">
             <span class="goal-seal">{{ index < player.goalIndex ? '✓' : index + 1 }}</span>
@@ -201,7 +202,7 @@
       }
       @case ('cpu') {
         <h3 class="panel-title">{{ rivals().length > 1 ? 'Motståndarna' : 'Motståndaren' }} · {{ difficulties[state().difficulty].label }}</h3>
-        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.goal }} / 5 etapper · fyrtorn nivå {{ rival.level }}</p>}
+        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.out ? 'Utslagen' : heartRow(rival.health) + ' · fyrtorn nivå ' + rival.level }}</p>}
         @if (state().cpuTempo) {<p class="panel-note foe-note">{{ state().cpuTempo }}</p>}
         @if (cpuLines().length) {<ol class="log">@for (line of cpuLines(); track $index) {<li>{{ line }}</li>}</ol>} @else {<p class="panel-note">Ingen CPU har gjort något drag än.</p>}
         @if (state().roundReport.length) {<h3 class="panel-title small">Din senaste runda</h3><ul class="log">@for (line of state().roundReport; track $index) {<li>{{ line }}</li>}</ul>}
@@ -222,12 +223,22 @@
       @for (lv of levelSteps(building.type); track lv) {<i [class.on]="lv <= building.level" [class.next]="lv === building.level + 1"></i>}
       <span>Nivå {{ building.level }}/{{ maxLevel(building.type) }}</span>
     </div>
+    @if (selectedHealth; as fyr) {
+      <div class="heart-box">
+        <strong class="hearts" [attr.aria-label]="fyr.hearts + ' av ' + fyr.most + ' hjärtan'">{{ heartRow(fyr) }}</strong>
+        <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
+        @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most) {
+          <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
+          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>
+        }
+      </div>
+    }
     @if (building.damaged) {
       <div class="repair-box" [class.repaired-flash]="false">
-        <div><strong>⚠ Skadad</strong><p>{{ damageStory(building) }}</p><p class="hurt-effect">{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
+        <div><strong>⚠ Skadad</strong><p>{{ damageStory(building) }}</p><p class="hurt-effect">{{ building.type === 'mirror_shield' ? 'Skyddar inte förrän den lagas.' : game.isBurning(selectedTileData, state()) ? 'Brinner: producerar inget och går inte att laga före gryningen.' : 'Producerar bara hälften tills den lagas.' }}</p></div>
         @if (selectedTileData.owner === 'player') {
           <div class="cost-chips">@for (item of costItems(repairCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
-          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost)">🔧 Reparera · ingen handling</button>
+          <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!affordable(repairCost) || game.isBurning(selectedTileData, state())">🔧 Reparera · ingen handling</button>
         }
       </div>
     }
@@ -381,11 +392,11 @@
   </section>
 </div>}
 
-@if (state().winner && !titleOpen()) {<div class="modal-backdrop">
+@if (state().winner && !titleOpen() && !endingShot()) {<div class="modal-backdrop finale-backdrop">
   <section class="dialog frame finale" [class.lost]="state().winner !== 'player'" role="dialog" aria-modal="true" aria-labelledby="finale-title">
     <span class="kicker">Expeditionen avslutad</span>
     <h2 id="finale-title">{{ state().winner === 'player' ? 'Seger!' : 'Förlust' }}</h2>
-    <p>{{ state().winner === 'player' ? 'Ditt fyrtorn lyser först över skärgården.' : 'CPU:s fyrtorn nådde nivå 6 före ditt.' }}</p>
+    <p>{{ finaleText() }}</p>
     <p class="kicker">{{ state().turnNumber }} dygn · nivå {{ difficulties[state().difficulty].label }} · {{ player.shipsFulfilled }} leveranser</p>
     <div class="dialog-actions"><button class="btn btn-ghost" type="button" (click)="openTitle(); newMatchSeats.set(state().seats.length); titleStage.set('difficulty')">Byt nivå</button><button class="btn btn-gold" type="button" (click)="newMatch()">Spela igen</button></div>
   </section>
@@ -404,7 +415,7 @@
 @if (titleOpen()) {<div class="title-screen" role="dialog" aria-modal="true" aria-labelledby="game-title">
   <div class="title-glow" aria-hidden="true"></div>
   <div class="title-content">
-    <span class="title-kicker">En strategisk kapplöpning i skärgården</span>
+    <span class="title-kicker">En strategisk kamp i skärgården</span>
     <h1 id="game-title">Fyrvaktarens <span>Ö</span></h1>
     @if (titleStage() === 'menu') {
       <div class="title-menu">

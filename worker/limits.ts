@@ -4,8 +4,8 @@
  * about 20 % of each daily quota. See the plan doc for the numbers behind them.
  */
 export const LIMITS = {
-  /** Online matches that may start per UTC day. ~1170 rows written each → ~20k of 100k. */
-  gamesPerDay: 17,
+  /** Online matches that may start per UTC day. ~1450 rows written each (about 50 rounds with four seats) → ~20k of 100k. */
+  gamesPerDay: 14,
   /** People connected to the lobby at once. */
   lobbySockets: 50,
   /** Invites one person may send per minute. */

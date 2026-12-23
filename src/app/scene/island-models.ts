@@ -376,6 +376,8 @@ export interface ModelPlacement {
   net?: number;
   /** Mirror shield: beams it can still stop. */
   charges?: number;
+  /** Lighthouse: hearts left and hearts at most. Left out until anyone can shoot. */
+  hearts?: { left: number; most: number };
 }
 
 /**
@@ -757,6 +759,49 @@ function addShieldDome(group: THREE.Group, charges: number, animations: SceneMod
   }
 }
 
+const heartTextures = new Map<string, THREE.Texture>();
+
+/** The hearts of a lighthouse on a plate above it, and smoke from its foot once it has been hit. */
+function addHearts(group: THREE.Group, { left, most }: { left: number; most: number }, level: number, animations: SceneModelAnimations): void {
+  const key = `${left}/${most}`;
+  let map = heartTextures.get(key);
+  if (!map) {
+    if (typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 80;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.roundRect(5, 8, 150, 64, 32);
+    ctx.fillStyle = '#2a0d0a';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = left < most ? '#ff6b5e' : '#fff4dc';
+    ctx.stroke();
+    ctx.fillStyle = '#ff5a4a';
+    ctx.beginPath();
+    ctx.moveTo(50, 60);
+    ctx.bezierCurveTo(8, 34, 28, 12, 50, 28);
+    ctx.bezierCurveTo(72, 12, 92, 34, 50, 60);
+    ctx.fill();
+    ctx.fillStyle = '#fff4dc';
+    ctx.font = '900 50px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(left), 112, 43);
+    map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    heartTextures.set(key, map);
+  }
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  sprite.scale.set(0.84, 0.42, 1);
+  sprite.position.set(0, 1.95 + level * 0.06, 0);
+  sprite.renderOrder = 6;
+  group.add(sprite);
+  if (left < most) addChimneySmoke(group, animations, 0.12, 0.5, 0.18, Math.min(12, 4 + (most - left) * 3), 1.1, 0.16, 0.95, false, undefined, 0x2b2422);
+}
+
 const damageSignTextures = new Map<string, THREE.Texture>();
 
 /** A red warning sign that also tells what hit the building: a bolt for the storm, a burst for an attack. */
@@ -879,7 +924,10 @@ export function buildBuildingModel(
   placement: ModelPlacement = {},
 ): THREE.Group {
   const group = buildBaseModel(tile, type, level, animations, placement);
-  if (type === 'lighthouse') addAct(group, level, placement.act ?? 1, animations, tile.row * 100 + tile.column);
+  if (type === 'lighthouse') {
+    addAct(group, level, placement.act ?? 1, animations, tile.row * 100 + tile.column);
+    if (placement.hearts) addHearts(group, placement.hearts, level, animations);
+  }
   if (type === 'harbor' && placement.net) addBombNet(group, placement.net, placement.waterAngle ?? harborWaterAngle(tile.row, tile.column));
   if (type === 'mirror_shield' && placement.charges) addShieldDome(group, placement.charges, animations);
   if (level > 1) {

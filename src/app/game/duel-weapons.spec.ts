@@ -60,8 +60,7 @@ describe('weapons and defences', () => {
     expect(at(9, 0)).toMatchObject({ damaged: true, damagedBy: { cause: 'storm' } });
   });
 
-  it('spares the lighthouse, the cottage and anyone without the shield research', () => {
-    expect(game.fireLaser(5, 8)).toBe(false);
+  it('spares the cottage, and anyone without the shield research early on', () => {
     expect(game.fireLaser(5, 7)).toBe(false);
     change((state) => { state.players.cpu.techs = upTo('storm_catcher'); });
     expect(game.targetBlocker('laser', 2, 8)).toContain('fredad');

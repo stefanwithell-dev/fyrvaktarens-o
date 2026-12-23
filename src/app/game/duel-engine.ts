@@ -123,6 +123,10 @@ export const duelEngine = {
     return winner ? game.duel.seats.indexOf(winner) : null;
   },
 
+  out(game: OnlineDuel, seat: number): boolean {
+    return !!game.duel.players[game.duel.seats[seat]]?.out;
+  },
+
   view(game: OnlineDuel, seat: number | null): DuelView {
     const duel = structuredClone(game.duel);
     const own = seat === null ? null : duel.seats[seat];

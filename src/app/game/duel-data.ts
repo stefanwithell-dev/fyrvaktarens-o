@@ -17,11 +17,11 @@ export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, DuelTechKey>> = {
  * into stockpiling one resource.
  */
 export const LIGHTHOUSE_UPGRADE_COSTS: Record<number, Partial<Record<ResourceKey, number>>> = {
-  2: { wood: 19, stone: 13, coins: 8 },
-  3: { wood: 32, stone: 27, iron: 13, coins: 18 },
-  4: { stone: 51, iron: 27, tools: 10, bread: 14, coins: 34 },
-  5: { stone: 80, iron: 46, tools: 18, bread: 26, coins: 53 },
-  6: { stone: 144, iron: 88, tools: 38, bread: 51, coins: 104, science: 48 },
+  2: { wood: 15, stone: 10, coins: 6 },
+  3: { wood: 26, stone: 22, iron: 10, coins: 14 },
+  4: { stone: 41, iron: 22, tools: 8, bread: 11, coins: 27 },
+  5: { stone: 64, iron: 37, tools: 14, bread: 21, coins: 42 },
+  6: { stone: 115, iron: 70, tools: 30, bread: 41, coins: 83, science: 38 },
 };
 
 /** Reward for each completed stage. */
@@ -77,9 +77,9 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU producerar mindre, gör misstag och saktar in när den leder.', production: 0.8, crowdProduction: { 3: 0.84, 4: 0.78 }, mistakeChance: 0.4, catchUpAction: false, brakeLead: 1 },
-  normal: { label: 'Normal', description: 'Jämn kapplöpning. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.01, crowdProduction: { 3: 1, 4: 0.96 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
-  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.12, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.2, crowdProduction: { 3: 1.1, 4: 1.05 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
+  hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
 
 export const DUEL_GOALS: { title: string; description: string }[] = [
@@ -87,13 +87,13 @@ export const DUEL_GOALS: { title: string; description: string }[] = [
   { title: 'Järnbeslagen fyr (2/5)', description: 'Forska Järnsmide och uppgradera ditt fyrtorn till nivå 3.' },
   { title: 'Ljus över vågorna (3/5)', description: 'Forska Spegellins & Oljelampa och uppgradera ditt fyrtorn till nivå 4.' },
   { title: 'Spegellinsens sken (4/5)', description: 'Forska Kaffemaskin 3000 och uppgradera ditt fyrtorn till nivå 5.' },
-  { title: 'Domedagsfyren (5/5)', description: 'Forska Domedagsfyr och uppgradera ditt fyrtorn till nivå 6.' },
+  { title: 'Domedagsfyren (5/5)', description: 'Forska Domedagsfyr och uppgradera ditt fyrtorn till nivå 6. Då skjuter lasern även på dagen och tar två hjärtan åt gången.' },
 ];
 
 export const DUEL_CYCLE_LABELS = ['Dag 1', 'Dag 2', 'Dag 3', 'Skymning 4', 'Natt 1', 'Natt 2'] as const;
 
 export const DUEL_BUILDINGS: Record<DuelBuildingType, DuelBuildingDefinition> = {
-  lighthouse: { name: 'Fyrtorn', description: 'Skyddar närliggande byggnader om natten. Uppgradera 5 gånger till nivå 6 för seger.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 6, cost: {}, produces: { science: 3 } },
+  lighthouse: { name: 'Fyrtorn', description: 'Skyddar närliggande byggnader om natten. Varje nivå ger den ett hjärta till. Faller den är du ute.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 6, cost: {}, produces: { science: 3 } },
   cottage: { name: 'Fyrvaktarstuga', description: 'Röd svensk stuga med vita knutar vid fyren. Lyser upp med rök ur skorstenen om natten.', terrains: ['coast', 'meadow', 'forest', 'mountain', 'iron_vein', 'fertile'], maxLevel: 3, cost: {}, produces: { wood: 2, bread: 1 }, forms: [
     { name: 'Fyrvaktargård', description: 'Gården har växt med grönsaksland och brödugn.', produces: { wood: 3, bread: 2 } },
     { name: 'Uppfinnarvilla', description: 'Verkstad i källaren och kikare på vinden.', produces: { wood: 4, bread: 2, science: 2 } },
@@ -170,24 +170,24 @@ export interface DuelTech { name: string; description: string; cost: Partial<Rec
  * keeper, glass and steel for the inventor, chemicals for the mad scientist.
  */
 export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
-  beacon_masonry: { act: 1, name: 'Fyrmurning', description: 'Förstärker torngrunden och låser upp Fyrtorn nivå 2.', cost: { science: 8, stone: 6 } },
-  coastal_navigation: { act: 1, name: 'Kustnavigation', description: 'Ger +20% högre belöning från alla handelsskepp.', cost: { science: 8, wood: 8 } },
-  archiving: { act: 1, name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek, som ger mer forskning.', cost: { science: 10, planks: 4 } },
-  iron_smelting: { act: 1, name: 'Järnsmide', description: 'Låser upp Järngruva, Smedja och Fyrtorn nivå 3.', cost: { science: 14, planks: 6 } },
-  border_expedition: { act: 1, name: 'Brobygge', description: 'Låser upp Kanalbro över kanalen (kräver byggd Smedja).', cost: { science: 18, planks: 10 } },
-  deep_veins: { act: 1, name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 24, planks: 14 } },
-  oil_lamps: { act: 2, name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 4.', cost: { science: 32, glass: 12 } },
-  crystal_optics: { act: 2, name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 40, glass: 16 } },
-  storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader.', cost: { science: 48, glass: 12, steel: 6 } },
-  mirror_shield: { act: 2, name: 'Spegelsköld', description: 'Låser upp Spegelsköld, som stoppar laserstrålar. Från och med nu kan andra också sikta på dig.', cost: { science: 52, glass: 12, steel: 6 } },
-  bomb_net: { act: 2, name: 'Bomnät', description: 'Låter dig montera nät på dina hamnar. Ett nät stoppar en bomb.', cost: { science: 55, planks: 16, steel: 8 } },
-  coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 58, steel: 16 } },
-  beacon_laser: { act: 3, name: 'Fyrlaser', description: 'I skymning och natt kan fyren skjuta på motståndares byggnader. Första träffen skadar, andra förstör.', cost: { science: 60, glass: 14, chemicals: 4 } },
-  bomb_ship: { act: 3, name: 'Bombskepp', description: 'Skicka skepp med bomber mot hamnar, broar och byggnader vid kusten. Kräver egen hamn.', cost: { science: 64, planks: 20, chemicals: 12 } },
-  shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 68, glass: 30, steel: 24 } },
-  laser_overload: { act: 3, name: 'Överladdad laser', description: 'Fyrlasern förstör direkt i stället för att skada.', cost: { science: 72, steel: 24, chemicals: 26 } },
-  chain_bomb: { act: 3, name: 'Kedjebomb', description: 'Bomben skadar även byggnaderna intill målet.', cost: { science: 76, steel: 20, chemicals: 34 } },
-  grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Kröner ön och låser upp den femte uppgraderingen till Fyrtorn nivå 6.', cost: { science: 90, steel: 28, chemicals: 42 } },
+  beacon_masonry: { act: 1, name: 'Fyrmurning', description: 'Förstärker torngrunden och låser upp Fyrtorn nivå 2.', cost: { science: 6, stone: 4 } },
+  coastal_navigation: { act: 1, name: 'Kustnavigation', description: 'Ger +20% högre belöning från alla handelsskepp.', cost: { science: 6, wood: 6 } },
+  archiving: { act: 1, name: 'Skärgårdsarkiv', description: 'Låser upp Arkivbibliotek, som ger mer forskning.', cost: { science: 7, planks: 3 } },
+  iron_smelting: { act: 1, name: 'Järnsmide', description: 'Låser upp Järngruva, Smedja och Fyrtorn nivå 3.', cost: { science: 10, planks: 4 } },
+  border_expedition: { act: 1, name: 'Brobygge', description: 'Låser upp Kanalbro över kanalen (kräver byggd Smedja).', cost: { science: 13, planks: 7 } },
+  deep_veins: { act: 1, name: 'Djupa Malmådror', description: 'Ökar produktionen (+35%) från stenbrott och järngruvor.', cost: { science: 17, planks: 10 } },
+  oil_lamps: { act: 2, name: 'Spegellins & Oljelampa', description: 'Ökar fyrens ljusradie (+1) och låser upp Fyrtorn nivå 4.', cost: { science: 22, glass: 8 } },
+  crystal_optics: { act: 2, name: 'Kristalloptik', description: 'Låser upp Alkemistorn med eget nattljus.', cost: { science: 28, glass: 11 } },
+  storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader.', cost: { science: 34, glass: 8, steel: 4 } },
+  mirror_shield: { act: 2, name: 'Spegelsköld', description: 'Låser upp Spegelsköld, som stoppar laserstrålar. Från och med nu kan andra också sikta på dig, och från dygn 5 kan de det ändå.', cost: { science: 36, glass: 8, steel: 4 } },
+  bomb_net: { act: 2, name: 'Bomnät', description: 'Låter dig montera nät på dina hamnar. Ett nät stoppar en bomb.', cost: { science: 39, planks: 11, steel: 6 } },
+  coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 41, steel: 11 } },
+  beacon_laser: { act: 3, name: 'Fyrlaser', description: 'I skymning och natt kan fyren skjuta på motståndares byggnader. Första träffen skadar, andra förstör.', cost: { science: 42, glass: 10, chemicals: 3 } },
+  bomb_ship: { act: 3, name: 'Bombskepp', description: 'Skicka skepp med bomber mot hamnar, broar och byggnader vid kusten. Kräver egen hamn.', cost: { science: 45, planks: 14, chemicals: 8 } },
+  shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 48, glass: 21, steel: 17 } },
+  laser_overload: { act: 3, name: 'Överladdad laser', description: 'Fyrlasern förstör direkt i stället för att skada, och tömmer hela den sköld som stoppar den.', cost: { science: 50, steel: 17, chemicals: 18 } },
+  chain_bomb: { act: 3, name: 'Kedjebomb', description: 'Bomben skadar även byggnaderna intill målet.', cost: { science: 53, steel: 14, chemicals: 24 } },
+  grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Låser upp Fyrtorn nivå 6, där lasern tar två hjärtan från en fyr och skjuter även på dagen.', cost: { science: 63, steel: 20, chemicals: 29 } },
 };
 
 /** What one shot or one bomb ship costs, on top of an action. */
@@ -199,6 +199,17 @@ export const WEAPON_COSTS: Record<DuelWeapon, ResourceAmounts> = {
 export const NET_COST: ResourceAmounts = { planks: 8, steel: 4 };
 /** The most attacks one seat can take in a round, from all rivals together. */
 export const HITS_PER_ROUND = 2;
+
+/** The hearts of a whole lighthouse: every level makes it sturdier. */
+export const lighthouseHearts = (level: number): number => HEARTS_BASE + level;
+export const HEARTS_BASE = 1;
+/** The price of mending one heart. It takes no action and has no limit, so only a working economy keeps up with a laser. */
+export const MEND_COST: ResourceAmounts = { stone: 16, planks: 6, steel: 3 };
+/** Seats without the shield research are left alone until this dygn, so nobody can hide behind not knowing. */
+export const TRUCE_ENDS_DAY = 5;
+/** From this dygn doomsday weather takes hearts from every lighthouse at dawn: one the first time, then one more each dygn. */
+export const DOOM_DAY = 7;
+export const doomLoss = (turnNumber: number): number => Math.max(0, turnNumber - DOOM_DAY + 1);
 
 /** Hits a shield or a net takes: one, or two under the dome. */
 export const defenceStrength = (techs: DuelTechs): number => (techs.shield_dome ? 2 : 1);
