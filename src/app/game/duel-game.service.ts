@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { DuelAction } from './duel-engine';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelTile, DuelTechKey, IsletStation } from './duel.models';
+import { DuelGameState, DuelPlayerId, DuelTile, DuelTechKey, IsletStation } from './duel.models';
 
 /** Where moves go while an online match is open. */
 export interface OnlineLink {
@@ -9,6 +9,8 @@ export interface OnlineLink {
   done(discards: number[]): void;
   /** A tile on this phone as the server numbers it (the second duel seat sees a mirrored board). */
   serverTile(row: number, column: number): { row: number; column: number };
+  /** The seats that play before you in a round, as this phone names them. */
+  seatsAhead(): DuelPlayerId[];
 }
 
 /**
@@ -22,7 +24,7 @@ export class DuelGameService extends DuelRules {
   /** Set while an online match is shown. */
   private link: OnlineLink | null = null;
   /** Ask the app to replay what the others did since you pressed Klar. */
-  readonly onlineReplay = signal<{ id: number; before: DuelTile[][] } | null>(null);
+  readonly onlineReplay = signal<{ id: number; before: DuelTile[][]; ahead: DuelPlayerId[] } | null>(null);
   /** An attack on an islet that the server rolled for. */
   readonly onlineDice = signal<{ id: number; roll: number; won: boolean; name: string } | null>(null);
   private boardAtDone: DuelTile[][] | null = null;
@@ -91,7 +93,7 @@ export class DuelGameService extends DuelRules {
       this.boardAtDone = null;
       this.state.set(next);
       this.status.set(next.winner ? this.status() : 'Din tur. Välj ett kort eller en handling.');
-      this.onlineReplay.set({ id: Date.now(), before });
+      this.onlineReplay.set({ id: Date.now(), before, ahead: this.link.seatsAhead() });
       return;
     }
     if (turnChanged && !next.winner && !before) this.status.set(myTurn ? 'Din tur. Välj ett kort eller en handling.' : 'Väntar på din tur.');

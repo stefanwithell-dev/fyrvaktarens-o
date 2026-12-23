@@ -76,6 +76,11 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   return local;
 }
 
+/** The seats that play before you in each round, as this phone names them. */
+export function seatsAhead(map: SeatMap): DuelPlayerId[] {
+  return LOCAL_SEATS.filter((id) => map.toIndex[id]! < map.toIndex.player!);
+}
+
 /** A tile on this phone as the server numbers it. */
 export function toServerTile(row: number, column: number, map: SeatMap, width: number): { row: number; column: number } {
   return { row, column: map.mirrored ? width - 1 - column : column };

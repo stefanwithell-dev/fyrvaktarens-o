@@ -585,7 +585,7 @@ describe('DuelGameService', () => {
   });
 
   it('online, replays only the moves made since you pressed Klar', () => {
-    const link = { move: vi.fn(), done: vi.fn(), serverTile: (row: number, column: number) => ({ row, column }) };
+    const link = { move: vi.fn(), done: vi.fn(), serverTile: (row: number, column: number) => ({ row, column }), seatsAhead: () => [] };
     const base = structuredClone(game.state());
     const serverState = (lines: number) => ({
       ...structuredClone(base),
