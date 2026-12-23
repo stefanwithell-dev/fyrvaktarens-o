@@ -80,6 +80,14 @@ describe('weapons and defences', () => {
     expect(at(5, 0)?.damaged).toBe(true);
   });
 
+  it.each([[1, 2], [2, 3]])('reaches further than its neighbours: a level %i shield covers %i tiles', (level, reach) => {
+    put(6, 8, 'mirror_shield', 'cpu', level);
+    put(6 - reach, 8, 'woodcutter', 'cpu');
+    put(5 - reach, 8, 'woodcutter', 'cpu');
+    expect(game.isShieldedAt(6 - reach, 8)).toBe(true);
+    expect(game.isShieldedAt(5 - reach, 8)).toBe(false);
+  });
+
   it('lands the bomb when the next turn begins, and a net stops it', () => {
     put(2, 9, 'harbor', 'cpu');
     expect(game.targetBlocker('bomb', 2, 8)).toContain('Bombskepp');

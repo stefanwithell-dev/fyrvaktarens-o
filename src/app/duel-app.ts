@@ -922,7 +922,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** Why the building tapped last cannot be hit. */
   readonly aimNote = signal('');
   readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; note: string; intro: string }[] = [
-    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen. Ett skott per runda.' },
+    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen, men då tar den bara ett hjärta. Ett skott per runda.' },
     { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
   ];
   /** The arms race starts for you when anyone at the table can shield themselves. */
@@ -951,7 +951,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const relayed = shielded && this.game.hasRelay('player', state);
     const stopped = weapon === 'laser' ? shielded && !relayed : !!tile.building.net;
     const health = tile.building.type === 'lighthouse' ? this.game.lighthouseHealth(tile.owner!, state) : null;
-    const strength = weapon === 'laser' && this.game.lighthouseLevelOf('player') >= 6 ? 2 : 1;
+    const strength = weapon === 'laser' ? this.game.laserHearts('player', state) : 1;
     const hit = health
       ? health.hearts <= strength ? 'Fyren faller och ägaren är ute!' : `Tar ${strength === 1 ? 'ett hjärta' : 'två hjärtan'}, ${health.hearts - strength} kvar.`
       : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
