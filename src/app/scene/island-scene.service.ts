@@ -292,6 +292,7 @@ export class IslandSceneService {
       this.showStation(entry, islet.station, !islet.spent);
     }
     this.showBombShips(state);
+    this.showFogs(state);
     this.clearPlacementMarkers();
     const dimColor = new THREE.Color(0x4b6366);
     const validTint = new THREE.Color(0xf6e086);
@@ -436,7 +437,7 @@ export class IslandSceneService {
   }
 
   /**
-   * Plays a laser shot, a launch or a landing bomb. Returns how many milliseconds pass until the
+   * Plays a laser shot, a launch, a landing bomb or a flask of fog. Returns how many milliseconds pass until the
    * board should show the damage. With calm on, nothing sails, flies or shakes.
    */
   playShot(shot: AttackShot, pace = 1, calm = false): number {
@@ -454,6 +455,7 @@ export class IslandSceneService {
       return point;
     };
     const beam = shot.kind === 'laser';
+    const overLand = beam || shot.kind === 'fog';
     return this.battle.play({
       by: shot.by, kind: shot.kind, outcome: shot.outcome, lantern,
       at: lifted(shot.at, beam ? 0.25 : 0.1),
@@ -461,7 +463,7 @@ export class IslandSceneService {
       via: shot.via ? new THREE.Vector3((shot.via.column - this.center) * 1.12, beam ? 0.95 : 0.2, (shot.via.row - this.center) * 1.12) : null,
       hits: shot.hits.map((spot) => lifted(spot, 0.05)),
       razed: (shot.razed ?? []).map((spot) => lifted(spot, 0.05)),
-      route: beam ? [] : this.shipRoute(state, shot.by, shot.at),
+      route: overLand ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
     }, pace, calm);
   }
@@ -478,6 +480,13 @@ export class IslandSceneService {
       const ship = state.players[id]?.bombShip;
       return ship ? [{ id, route: this.shipRoute(state, id, ship), color: SEAT_COLORS[id] }] : [];
     }));
+  }
+
+  /** The fog over every lighthouse whose laser is out until dawn. */
+  private showFogs(state: SceneState): void {
+    if (!('players' in state)) return;
+    this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && state.players[tile.owner]?.foggedTurn === state.turnNumber
+      ? [{ id: tile.owner, at: this.spotTop(tile) }] : []));
   }
 
   private shipRoute(state: DuelGameState, by: DuelPlayerId, target: BoardSpot): THREE.Vector3[] {

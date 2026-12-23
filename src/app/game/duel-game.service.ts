@@ -139,6 +139,11 @@ export class DuelGameService extends DuelRules {
     return this.send(super.launchBomb(row, column), { type: 'bomb', ...this.link.serverTile(row, column) });
   }
 
+  override releaseFog(row: number, column: number): boolean {
+    if (!this.link) return super.releaseFog(row, column);
+    return this.send(super.releaseFog(row, column), { type: 'fog', ...this.link.serverTile(row, column) });
+  }
+
   override mountNet(row: number, column: number): boolean {
     if (!this.link) return super.mountNet(row, column);
     return this.send(super.mountNet(row, column), { type: 'net', ...this.link.serverTile(row, column) });

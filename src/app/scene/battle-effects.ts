@@ -4,7 +4,7 @@ import { getSmokeTexture } from './island-models';
 /** One attack, with every place already worked out in scene coordinates. */
 export interface BattleShot {
   by: string;
-  kind: 'laser' | 'launch' | 'landing';
+  kind: 'laser' | 'launch' | 'landing' | 'fog';
   outcome: 'damaged' | 'destroyed' | 'shield' | 'net' | 'mine' | 'miss' | 'sent';
   /** The attacker's lantern, where the beam starts. */
   lantern: THREE.Vector3 | null;
@@ -23,6 +23,9 @@ export interface BattleShot {
 /** A bomb ship lying at sea until its owner's next turn. The id is its owner's seat. */
 export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number }
 
+/** Fog lying over a lighthouse until dawn. The id is the seat whose lighthouse it hides. */
+export interface FogBank { id: string; at: THREE.Vector3 }
+
 /** How far along its route a ship lies and waits. */
 const WAIT_AT = 0.62;
 /** The longest gap between two frames that counts. Redrawing the board can stall a phone for longer than a beam lasts. */
@@ -31,6 +34,8 @@ const LONGEST_FRAME = 80;
 const BEAM_CHARGE = 420;
 const BEAM_BOUNCE = 200;
 const BOMB_FALLS = 1150;
+const FLASK_FLIES = 900;
+const FOG_RISES = 1100;
 
 interface Part {
   object: THREE.Object3D;
@@ -69,11 +74,13 @@ export class BattleEffects {
   private readonly ships = new Map<string, { group: THREE.Group; signature: string }>();
   /** When each seat's ship reaches its waiting place. Until then another ship is sailing there. */
   private readonly arrivals = new Map<string, number>();
+  private readonly fogs = new Map<string, { group: THREE.Group; since: number; signature: string }>();
   private lastUpdate = 0;
 
   /** Plays an attack and returns how many milliseconds pass before the board should show the damage. */
   play(shot: BattleShot, pace = 1, calm = false): number {
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
+    if (shot.kind === 'fog') return this.playFlask(shot, pace, calm);
     const impact = shot.kind === 'laser' ? this.playLaser(shot, pace, calm) : this.playLanding(shot, pace, calm);
     // A fallen lighthouse takes its island with it. A few blasts are enough to see it, and a phone can draw them.
     (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
@@ -109,6 +116,22 @@ export class BattleEffects {
     }
   }
 
+  /** Shows the fog over the given lighthouses. New fog swells up, and fog that is gone has blown away. */
+  showFogs(banks: FogBank[]): void {
+    const wanted = new Set(banks.map((bank) => bank.id));
+    for (const [id, fog] of this.fogs) if (!wanted.has(id)) { this.remove(fog.group); this.fogs.delete(id); }
+    for (const { id, at } of banks) {
+      const signature = `${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
+      const known = this.fogs.get(id);
+      if (known?.signature === signature) continue;
+      if (known) this.remove(known.group);
+      const group = this.buildFog();
+      group.position.copy(at);
+      this.layer.add(group);
+      this.fogs.set(id, { group, since: performance.now(), signature });
+    }
+  }
+
   update(time: number, camera: THREE.Camera): void {
     // A stalled frame holds the effects still, so none of them is over before it has been seen.
     const stalled = Math.max(0, time - this.lastUpdate - LONGEST_FRAME);
@@ -120,6 +143,17 @@ export class BattleEffects {
       group.children[0].position.y = Math.sin(time * 0.0024 + phase) * 0.02;
       group.children[0].rotation.x = Math.sin(time * 0.002 + phase) * 0.06;
       phase += 1.7;
+    }
+    for (const { group, since } of this.fogs.values()) {
+      const risen = easeOut(Math.min(1, Math.max(0, (time - since) / FOG_RISES)));
+      group.children.forEach((child, index) => {
+        const puff = child as THREE.Sprite;
+        const { angle, reach, height, size } = puff.userData as { angle: number; reach: number; height: number; size: number };
+        const turn = angle + time * 0.00012 * (index % 2 ? 1 : -1);
+        puff.position.set(Math.cos(turn) * reach * risen, height * risen + Math.sin(time * 0.0009 + index) * 0.05, Math.sin(turn) * reach * risen);
+        puff.scale.setScalar(size * (0.3 + risen * 0.7));
+        puff.material.opacity = risen * 0.95;
+      });
     }
     for (let index = this.parts.length - 1; index >= 0; index -= 1) {
       const part = this.parts[index];
@@ -141,6 +175,7 @@ export class BattleEffects {
     this.parts.length = 0;
     this.arrivals.clear();
     this.showShips([]);
+    this.showFogs([]);
   }
 
   // The attacks --------------------------------------------------------------
@@ -173,6 +208,27 @@ export class BattleEffects {
     this.beam(shot.shield, shot.hits[0], impact, calm);
     for (const hit of shot.hits) this.explode(hit, impact, shot.outcome === 'destroyed', calm, 0x9dff4a);
     return impact;
+  }
+
+  /** A flask flies from one lighthouse to the other. The fog itself comes with the board (see showFogs). */
+  private playFlask(shot: BattleShot, pace: number, calm: boolean): number {
+    if (calm || !shot.lantern) return 0;
+    const from = shot.lantern;
+    const flies = FLASK_FLIES * pace;
+    const flask = new THREE.Group();
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), paint(0xc9f0ee, 0x5fa9a8));
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.16, 8), paint(0xc9f0ee, 0x5fa9a8));
+    neck.position.y = 0.18;
+    const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.07, 8), paint(0x875835));
+    cork.position.y = 0.28;
+    flask.add(glass, neck, cork);
+    this.add(flask, 0, flies, (t) => {
+      flask.position.lerpVectors(from, shot.at, t);
+      flask.position.y += Math.sin(t * Math.PI) * 2;
+      flask.rotation.set(t * 9, 0, t * 5);
+    });
+    this.ring(shot.at, flies, 0xd9eef0, 1.4);
+    return flies;
   }
 
   private playLaunch(shot: BattleShot, pace: number, calm: boolean): number {
@@ -381,6 +437,20 @@ export class BattleEffects {
         drop.scale.setScalar(1 - t * 0.6);
       });
     }
+  }
+
+  /** Puffs around a lighthouse, thickest at the lantern. They get their places in update. */
+  private buildFog(): THREE.Group {
+    const group = new THREE.Group();
+    const texture = getSmokeTexture();
+    if (!texture) return group;
+    for (let index = 0; index < 34; index += 1) {
+      const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: index % 3 ? 0xe6eff2 : 0xaebfcb, transparent: true, opacity: 0, depthWrite: false }));
+      puff.userData = { angle: index * 2.4, reach: 0.15 + (index % 5) * 0.14, height: 0.2 + (index % 9) * 0.24, size: 1.3 + (index % 3) * 0.3 };
+      puff.renderOrder = 7;
+      group.add(puff);
+    }
+    return group;
   }
 
   /** A stubby steamer with a bomb far too big for its deck. It points along +x. */

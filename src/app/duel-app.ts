@@ -36,7 +36,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -218,17 +218,22 @@ export class DuelApp implements AfterViewInit, OnDestroy {
         const shot = run.shots[index];
         if (shot) unseen.push(shot);
       }
-      // A ship setting out changes nothing on land, so it must not give away what comes later.
-      for (let index = 0; index < run.shown; index += 1) if (run.shots[index]?.kind !== 'launch') for (const spot of spotsOf(index)) pending.delete(spotKey(spot));
+      // A ship setting out or a flask of fog changes nothing on land, so it must not give away what comes later.
+      for (let index = 0; index < run.shown; index += 1) if (!['launch', 'fog'].includes(run.shots[index]?.kind ?? '')) for (const spot of spotsOf(index)) pending.delete(spotKey(spot));
     }
     if (held) {
       for (const spot of shotSpots(held.shot)) pending.set(spotKey(spot), held.before[spot.row][spot.column]);
-      if (held.shot.kind === 'landing' && run) unseen.push(held.shot);
+      if (held.shot.kind === 'fog' || (held.shot.kind === 'landing' && run)) unseen.push(held.shot);
     }
     if (!pending.size) return state;
-    // Rewind the ships: one that has landed is still at sea, one that has set out is still in harbour.
+    // Rewind the ships: one that has landed is still at sea, one that has set out is still in harbour. Fog has not come yet.
     const players = { ...state.players };
     for (const shot of unseen.reverse()) {
+      if (shot.kind === 'fog') {
+        const victim = before?.[shot.at.row][shot.at.column].owner ?? held?.before[shot.at.row][shot.at.column].owner;
+        if (victim && players[victim]) players[victim] = { ...players[victim], foggedTurn: undefined };
+        continue;
+      }
       const player = players[shot.by];
       if (!player || shot.kind === 'laser') continue;
       players[shot.by] = { ...player, bombShip: shot.kind === 'launch' ? null : { ...shot.at, target: shot.by, launchedAt: 0 } };
@@ -454,6 +459,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
     if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
+    else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
     if (step === 1 && state.turnNumber >= DOOM_DAY) {
       const loss = doomLoss(state.turnNumber);
       banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} · nästa gryning ${loss + 1}`, tone: 'storm' };
@@ -598,8 +604,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       const weapon = this.weapons.find((entry) => entry.tech === key);
       if (weapon) {
         // The panel covers the board where the new button has just appeared.
-        this.dockOpen.set(false);
-        this.showBanner({ title: weapon.key === 'laser' ? 'Fyrlasern är din' : 'Bombskeppen är dina', sub: weapon.intro, tone: 'dusk' });
+        if (this.weaponInUse(weapon.key)) this.dockOpen.set(false);
+        this.showBanner({ title: weapon.ready, sub: weapon.intro, tone: 'dusk' });
       }
     }
     this.refreshScene();
@@ -921,10 +927,17 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly aimTarget = signal<{ row: number; column: number } | null>(null);
   /** Why the building tapped last cannot be hit. */
   readonly aimNote = signal('');
-  readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; note: string; intro: string }[] = [
-    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen, men då tar den bara ett hjärta. Ett skott per runda.' },
-    { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
+  readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; name: string; aim: string; fire: string; ready: string; note: string; intro: string }[] = [
+    { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', name: 'Fyrlaser', aim: 'Sikta med lasern', fire: 'Skjut', ready: 'Fyrlasern är din', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen, men då tar den bara ett hjärta. Ett skott per runda.' },
+    { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', name: 'Bombskepp', aim: 'Skicka bombskepp', fire: 'Skicka', ready: 'Bombskeppen är dina', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
+    { key: 'fog', tech: 'storm_catcher', icon: '☁', label: 'Dimma', name: 'Dimma på flaska', aim: 'Släpp ut dimma', fire: 'Kasta', ready: 'Dimma på flaska är din', intro: 'Släck en motståndares laser en natt, så fort någon har en', note: 'Släcker en motståndares laser till gryningen. Samma fyr kan bara ligga i dimma varannan natt.' },
   ];
+  weaponInfo(weapon: DuelWeapon) { return this.weapons.find((entry) => entry.key === weapon)!; }
+  /** True when a weapon has its place on the board. Fog has nothing to do before a rival has a laser. */
+  weaponInUse(weapon: DuelWeapon): boolean {
+    return !!this.player.techs[this.weaponInfo(weapon).tech]
+      && (weapon !== 'fog' || this.rivals().some((rival) => !rival.out && this.state().players[rival.id]?.techs.beacon_laser));
+  }
   /** The arms race starts for you when anyone at the table can shield themselves. */
   readonly armsOpen = computed(() => Object.values(this.state().players).some((player) => player.techs.mirror_shield));
   readonly ownShields = computed(() => this.state().grid.flat().filter((tile) => tile.owner === 'player' && tile.building?.type === 'mirror_shield'));
@@ -946,6 +959,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     const tile = at && state.grid[at.row][at.column];
     if (!weapon || !tile?.building) return null;
+    if (weapon === 'fog') return { name: `Fyren · ${this.game.seatName(tile.owner!)}`, effect: 'Lasern släcks till gryningen.', stopped: false };
     const destroys = tile.building.damaged || (weapon === 'laser' && !!state.players.player.techs.laser_overload);
     const shielded = weapon === 'laser' && this.game.isShieldedAt(tile.row, tile.column);
     const relayed = shielded && this.game.hasRelay('player', state);
@@ -965,14 +979,30 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const blocker = this.weaponBlocker(weapon);
     if (blocker) return blocker;
     if (state.grid.flat().some((tile) => !this.game.targetBlocker(weapon, tile.row, tile.column, 'player', state))) return '';
+    if (weapon === 'fog') {
+      const reasons = this.rivals().filter((rival) => !rival.out && state.players[rival.id]?.techs.beacon_laser).map((rival) => {
+        const at = this.lighthouseSpot(rival.id);
+        return at ? this.game.targetBlocker('fog', at.row, at.column, 'player', state) : '';
+      });
+      return reasons.find(Boolean) ?? 'Ingen motståndare har någon laser att släcka.';
+    }
     return this.rivals().some((rival) => state.players[rival.id]?.techs.mirror_shield)
       ? 'Det finns inget att sikta på just nu.' : 'Motståndarna är fredade tills de har forskat Spegelsköld.';
   }
   /** The weapon button on the board: starts aiming, or says what is missing. */
   useWeapon(weapon: DuelWeapon): void {
     const reason = this.weaponReason(weapon);
-    if (reason) this.showBanner({ title: this.weapons.find((entry) => entry.key === weapon)!.label, sub: reason, tone: 'dusk' });
-    else this.startAiming(weapon);
+    if (reason) this.showBanner({ title: this.weaponInfo(weapon).label, sub: reason, tone: 'dusk' });
+    else this.startAiming(weapon, weapon === 'fog' ? this.onlyFogTarget() : null);
+  }
+  private lighthouseSpot(seat: DuelPlayerId): BoardSpot | null {
+    const tile = this.state().grid.flat().find((candidate) => candidate.owner === seat && candidate.building?.type === 'lighthouse');
+    return tile ? { row: tile.row, column: tile.column } : null;
+  }
+  /** With a single lighthouse to choose there is nothing to aim at. */
+  private onlyFogTarget(): BoardSpot | null {
+    const spots = this.rivals().flatMap((rival) => this.lighthouseSpot(rival.id) ?? []).filter((at) => !this.game.targetBlocker('fog', at.row, at.column, 'player', this.state()));
+    return spots.length === 1 ? spots[0] : null;
   }
   netBlocker(row: number, column: number): string { return this.game.netBlocker(row, column, 'player', this.state()); }
   canTarget(weapon: DuelWeapon): boolean {
@@ -1000,7 +1030,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const at = this.aimTarget();
     if (!weapon || !at) return;
     const before = structuredClone(this.state().grid);
-    const done = weapon === 'laser' ? this.game.fireLaser(at.row, at.column) : this.game.launchBomb(at.row, at.column);
+    const done = weapon === 'laser' ? this.game.fireLaser(at.row, at.column) : weapon === 'fog' ? this.game.releaseFog(at.row, at.column) : this.game.launchBomb(at.row, at.column);
     const shot = this.state().lastShot;
     if (done && shot) this.showOwnShot(shot, before);
     this.stopAiming();
@@ -1024,6 +1054,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private showShot(shot: AttackShot, pace: number): number {
     const impact = this.scene.playShot(shot, pace, this.reducedMotion());
     if (shot.kind === 'laser') this.playTones([220, 440, 880, 1760, 1320, 990, 660], 0.07, 'sawtooth');
+    else if (shot.kind === 'fog') this.playTones([523, 440, 349, 262, 196], 0.12, 'sine');
     else this.playTones([196, 165, 131], 0.09, 'sawtooth');
     if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playTones([1568, 2093, 2637], 0.05, 'triangle', impact / 1000);
     else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playTones([330, 220, 147], 0.07, 'sine', impact / 1000);

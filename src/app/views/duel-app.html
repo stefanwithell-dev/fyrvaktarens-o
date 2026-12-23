@@ -135,8 +135,8 @@
               @if (ship.harbor) {<button type="button" class="btn btn-gold btn-small" [disabled]="!!netBlocker(ship.row, ship.column)" (click)="mountNet(ship.row, ship.column)">Nät</button>}</article>
           }
           @for (weapon of weapons; track weapon.key) {
-            @if (player.techs[weapon.tech]) {
-              <article class="row-card"><div><strong>{{ weapon.icon }} {{ researchName(weapon.tech) }}</strong><p>{{ weapon.note }}</p><small><app-cost [cost]="weaponCosts[weapon.key]" [have]="player.resources" /></small>@if (weaponBlocker(weapon.key); as reason) {<small>{{ reason }}</small>}</div>
+            @if (weaponInUse(weapon.key)) {
+              <article class="row-card"><div><strong>{{ weapon.icon }} {{ weapon.name }}</strong><p>{{ weapon.note }}</p><small><app-cost [cost]="weaponCosts[weapon.key]" [have]="player.resources" /></small>@if (weaponBlocker(weapon.key); as reason) {<small>{{ reason }}</small>}</div>
                 <button type="button" class="btn btn-gold btn-small" [disabled]="!!weaponBlocker(weapon.key) || state().phase !== 'player'" (click)="startAiming(weapon.key)">Sikta</button></article>
             }
           }
@@ -245,7 +245,7 @@
     </div>
     @if (selectedTileData.owner !== 'player') {
       @for (weapon of weapons; track weapon.key) {
-        @if (player.techs[weapon.tech] && canTarget(weapon.key)) {<button class="btn btn-gold btn-small" type="button" [disabled]="!!weaponBlocker(weapon.key) || state().phase !== 'player'" [title]="weaponBlocker(weapon.key)" (click)="startAiming(weapon.key, selectedTile())">{{ weapon.icon }} {{ weapon.key === 'laser' ? 'Sikta med lasern' : 'Skicka bombskepp' }}</button>}
+        @if (player.techs[weapon.tech] && canTarget(weapon.key)) {<button class="btn btn-gold btn-small" type="button" [disabled]="!!weaponBlocker(weapon.key) || state().phase !== 'player'" [title]="weaponBlocker(weapon.key)" (click)="startAiming(weapon.key, selectedTile())">{{ weapon.icon }} {{ weapon.aim }}</button>}
       }
     }
     @if (selectedTileData.owner === 'player') {
@@ -275,7 +275,7 @@
       <button class="weapon-tool hurt" type="button" title="Visa skadade byggnader" (click)="showDamaged()"><span aria-hidden="true">⚠</span>{{ count }} {{ count === 1 ? 'skadad' : 'skadade' }}</button>
     }
     @for (weapon of weapons; track weapon.key) {
-      @if (player.techs[weapon.tech]) {
+      @if (weaponInUse(weapon.key)) {
         @let waiting = weaponReason(weapon.key);
         <button class="weapon-tool" type="button" [class.ready]="!waiting" [title]="waiting || weapon.note" [disabled]="state().phase !== 'player'" (click)="useWeapon(weapon.key)"><span aria-hidden="true">{{ weapon.icon }}</span>{{ weapon.label }}</button>
       }
@@ -291,8 +291,8 @@
 
 @if (aiming(); as weapon) {<div class="placement-banner aim" role="status">
   @if (aimForecast(); as shot) {<strong>{{ shot.name }}</strong><em [class.warn]="shot.stopped">{{ shot.effect }}</em>
-    <button class="btn btn-small btn-gold" type="button" (click)="fire()">{{ weapon === 'laser' ? 'Skjut' : 'Skicka' }}</button>}
-  @else {<strong>{{ weapon === 'laser' ? 'Fyrlaser' : 'Bombskepp' }}</strong><em [class.warn]="aimNote()">{{ aimNote() || 'Tryck på ett rött sikte.' }}</em>}
+    <button class="btn btn-small btn-gold" type="button" (click)="fire()">{{ weaponInfo(weapon).fire }}</button>}
+  @else {<strong>{{ weaponInfo(weapon).name }}</strong><em [class.warn]="aimNote()">{{ aimNote() || 'Tryck på ett rött sikte.' }}</em>}
   <button class="btn btn-small btn-ghost" type="button" (click)="stopAiming()">Avbryt</button></div>}
 
 @if (hoverPreview(); as preview) {<div class="hover-preview" [class.hover-blocked]="!preview.buildable" [style.left.px]="preview.x" [style.top.px]="preview.y" role="status">
