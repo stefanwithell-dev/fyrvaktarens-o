@@ -1,5 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, ViewEncapsulation, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
-import { DomSanitizer } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, ViewEncapsulation, computed, effect, input, output, signal, viewChild } from '@angular/core';
 import { ResearchAct } from '../game/duel.models';
 import { CUTSCENES } from './scenes';
 
@@ -14,7 +13,7 @@ const FRAME_MS = 3900;
 @Component({
   selector: 'app-cutscene',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // The drawings come in as markup, so scoped styles would never reach them.
+  // The host carries the plain .cutscene class that the styles build on.
   encapsulation: ViewEncapsulation.None,
   styleUrl: './cutscene.css',
   host: {
@@ -27,7 +26,9 @@ const FRAME_MS = 3900;
       @for (frame of frames(); track $index) {
         <figure [class.now]="$index === shown()" [class.waiting]="$index > shown()">
           @if ($index <= shown()) {
-            <svg viewBox="0 0 640 360" aria-hidden="true" [innerHTML]="frame.art"></svg>
+            <div class="cut-picture">
+              <img [src]="frame.image" [class]="'cut-' + frame.camera" [style.transform-origin]="frame.focus" alt="" (load)="ready($index)" (error)="ready($index)" />
+            </div>
             <figcaption>{{ frame.caption }}</figcaption>
           }
         </figure>
@@ -43,19 +44,22 @@ export class CutscenePlayer implements OnInit, OnDestroy {
   readonly frameShown = output<number>();
   readonly closed = output<void>();
 
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly forward = viewChild.required<ElementRef<HTMLButtonElement>>('forward');
   private timer?: ReturnType<typeof setTimeout>;
   readonly shown = signal(0);
   readonly scene = computed(() => CUTSCENES[this.act()]);
-  /** The markup is drawn by our own code from constants, so it is safe to trust. */
-  readonly frames = computed(() => this.scene().frames.map(({ draw, caption }) => ({ caption, art: this.sanitizer.bypassSecurityTrustHtml(draw()) })));
+  readonly frames = computed(() => this.scene().frames);
 
   constructor() {
     effect(() => this.forward().nativeElement.focus({ preventScroll: true }));
   }
 
-  ngOnInit(): void { this.show(0); }
+  ngOnInit(): void {
+    this.show(0);
+    // Fetch the rest at once, so the next picture is there when its turn comes.
+    for (const frame of this.frames().slice(1)) new Image().src = frame.image;
+  }
+
   ngOnDestroy(): void { clearTimeout(this.timer); }
 
   next(event?: Event): void {
@@ -75,12 +79,17 @@ export class CutscenePlayer implements OnInit, OnDestroy {
     else if (event.key === 'ArrowRight') this.next();
   }
 
+  /** The clock starts when the picture is on screen, so a slow connection never skips one. */
+  ready(index: number): void {
+    if (index !== this.shown() || this.calm()) return;
+    clearTimeout(this.timer);
+    // The last frame of a comic page stays until it is tapped, so nobody misses the punch line.
+    if (index < this.frames().length - 1) this.timer = setTimeout(() => this.show(index + 1), FRAME_MS);
+  }
+
   private show(index: number): void {
     clearTimeout(this.timer);
     this.shown.set(index);
     this.frameShown.emit(index);
-    if (this.calm()) return;
-    // The last frame of a comic page stays until it is tapped, so nobody misses the punch line.
-    if (index < this.frames().length - 1) this.timer = setTimeout(() => this.show(index + 1), FRAME_MS);
   }
 }

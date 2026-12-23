@@ -1,4 +1,5 @@
-import { TestBed } from '@angular/core/testing';
+import { existsSync } from 'node:fs';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CutscenePlayer } from './cutscene';
 import { CUTSCENES } from './scenes';
@@ -19,9 +20,19 @@ describe('CutscenePlayer', () => {
     return { fixture, frames, closed: () => closed };
   };
 
+  /** The test page loads no pictures, so say that the newest one has arrived. */
+  const pictureLoads = (fixture: ComponentFixture<CutscenePlayer>) => {
+    fixture.detectChanges();
+    const pictures = (fixture.nativeElement as HTMLElement).querySelectorAll('img');
+    pictures[pictures.length - 1].dispatchEvent(new Event('load'));
+    vi.advanceTimersByTime(60_000);
+  };
+
   it('plays its three frames by itself and waits on the last one', () => {
     const { fixture, frames, closed } = start(false);
     vi.advanceTimersByTime(60_000);
+    expect(frames).toEqual([0]);
+    for (let i = 0; i < 3; i += 1) pictureLoads(fixture);
     expect(frames).toEqual([0, 1, 2]);
     expect(closed()).toBe(0);
     fixture.componentInstance.next();
@@ -30,16 +41,16 @@ describe('CutscenePlayer', () => {
 
   it('waits for taps with reduced motion, and can be skipped at once', () => {
     const { fixture, frames, closed } = start(true);
-    vi.advanceTimersByTime(60_000);
+    pictureLoads(fixture);
     expect(frames).toEqual([0]);
     fixture.componentInstance.finish();
     expect(closed()).toBe(1);
   });
 
-  it('has three drawn frames for each act', () => {
+  it('has three pictures for each act, and every file is there', () => {
     for (const scene of Object.values(CUTSCENES)) {
       expect(scene.frames).toHaveLength(3);
-      for (const frame of scene.frames) expect(frame.draw()).not.toMatch(/undefined|NaN/);
+      for (const frame of scene.frames) expect(existsSync(`public/${frame.image}`), frame.image).toBe(true);
     }
   });
 });
