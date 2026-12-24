@@ -61,3 +61,20 @@ describe('the online replay', () => {
     expect(app.replay()).toBeNull();
   });
 });
+
+describe('the store', () => {
+  beforeEach(async () => { await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents(); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows whole goods, rounded down, with a forecast that adds up', () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const app = TestBed.createComponent(DuelApp).componentInstance;
+    app.player.resources.wood = 4.8;
+    const forecast = vi.spyOn(app, 'forecast');
+    const next = (change: number) => { forecast.mockReturnValue({ ...app.player.resources, wood: change }); return app.forecastLabel('wood'); };
+    expect(app.inStore(app.player.resources.wood)).toBe(4);
+    expect(next(2.4)).toBe('+3');
+    expect(next(0.1)).toBe('');
+    expect(next(-1.2)).toBe('−1');
+  });
+});
