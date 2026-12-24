@@ -314,7 +314,7 @@
         [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)" [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index">
         <button class="card-face" type="button" [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
           [attr.aria-pressed]="selectedCardIndex() === index" [disabled]="player.actionsRemaining === 0 || state().phase !== 'player'" (click)="chooseCard(index)">
-          <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
+          <span class="card-top"><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
           <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
           <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
           <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
@@ -374,7 +374,7 @@
           [class.card-off]="tossing() || (!discardSelection().includes(index) && discardSelection().length >= 2)" [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index">
           <button type="button" class="card-face" [attr.aria-pressed]="discardSelection().includes(index)"
             [disabled]="tossing() || (!discardSelection().includes(index) && discardSelection().length >= 2)" (click)="toggleDiscardCard(index)">
-            <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
+            <span class="card-top"><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
             <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
             <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
             <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
