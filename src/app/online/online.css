@@ -35,12 +35,18 @@ input { min-height: 44px; padding: 0 12px; border: 1px solid rgba(222, 186, 112,
 .chip { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); font-size: 12px; }
 .chip.active { background: #e2b660; color: #2a1c06; }
 .chip.gone { opacity: 0.45; text-decoration: line-through; }
-/* Phones: just under the resource bar, without the seat chips. */
+/* Upright tablets: above the hand, since the resource bar has two rows. */
+@media (max-width: 860px) { .online-bar { top: auto; bottom: 146px; } }
+/* Phones: the same place, without the seat chips. */
 @media (max-width: 560px) {
-  .online-bar { top: auto; bottom: 136px; padding: 3px 4px 3px 12px; font-size: 12px; }
+  .online-bar { padding: 3px 4px 3px 12px; font-size: 12px; }
   .chips { display: none; }
 }
 /* Landscape phones: in the gap between the resource bar and the board. */
 @media (max-height: 500px) and (min-width: 561px) {
-  .online-bar { top: 60px; }
+  .online-bar { top: 74px; bottom: auto; }
+}
+/* Narrow landscape: between the quest and the dock instead of centred. */
+@media (max-height: 500px) and (min-width: 561px) and (max-width: 760px) {
+  .online-bar { left: 214px; transform: none; max-width: calc(100% - 270px); }
 }
