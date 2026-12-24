@@ -9,6 +9,7 @@ import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models'
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
 import { DiceRoller } from './scene/dice-roller';
+import { CardInfo } from './ui/card-info';
 import { Cost, ResourceIcon } from './ui/resource-icon';
 import { OnlineBar } from './online/online-bar';
 import { OnlinePanel } from './online/online-panel';
@@ -31,7 +32,7 @@ const INTRO_KEY = 'fyrvaktarens_o_intro_seen';
 /** First-time walkthrough. Each step points at one part of the screen. */
 const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Välkommen, fyrvaktare', text: 'Den sista fyren som lyser vinner. Slå ut motståndarnas fyrar och håll din egen stående. Faller din fyr är du ute.' },
-  { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar.' },
+  { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar. Tryck på ? på kortet så ser du vad byggnaden ger och vad som gör den bättre.' },
   { title: 'Följ "Nästa steg"', text: 'Uppdraget visar vad nästa fyrnivå kräver. Forskningen görs i ordning, och rundans första forskning kostar ingen handling. Förrådet överst visar vad du sparar till: gult saknas, grönt räcker. Tryck på ett material så ser du vad det behövs till och var det kommer ifrån.' },
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
@@ -52,7 +53,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, Cost, ResourceIcon],
+  imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, CardInfo, Cost, ResourceIcon],
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +73,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly activeTab = signal<PanelTab>('goals');
   readonly showDiscardDialog = signal(false);
   readonly discardSelection = signal<number[]>([]);
+  /** The building card whose details are open, from the ? on the card. */
+  readonly cardInfo = signal<BuildingType | null>(null);
   readonly buildingDefinitions = DUEL_BUILDINGS;
   /** The store, two rows of six: what the land gives on top and what it is refined into right below. */
   readonly resourceRows: ResourceKey[] = [
@@ -1119,6 +1122,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
         else this.titleStage.set('mode');
       }
       if (event.key === 'Escape') this.titleStage.set('menu');
+      return;
+    }
+    if (this.cardInfo()) {
+      if (event.key === 'Escape') this.cardInfo.set(null);
       return;
     }
     if (this.replay()) { this.finishReplay(); return; }

@@ -1,8 +1,8 @@
 import { RESOURCES, TERRAINS } from './game-data';
 import {
-  CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
+  CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
-  FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, NET_COST, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, researchAct, scaleAmounts,
+  FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, renovationCost, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -1467,7 +1467,7 @@ export class DuelRules {
 
   private upgradeCostFor(type: BuildingType, level: number): ResourceAmounts {
     if (type === 'lighthouse') return { ...(LIGHTHOUSE_UPGRADE_COSTS[level + 1] ?? {}) };
-    return level >= 2 ? { wood: 16, stone: 16, planks: 6, tools: 2 } : { wood: 12, stone: 8 };
+    return renovationCost(level);
   }
 
   /** Tearing a building down gives half its cost back. */
@@ -1646,10 +1646,10 @@ export class DuelRules {
   private outputMultiplier(state: DuelGameState, tile: DuelTile, owner: DuelPlayerId, night: boolean): number {
     const building = tile.building!;
     const type = building.type;
-    const focus = night && ['library', 'smithy', 'bakery', 'cottage'].includes(type) ? 1.25 : 1;
-    const veins = this.seat(state, owner).techs.deep_veins && ['quarry', 'iron_mine'].includes(type) ? 1.35 : 1;
-    const terrain = ['quarry', 'iron_mine'].includes(type) && tile.terrain === 'iron_vein' ? 1.3 : 1;
-    const windmill = ['wheat_farm', 'bakery'].includes(type) && this.hasNeighbor(state, tile, owner, 'windmill') ? 1.25 : 1;
+    const focus = night && NIGHT_FOCUS.includes(type) ? OUTPUT_BONUS.nightFocus : 1;
+    const veins = this.seat(state, owner).techs.deep_veins && DIGGERS.includes(type) ? OUTPUT_BONUS.deepVeins : 1;
+    const terrain = DIGGERS.includes(type) && tile.terrain === 'iron_vein' ? OUTPUT_BONUS.ironVein : 1;
+    const windmill = MILL_FED.includes(type) && this.hasNeighbor(state, tile, owner, 'windmill') ? OUTPUT_BONUS.windmill : 1;
     // Shot at, it burns and makes nothing until dawn. After that it limps along at half speed until repaired.
     const damage = this.isBurning(tile, state) ? 0 : building.damaged ? 0.5 : 1;
     return focus * veins * terrain * windmill * damage;

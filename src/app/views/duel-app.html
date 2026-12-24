@@ -310,16 +310,18 @@
 <footer class="hud-bottom" [class.replaying]="!!replay()" [class.hud-hidden]="titleOpen() || showDiscardDialog()">
   <div class="card-hand" [style.--n]="player.hand.length" aria-label="Spelkort på hand">
     @for (card of player.hand; track card.id; let index = $index) {
-      <button class="play-card" type="button" [attr.data-card-type]="card.buildingType" [class.card-selected]="selectedCardIndex() === index"
-        [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)" [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index"
-        [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
-        [attr.aria-pressed]="selectedCardIndex() === index" [disabled]="player.actionsRemaining === 0 || state().phase !== 'player'" (click)="chooseCard(index)">
-        <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
-        <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
-        <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
-        <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
-        <span class="card-sites" [class.none]="siteCounts()[index] === 0">{{ siteCounts()[index] === 0 ? 'Ingen plats' : siteCounts()[index] + (siteCounts()[index] === 1 ? ' plats' : ' platser') }}</span>
-      </button>
+      <div class="play-card" [attr.data-card-type]="card.buildingType" [class.card-selected]="selectedCardIndex() === index" [class.card-off]="player.actionsRemaining === 0 || state().phase !== 'player'"
+        [class.card-unaffordable]="!affordable(buildingDefinitions[card.buildingType].cost)" [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index">
+        <button class="card-face" type="button" [attr.aria-label]="buildingDefinitions[card.buildingType].name + ', ' + formatCost(buildingDefinitions[card.buildingType].cost)"
+          [attr.aria-pressed]="selectedCardIndex() === index" [disabled]="player.actionsRemaining === 0 || state().phase !== 'player'" (click)="chooseCard(index)">
+          <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
+          <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
+          <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
+          <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
+          <span class="card-sites" [class.none]="siteCounts()[index] === 0">{{ siteCounts()[index] === 0 ? 'Ingen plats' : siteCounts()[index] + (siteCounts()[index] === 1 ? ' plats' : ' platser') }}</span>
+        </button>
+        <button class="card-help" type="button" [attr.aria-label]="'Mer om ' + buildingDefinitions[card.buildingType].name" title="Mer om kortet" (click)="cardInfo.set(card.buildingType)"><span aria-hidden="true">?</span></button>
+      </div>
     }
   </div>
 
@@ -368,15 +370,18 @@
     </header>
     <div class="card-hand discard-hand" [style.--n]="player.hand.length">
       @for (card of player.hand; track card.id; let index = $index) {
-        <button type="button" class="play-card" [attr.data-card-type]="card.buildingType" [class.picked]="discardSelection().includes(index)" [class.tossed]="tossing() && discardSelection().includes(index)"
-          [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index" [attr.aria-pressed]="discardSelection().includes(index)"
-          [disabled]="tossing() || (!discardSelection().includes(index) && discardSelection().length >= 2)" (click)="toggleDiscardCard(index)">
-          <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
-          <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
-          <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
-          <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
-          @if (discardSelection().includes(index)) {<span class="discard-badge">Slängs</span>}
-        </button>
+        <div class="play-card" [attr.data-card-type]="card.buildingType" [class.picked]="discardSelection().includes(index)" [class.tossed]="tossing() && discardSelection().includes(index)"
+          [class.card-off]="tossing() || (!discardSelection().includes(index) && discardSelection().length >= 2)" [style.--fan-pos]="index - (player.hand.length - 1) / 2" [style.--i]="index">
+          <button type="button" class="card-face" [attr.aria-pressed]="discardSelection().includes(index)"
+            [disabled]="tossing() || (!discardSelection().includes(index) && discardSelection().length >= 2)" (click)="toggleDiscardCard(index)">
+            <span class="card-top"><span class="card-rank">{{ index + 1 }}</span><span class="card-terrain">{{ cardTerrainBadge(card.buildingType) }}</span></span>
+            <span class="card-art" aria-hidden="true">{{ cardSymbol(card.buildingType) }}</span>
+            <span class="card-name">{{ buildingDefinitions[card.buildingType].name }}</span>
+            <span class="card-cost"><app-cost [cost]="buildingDefinitions[card.buildingType].cost" [have]="player.resources" /></span>
+            @if (discardSelection().includes(index)) {<span class="discard-badge">Slängs</span>}
+          </button>
+          <button class="card-help" type="button" [attr.aria-label]="'Mer om ' + buildingDefinitions[card.buildingType].name" title="Mer om kortet" [disabled]="tossing()" (click)="cardInfo.set(card.buildingType)"><span aria-hidden="true">?</span></button>
+        </div>
       }
     </div>
     <div class="dialog-actions">
@@ -386,6 +391,8 @@
     </div>
   </section>
 </div>}
+
+@if (cardInfo(); as type) {<app-card-info [type]="type" [symbol]="cardSymbol(type)" [resources]="player.resources" [techs]="player.techs" [sites]="game.siteCount(type)" (closed)="cardInfo.set(null)" />}
 
 @if (state().winner && !titleOpen() && !endingShot()) {<div class="modal-backdrop finale-backdrop">
   <section class="dialog frame finale" [class.lost]="state().winner !== 'player'" role="dialog" aria-modal="true" aria-labelledby="finale-title">
