@@ -1,74 +1,77 @@
-.cutscene { --ink: #17110c; --paper: #f3e8cd; position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)); background: #0d0610; color: #f6ecd8; outline: none; animation: cut-fade 260ms ease-out; }
-.cutscene header, .cutscene footer { width: min(100%, 1180px); margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cutscene { --ink: #17110c; --paper: #fffaf0; --ink-delay: 760ms; position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: radial-gradient(circle at 50% 45%, #3a1f3f, #0d0610 75%); color: #f6ecd8; outline: none; cursor: pointer; animation: cut-fade 260ms ease-out; }
+.cutscene header, .cutscene footer { position: relative; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cutscene footer { justify-content: flex-end; }
-.cutscene h2 { margin: 0; font: 400 30px/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; color: #ffd84a; }
-.cutscene button { padding: 9px 16px; border: 1px solid rgba(255, 216, 74, 0.4); border-radius: 10px; background: transparent; color: #f6ecd8; white-space: nowrap; font: 700 14px 'Barlow Semi Condensed', sans-serif; cursor: pointer; }
+.cutscene h2 { margin: 0; padding: 4px 14px 3px; border: 3px solid var(--ink); background: #ffd84a; color: var(--ink); font: 400 26px/1.1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; rotate: -1.5deg; box-shadow: 4px 4px 0 var(--ink); }
+.cutscene button { padding: 9px 16px; border: 1px solid rgba(255, 216, 74, 0.5); border-radius: 10px; background: rgba(13, 6, 16, 0.82); color: #f6ecd8; white-space: nowrap; font: 700 14px 'Barlow Semi Condensed', sans-serif; cursor: pointer; }
 .cutscene footer button { border-color: #ffe6a8; background: linear-gradient(180deg, #ffe08a, #d9a742); color: #2a1c06; font-size: 16px; }
 .cutscene button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
-/* The page: two panels with a slanted gutter on top, the punch line across the bottom. */
-.cut-page { --slant: 26px; --gutter: 9px; box-sizing: border-box; display: grid; grid-template: 5.7fr 9fr / 1fr 1fr; gap: var(--gutter); width: min(100%, 1180px, calc((100dvh - 118px) * 1.36)); aspect-ratio: 1.36; margin: 0 auto; padding: 12px; border-radius: 3px; background: var(--paper); box-shadow: 0 10px 40px #000; container-type: size; }
-.cut-panel { position: relative; min-width: 0; min-height: 0; margin: 0; padding: 3px; background: var(--ink); }
-.cut-panel:nth-child(1) { --shape: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); }
-.cut-panel:nth-child(2) { --shape: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%); margin-left: calc(var(--slant) * -1); }
-.cut-panel:nth-child(3) { grid-column: 1 / -1; }
-.cut-panel, .cut-picture { clip-path: var(--shape, none); }
-.cut-panel.waiting { background: rgba(23, 17, 12, 0.09); }
-.cut-panel.now { animation: cut-enter 320ms cubic-bezier(0.2, 1.4, 0.5, 1); }
-.cut-picture { width: 100%; height: 100%; overflow: hidden; }
-/* The pictures are stills, so the camera moves. Every move ends and rests there. */
-.cut-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.cut-in { animation: cut-in 6s ease-out both; }
-.cut-out { animation: cut-in 5s ease-out reverse both; }
-.cut-quake { animation: cut-in 6s ease-out both, cut-shake 170ms linear 20; }
-.cut-blast { animation: cut-blast 700ms cubic-bezier(0.1, 0.9, 0.3, 1) both, cut-shake 110ms linear 9; }
+/* The stage is what is left between the title and the button, but the page may glide in under both. */
+.cut-stage { position: relative; flex: 1; min-height: 0; }
+/* The page's own corner lies in the middle of the stage; camera.ts moves it from there. */
+.cut-page { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; background: var(--paper); box-shadow: 0 12px 50px #000; --letters: 27px; }
+.cut-page.tall { --letters: 37px; }
+/* The app keeps pictures inside their box; here they are placed by hand. */
+.cut-page img { position: absolute; max-width: none; }
+
+.cut-panel { position: absolute; inset: 0; background: #2a1c2b; animation: cut-ink 420ms var(--ink-delay) cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.cut-panel.sun { background: #ffb21f; --ray: #ffe14d; }
+.cut-panel.alarm { background: #e3201b; --ray: #ff8a1f; }
+.cut-panel.sea { background: #12a9b5; --ray: #7fe6dc; }
+.cut-rays { position: absolute; width: 2400px; height: 2400px; margin: -1200px 0 0 -1200px; background: repeating-conic-gradient(var(--ray) 0 7deg, transparent 7deg 18deg); }
+/* Printed dots: over the whole flat panels, and only in the lower corner of the painted ones. */
+.cut-dots { position: absolute; inset: 0; background: radial-gradient(circle, rgba(23, 17, 12, 0.3) 0 2.6px, transparent 3.1px) 0 0 / 12px 12px; mask-image: linear-gradient(160deg, transparent 45%, #000); }
+.cut-panel.painted .cut-dots { opacity: 0.55; mix-blend-mode: multiply; }
+.cut-panel:not(.painted) .cut-dots { z-index: 0; }
+.cut-panel:not(.painted) img { z-index: 1; }
+
+.cut-frames { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cut-frames polygon { fill: transparent; stroke: var(--ink); stroke-width: 6; stroke-linejoin: miter; transition: fill 200ms var(--ink-delay); }
+.cut-frames polygon.waiting { fill: rgba(23, 17, 12, 0.05); }
+
+/* Figures that stick out over the frames, but not over the edge of the paper. */
+.cut-loose { position: absolute; inset: 0; overflow: hidden; }
+.cut-loose img { animation: cut-ink 420ms var(--ink-delay) cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.cut-panel.waiting, .cut-loose img.waiting { animation: none; opacity: 0; }
+.cut-loose img.shaking { animation: cut-ink 420ms var(--ink-delay) both, cut-rattle 140ms var(--ink-delay) linear 14; }
 
 /* The lettering: the narrator's boxes, speech bubbles and sound effects. */
-.cut-text { position: absolute; max-width: 62%; color: var(--ink); font: 700 clamp(12px, 2.2cqw, 23px)/1.18 'Comic Neue', 'Source Sans 3', sans-serif; text-align: center; text-wrap: balance; animation: cut-letter 260ms 380ms cubic-bezier(0.2, 1.6, 0.5, 1) both; }
-.cut-text.box { padding: 0.35em 0.6em; border: 2px solid var(--ink); background: #ffe27a; text-align: left; max-width: 82%; text-wrap: wrap; }
-.cut-text.speech { padding: 0.6em 1.1em; border: 2.5px solid var(--ink); border-radius: 50% / 48%; background: #fff; }
+.cut-text { position: absolute; width: max-content; margin: 0; color: var(--ink); font: 700 var(--letters)/1.16 'Comic Neue', 'Source Sans 3', sans-serif; text-align: center; text-wrap: balance; animation: cut-letter 300ms calc(var(--ink-delay) + 520ms) cubic-bezier(0.2, 1.6, 0.5, 1) both; }
+.cut-text.box { padding: 0.3em 0.6em; border: 4px solid var(--ink); background: #ffe14d; text-align: left; box-shadow: 5px 5px 0 var(--ink); }
+.cut-text.speech { box-sizing: border-box; padding: 0.7em 1.1em; border: 4px solid var(--ink); border-radius: 50% / 48%; background: #fff; }
 .cut-text.speech::before, .cut-text.speech::after { content: ''; position: absolute; background: var(--ink); }
 .cut-text.speech::after { background: #fff; }
-.cut-text.tail-left::before { left: -1.5em; top: 34%; width: 2.2em; height: 1.1em; clip-path: polygon(0 0, 100% 15%, 88% 100%); }
-.cut-text.tail-left::after { left: -1em; top: calc(34% + 3px); width: 2em; height: calc(1.1em - 6px); clip-path: polygon(0 0, 100% 10%, 92% 100%); }
+.cut-text.tail-left::before { left: -1.5em; top: 30%; width: 2.2em; height: 1.1em; clip-path: polygon(0 0, 100% 15%, 88% 100%); }
+.cut-text.tail-left::after { left: -1em; top: calc(30% + 5px); width: 2em; height: calc(1.1em - 9px); clip-path: polygon(0 0, 100% 10%, 92% 100%); }
 .cut-text.tail-up::before { left: 52%; top: -1.4em; width: 1.2em; height: 1.8em; clip-path: polygon(70% 0, 0 90%, 100% 100%); }
-.cut-text.tail-up::after { left: calc(52% + 3px); top: -0.95em; width: calc(1.2em - 6px); height: 1.7em; clip-path: polygon(72% 0, 0 90%, 100% 100%); }
-.cut-text.sfx { max-width: none; color: #ffd84a; font: 400 clamp(30px, 6.5cqw, 72px)/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; -webkit-text-stroke: 0.16em var(--ink); paint-order: stroke fill; rotate: -7deg; }
+.cut-text.tail-up::after { left: calc(52% + 5px); top: -0.9em; width: calc(1.2em - 10px); height: 1.65em; clip-path: polygon(72% 0, 0 90%, 100% 100%); }
+.cut-text.sfx { max-width: none; padding: 0.45em 0.7em; font: 400 calc(var(--letters) * 3.1)/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; rotate: -7deg; }
+.cut-text.sfx svg { position: absolute; inset: -12% -6%; width: 112%; height: 124%; overflow: visible; }
+.cut-text.sfx .outer { fill: #e3201b; stroke: var(--ink); stroke-width: 5; vector-effect: non-scaling-stroke; }
+.cut-text.sfx .inner { fill: #fff; }
+.cut-text.sfx span { position: relative; color: #ffc91f; -webkit-text-stroke: 0.15em var(--ink); paint-order: stroke fill; text-shadow: 0.05em 0.07em 0 var(--ink); }
 
-/* A phone on its side: two small panels stacked, the big one beside them. */
-@media (max-height: 520px) and (orientation: landscape) {
-  .cutscene { justify-content: flex-start; gap: 6px; padding-block: 6px; }
-  .cutscene h2 { font-size: 22px; }
-  .cutscene button { padding: 6px 12px; }
-  .cutscene footer { position: absolute; right: 118px; top: 6px; width: auto; }
-  .cutscene footer button { font-size: 14px; }
-  .cut-page { --slant: 0px; --gutter: 6px; grid-template: 1fr 1fr / 1fr 2fr; width: min(100%, calc((100dvh - 56px) * 2.62)); aspect-ratio: 2.62; padding: 7px; }
-  .cut-panel:nth-child(3) { grid-area: 1 / 2 / 3 / 3; }
-  .cut-panel:nth-child(2) { grid-area: 2 / 1; }
-  .cut-text { font-size: 13px; line-height: 1.12; }
-  .cut-text.sfx { font-size: 34px; }
+@media (max-width: 480px) {
+  .cutscene h2 { padding-inline: 10px; font-size: 21px; white-space: nowrap; }
 }
 
-/* An upright screen: three wide panels under each other. */
-@media (orientation: portrait) {
-  .cutscene { padding-inline: 8px; }
-  .cutscene h2 { font-size: 26px; }
-  .cut-page { --slant: 0px; --gutter: 7px; grid-template: repeat(3, 1fr) / 1fr; width: 100%; height: min(calc(100dvh - 114px), calc(100vw * 1.72)); aspect-ratio: auto; padding: 8px; }
-  .cut-panel:nth-child(3) { grid-column: auto; }
-  .cut-text { font-size: clamp(14px, 3.6cqw, 24px); }
-  .cut-text.sfx { font-size: clamp(40px, 12cqw, 90px); }
+/* A phone on its side: the buttons move up beside the title, and the page gets the height. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .cutscene { gap: 4px; padding-block: 6px; }
+  .cutscene h2 { font-size: 19px; }
+  .cutscene button { padding: 6px 12px; }
+  .cutscene footer { position: absolute; right: calc(max(14px, env(safe-area-inset-right)) + 104px); top: 6px; }
+  .cutscene footer button { font-size: 14px; }
 }
 
 @keyframes cut-fade { from { opacity: 0; } }
-@keyframes cut-enter { from { opacity: 0; transform: scale(0.9) rotate(-1deg); } }
-@keyframes cut-in { from { transform: scale(1.01); } to { transform: scale(1.07); } }
-@keyframes cut-blast { from { transform: scale(1.7); filter: brightness(2.4); } to { transform: scale(1.03); } }
-/* Uses translate, not transform, so it adds to the zoom. */
-@keyframes cut-shake { 0%, 100% { translate: 0; } 25% { translate: 0.25% -0.2%; } 75% { translate: -0.25% 0.2%; } }
+@keyframes cut-ink { from { opacity: 0; filter: grayscale(1) contrast(1.6) brightness(1.5); } }
+@keyframes cut-letter { from { opacity: 0; scale: 0.4; } }
+@keyframes cut-rattle { 0%, 100% { translate: 0; } 25% { translate: 5px -4px; } 75% { translate: -5px 4px; } }
 
-@keyframes cut-letter { from { opacity: 0; scale: 0.5; } }
-
-/* The app shortens every animation to a blink here, so the pictures simply stand still. */
+/* Calm: the camera cuts between the panels, and everything is simply there. */
+.cutscene.calm, .cutscene.calm .cut-panel, .cutscene.calm .cut-loose img, .cutscene.calm .cut-text { animation: none; }
+.cutscene.calm .cut-frames polygon { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .cutscene, .cut-panel, .cut-picture img, .cut-text { animation: none !important; }
+  .cutscene, .cut-panel, .cut-loose img, .cut-text { animation: none !important; }
 }

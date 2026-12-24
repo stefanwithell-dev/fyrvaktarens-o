@@ -66,7 +66,7 @@ src/
 ### ADR-005: Procedurella 3D-modeller & WebAudio utan externa mediafiler
 - **Beslut**: Alla byggnader, träd, åkerstrån, hamnbåtar, roterande fyrstrålar och alkemikristaller byggs med Three.js-primitiver i `island-models.ts`. Ljudeffekter genereras via WebAudio `OscillatorNode` i `App.playTone()`.
 - **Konsekvens**: Appen är snabb, självförsörjande och har inga trasiga externa bild-/ljud-URL:er. Alla nya byggnader ska ha tydligt särskiljbara silhuetter i `island-models.ts` + `nightEmissives` så fönster/facklor tänds på natten.
-- **Undantag**: Filmscenernas nio bilder ligger som egna filer i `public/cutscenes/` (WebP, 16:9) och laddas först när en scen spelas. Texter och kamerarörelser finns i `src/app/cutscene/scenes.ts`.
+- **Undantag**: Filmscenernas bilder ligger som egna filer i `public/cutscenes/` (WebP) och laddas först när en scen spelas: nio målade 16:9-bilder, genomskinliga `*-figure.webp` som passar exakt ovanpå dem och sticker ut över ramarna, och tre fristående figurer. Rutornas form, bildernas läge och texterna finns i `src/app/cutscene/scenes.ts` (en sida för liggande och en för stående skärm), kameran i `camera.ts`.
 
 ### ADR-006: Klassiska Material Icons via CDN
 - **Beslut**: `src/index.html` laddar `https://fonts.googleapis.com/icon?family=Material+Icons`.
