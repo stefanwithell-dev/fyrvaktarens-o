@@ -1211,10 +1211,10 @@ export class DuelRules {
       && Math.max(Math.abs(tile.row - islet.row), Math.abs(tile.column - column)) <= reach);
   }
 
-  /** Extra actions this round: one for holding Kungsholmen, and one at dawn from the coffee machine. */
+  /** Extra actions this round: one for holding Kungsholmen, and one from the coffee machine. */
   bonusActions(state: DuelGameState, seat: DuelPlayerId): number {
     const king = state.islets.some((islet) => islet.king && islet.owner === seat) ? 1 : 0;
-    const coffee = state.cycleStep === 1 && this.seat(state, seat).techs.coffee_machine ? 1 : 0;
+    const coffee = this.seat(state, seat).techs.coffee_machine ? 1 : 0;
     return king + coffee;
   }
 
@@ -1529,6 +1529,8 @@ export class DuelRules {
     player.techs[key] = true;
     if (!this.researchIsFree(state, player)) player.actionsRemaining -= 1;
     player.researchedAt = roundStamp(state);
+    // The first cup is served at once, so the extra action counts from the round it is researched.
+    if (key === 'coffee_machine') player.actionsRemaining += 1;
     const unlockedCard = TECH_CARDS[key];
     if (unlockedCard && !player.hand.some((card) => card.buildingType === unlockedCard)) {
       player.hand.push({ id: this.createId(), buildingType: unlockedCard });
