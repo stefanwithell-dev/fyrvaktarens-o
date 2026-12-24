@@ -815,8 +815,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const after = this.player.resources;
     const items: FloatingDelta[] = [];
     for (const key of this.resourceRows) {
-      const delta = Math.round((after[key] - before[key]) * 10) / 10;
-      if (delta !== 0) items.push({ key, negative: delta < 0, label: delta > 0 ? `+${this.formatNumber(delta)}` : `−${this.formatNumber(-delta)}` });
+      const delta = this.inStore(after[key]) - this.inStore(before[key]);
+      if (delta !== 0) items.push({ key, negative: delta < 0, label: this.signed(delta) });
     }
     this.floats.set({ id: Date.now(), items });
     clearTimeout(this.floatTimer);
@@ -1115,11 +1115,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   requirementsMet(items: { have: number; need: number }[]): boolean { return items.every((item) => item.have >= item.need); }
   progress(item: { have: number; need: number }): number { return Math.min(100, Math.round((item.have / item.need) * 100)); }
-  forecastLabel(key: ResourceKey): string {
-    const value = Math.round(this.forecast()[key] * 10) / 10;
-    if (value === 0) return '';
-    return value > 0 ? `+${this.formatNumber(value)}` : `−${this.formatNumber(-value)}`;
+  /** How much the whole number in the store will change this round, so that the two always add up. */
+  shownForecast(key: ResourceKey): number {
+    const have = this.player.resources[key];
+    return this.inStore(have + this.forecast()[key]) - this.inStore(have);
   }
+  forecastLabel(key: ResourceKey): string { return this.signed(this.shownForecast(key)); }
+  private signed(value: number): string { return value === 0 ? '' : value > 0 ? `+${value}` : `−${-value}`; }
 
   onPointerDown(event: PointerEvent): void {
     const button = (event.target as HTMLElement | null)?.closest?.('button');
@@ -1199,6 +1201,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   formatCost(cost: Partial<Record<ResourceKey, number>>): string { return this.game.formatCost(cost); }
   affordable(cost: Partial<Record<ResourceKey, number>>): boolean { return this.game.canAfford(cost); }
+  /** Goods are shown whole. Rounded down, so the store never seems to cover a cost that it does not. */
+  inStore(value: number): number { return Math.floor(value); }
   formatNumber(value: number): string { return value >= 100 ? Math.floor(value).toString() : value.toFixed(value % 1 === 0 ? 0 : 1); }
   outputLabel(output: Partial<Record<ResourceKey, number>>): string {
     return (Object.entries(output) as [ResourceKey, number][]).map(([key, amount]) => `+${this.formatNumber(amount)} ${RESOURCES[key].name}`).join(' · ');
