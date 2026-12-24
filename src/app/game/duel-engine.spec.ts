@@ -36,6 +36,16 @@ describe('duelEngine (online)', () => {
     expect(game.duel.players.player.techs.beacon_masonry).toBeFalsy();
   });
 
+  it('sells goods on the black market to the seat whose turn it is', () => {
+    const game = duelEngine.create(3, 5, [0, 1]);
+    Object.assign(game.duel.players.cpu!.resources, { coins: 40, glass: 0 });
+    expect(duelEngine.apply(game, 1, { type: 'buy', goods: 'science' })).toBeTruthy();
+    expect(duelEngine.apply(game, 1, { type: 'buy', goods: 'constructor' as never })).toBeTruthy();
+    expect(duelEngine.apply(game, 1, { type: 'buy', goods: 'glass' })).toBeNull();
+    expect(game.duel.players.cpu).toMatchObject({ marketBuys: 1, resources: { coins: 26, glass: 5 } });
+    expect(game.duel.players.player.marketBuys).toBeUndefined();
+  });
+
   it('closes the round only after the last seat', () => {
     const game = duelEngine.create(3, 3, [0, 1]);
     duelEngine.endTurn(game, 0, 'done');

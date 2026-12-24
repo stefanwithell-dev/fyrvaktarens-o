@@ -1,6 +1,7 @@
-import { DUEL_TECHS, ISLET_STATIONS } from './duel-data';
+import { BLACK_MARKET, DUEL_TECHS, ISLET_STATIONS } from './duel-data';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId, DuelTechKey, IsletStation } from './duel.models';
+import { ResourceKey } from './game.models';
 
 /**
  * The duel and round island as the online server runs them. Seats are numbered in turn order,
@@ -19,6 +20,7 @@ export type DuelAction =
   | { type: 'islet'; index: number }
   | { type: 'station'; index: number; station: IsletStation }
   | { type: 'ship'; id: number }
+  | { type: 'buy'; goods: ResourceKey }
   | { type: 'laser' | 'bomb' | 'fog' | 'net'; row: number; column: number };
 
 export type TurnEnd = 'done' | 'timeout' | 'cpu';
@@ -92,6 +94,7 @@ export const duelEngine = {
             case 'contract': return rules.deliverContract();
             case 'islet': return isInt(action.index) && rules.claimIslet(action.index) !== false;
             case 'station': return isInt(action.index) && Object.hasOwn(ISLET_STATIONS, action.station) && rules.buildStation(action.index, action.station);
+            case 'buy': return Object.hasOwn(BLACK_MARKET, action.goods) && rules.buyGoods(action.goods);
             case 'ship':
               if (!isInt(action.id)) return false;
               rules.fulfillShip(action.id);

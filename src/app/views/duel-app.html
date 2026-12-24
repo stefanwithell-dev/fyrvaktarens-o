@@ -35,7 +35,8 @@
         <app-resource-icon [key]="key" />
         <div><strong>{{ resourceName(key) }}</strong>
           @if (savingGoals().get(key); as goal) {<p>Sparas till @for (use of goal.uses; track use.label; let last = $last) {<b>{{ use.label }}</b> ({{ use.need }}){{ last ? '.' : ' och ' }}}</p>} @else {<p>Behövs inte till nästa forskning eller fyrnivå.</p>}
-          <p class="muted">Kommer från @for (source of sourcesOf(key); track source.name; let last = $last) {{{ source.name }}{{ source.from ? ' (' + source.from + ')' : '' }}{{ last ? '.' : ', ' }}}</p></div>
+          <p class="muted">Kommer från @for (source of sourcesOf(key); track source.name; let last = $last) {{{ source.name }}{{ source.from ? ' (' + source.from + ')' : '' }}{{ last ? '.' : ', ' }}}</p>
+          @if (market[key]; as lot) {<button type="button" class="btn btn-gold btn-small market-buy" [disabled]="!!marketBlocker(key) || state().phase !== 'player'" [title]="marketBlocker(key)" (click)="buyGoods(key)">Köp {{ lot.amount }} för <app-resource-icon key="coins" />{{ game.marketPrice(key) }}</button>}</div>
         <button type="button" class="round-icon" aria-label="Stäng" (click)="openResource.set(null)">✕</button>
       </div>
     }
@@ -81,12 +82,12 @@
 </aside>
 
 <!-- Right: dock ---------------------------------------------------------------- -->
-<aside class="dock" [class.dock-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'tabs' || dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Matchpaneler">
+<aside class="dock" [class.dock-covered]="!!openResource()" [class.dock-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'tabs' || dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Matchpaneler">
   <button type="button" class="fold-toggle" [class.alert]="canResearch() || incoming().length > 0" [attr.aria-expanded]="phoneMenu() === 'tabs' || dockOpen()" aria-label="Paneler" title="Paneler" (click)="togglePhoneMenu('tabs')"><span aria-hidden="true">{{ phoneMenu() === 'tabs' || dockOpen() ? '✕' : '☰' }}</span></button>
   <div class="dock-tabs" role="tablist">
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" [class.tab-alert]="canResearch()" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
-    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" [class.tab-locked]="!hasHarbor" [title]="hasHarbor ? 'Handel' : 'Handel kräver en handelshamn'"><span>⚓</span><small>Handel</small></button>
+    <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'trade'" [class.active]="dockOpen() && activeTab() === 'trade'" (click)="setTab('trade')" title="Handel med skepp och svarta marknaden"><span>⚓</span><small>Handel</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'rivalry'" [class.active]="dockOpen() && activeTab() === 'rivalry'" [class.tab-alert]="!!state().contract || incoming().length > 0" (click)="setTab('rivalry')" title="Kungens uppdrag och kanalholmarna"><span>♛</span><small>Kamp</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'cpu'" [class.active]="dockOpen() && activeTab() === 'cpu'" (click)="setTab('cpu')" title="Motståndaren"><span>⚔</span><small>CPU</small></button>
   </div>
@@ -127,6 +128,15 @@
           </article>
         }
         @if (hasHarbor) {<p class="panel-note">{{ player.shipsFulfilled }} leveranser</p>}
+        <h3 class="panel-title small">Svarta marknaden</h3>
+        <p class="panel-note">Köp varor för mynt. Det kostar ingen handling och kräver ingen hamn, men varje köp höjer alla priser.</p>
+        <div class="market">
+          @for (key of marketGoods; track key) {
+            <button type="button" [disabled]="!!marketBlocker(key) || state().phase !== 'player'" [title]="marketBlocker(key) || 'Köp ' + resourceName(key)" (click)="buyGoods(key)">
+              <app-resource-icon [key]="key" /><span><b>{{ market[key]!.amount }} {{ resourceName(key) }}</b><small><app-resource-icon key="coins" />{{ game.marketPrice(key) }}<span class="sr-only"> mynt</span></small></span>
+            </button>
+          }
+        </div>
       }
       @case ('rivalry') {
         @if (armsOpen()) {

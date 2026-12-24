@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DIFFICULTIES, DUEL_BUILDINGS, DUEL_SAVE_KEY, DUEL_TECHS, LIGHTHOUSE_UPGRADE_TECHS, REFINED_SOURCES, TECH_CHAIN, buildingForm } from './duel-data';
 import { DuelGameService } from './duel-game.service';
+import { ResourceKey } from './game.models';
 
 describe('DuelGameService', () => {
   let game: DuelGameService;
@@ -667,5 +668,43 @@ describe('DuelGameService', () => {
     expect(reopened.player.resources).toMatchObject({ wood: old.players.player.resources.wood, planks: 0, glass: 0, steel: 0, chemicals: 0 });
     reopened.endTurn();
     expect(Object.values(reopened.player.resources).every(Number.isFinite)).toBe(true);
+  });
+
+  describe('the black market', () => {
+    const set = (resources: Partial<Record<ResourceKey, number>>, seat: 'player' | 'cpu' = 'player') => game.state.update((state) => {
+      Object.assign(state.players[seat]!.resources, resources);
+      return state;
+    });
+
+    it('sells goods for coins without an action or a harbour, and gets dearer with every purchase', () => {
+      set({ coins: 100, steel: 0, wood: 0 });
+      const actions = game.player.actionsRemaining;
+      expect(game.marketPrice('steel')).toBe(16);
+      expect(game.buyGoods('steel')).toBe(true);
+      expect(game.player.resources).toMatchObject({ steel: 4, coins: 84 });
+      expect(game.player.actionsRemaining).toBe(actions);
+      expect(game.marketPrice('steel')).toBe(20);
+      expect(game.marketPrice('wood')).toBe(10);
+      expect(game.marketPrice('steel', 'cpu')).toBe(16);
+      game.undo();
+      expect(game.player.resources).toMatchObject({ steel: 0, coins: 100 });
+      expect(game.marketPrice('steel')).toBe(16);
+    });
+
+    it('refuses a purchase the coins do not cover, and never sells science', () => {
+      set({ coins: 15, steel: 0 });
+      expect(game.buyGoods('steel')).toBe(false);
+      set({ coins: 1000 });
+      expect(game.buyGoods('science')).toBe(false);
+      expect(game.player.resources).toMatchObject({ steel: 0, coins: 1000 });
+    });
+
+    it('lets the computer buy what its next research lacks', () => {
+      set({ science: 500, stone: 0, coins: 60 }, 'cpu');
+      game.endTurn();
+      expect(game.state().cpuLog.join()).toContain('på svarta marknaden');
+      expect(game.state().players.cpu.techs.beacon_masonry).toBe(true);
+      expect(game.state().players.cpu.marketBuys).toBeGreaterThan(0);
+    });
   });
 });

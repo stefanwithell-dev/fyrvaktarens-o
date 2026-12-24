@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { DuelAction } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId, DuelTile, DuelTechKey, IsletStation } from './duel.models';
+import { ResourceKey } from './game.models';
 
 /** Where moves go while an online match is open. */
 export interface OnlineLink {
@@ -164,6 +165,11 @@ export class DuelGameService extends DuelRules {
     const before = this.state();
     super.fulfillShip(id);
     this.send(this.state() !== before, { type: 'ship', id });
+  }
+
+  override buyGoods(key: ResourceKey): boolean {
+    if (!this.link) return super.buyGoods(key);
+    return this.send(super.buyGoods(key), { type: 'buy', goods: key });
   }
 
   override buildStation(index: number, station: IsletStation): boolean {
