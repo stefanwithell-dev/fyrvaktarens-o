@@ -281,7 +281,7 @@
 </section>
 
 <!-- Board controls -------------------------------------------------------- -->
-<div class="weapon-tools" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'weapons'">
+<div class="weapon-tools" [class.dock-covered]="!!openResource()" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'weapons'">
   @if (!aiming() && !replay() && (damagedCount() || usableWeapons().length)) {
     @let hurt = damagedCount();
     <button type="button" class="fold-toggle" [class.ready]="weaponReady()" [attr.aria-expanded]="phoneMenu() === 'weapons'" [attr.aria-label]="'Vapen och skador' + (hurt ? ', ' + hurt + (hurt === 1 ? ' skadad' : ' skadade') : '')" title="Vapen och skador"
