@@ -225,7 +225,9 @@ button:disabled { cursor: not-allowed; }
 .board-tools { position: absolute; z-index: 8; right: 16px; bottom: 210px; display: grid; justify-items: end; gap: 8px; transition: opacity 300ms ease; }
 /* The weapons lie in a row beside the round buttons, never in the dock's column. An open panel pushes them aside. */
 .weapon-tools { position: absolute; z-index: 7; right: 72px; bottom: 210px; max-width: calc(100% - 380px); display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; pointer-events: none; transition: opacity 300ms ease; }
-.weapon-tools > * { pointer-events: auto; }
+.weapon-row { display: contents; }
+.fold-toggle { display: none; }
+.weapon-tools button { pointer-events: auto; }
 .weapon-tools.panel-open { right: 386px; max-width: calc(100% - 690px); }
 .weapon-tool { min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 13px; font-weight: 700; opacity: 0.8; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
 .weapon-tool span { font-size: 17px; }
@@ -383,14 +385,9 @@ button:disabled { cursor: not-allowed; }
   .quest-step:not(.locked) ~ .quest-step { display: none; }
   .quest-head h2 { font-size: 16px; }
   .meter { grid-template-columns: 78px 1fr 46px; font-size: 10px; }
-  .dock { top: 192px; right: 8px; bottom: 190px; }
-  .dock-tabs button { width: 44px; height: 44px; }
-  .dock-tabs button small { display: none; }
-  .dock-panel { position: absolute; right: 52px; width: min(300px, calc(100vw - 76px)); max-height: 100%; }
+  .dock { --fold: 44px; top: 192px; right: 8px; bottom: 190px; }
   .board-tools { right: 8px; bottom: 176px; }
-  /* Under the folded quest, on the open water. An open quest or panel needs that space. */
-  .weapon-tools { top: 260px; right: auto; bottom: auto; left: 8px; max-width: 230px; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
-  .weapon-tools.panel-open, .weapon-tools.quest-open { display: none; }
+  .weapon-tools { --fold: 44px; top: 242px; right: 8px; }
   .hud-bottom { height: 170px; padding: 0 8px 8px; }
   .card-hand { --card-w: 84px; --fan-step: 3deg; --overlap: min(-16px, calc((100% - 24px - var(--n, 5) * var(--card-w)) / (var(--n, 5) - 1))); width: calc(100% - 100px); margin-right: auto; padding: 0 0 0 16px; margin-bottom: -10px; }
   .play-card { height: 122px; padding: 6px 6px 18px; transform-origin: 50% 300%; }
@@ -418,13 +415,6 @@ button:disabled { cursor: not-allowed; }
   .placement-banner span { display: none; }
   .intro-backdrop { padding-bottom: 180px; }
 }
-/* Short phones (or a tall address bar): the round buttons move out of the dock's column. */
-@media (max-width: 860px) and (max-height: 720px) {
-  .dock-tabs { gap: 4px; }
-  .dock-tabs button { width: 40px; height: 40px; }
-  .board-tools { right: 56px; bottom: 186px; grid-auto-flow: column; z-index: 4; }
-  .dock-open ~ .board-tools { display: none; }
-}
 /* Phones on their side: little height, so everything shrinks toward the edges. */
 @media (max-height: 520px) and (min-width: 600px) {
   .hud-top { grid-template-columns: auto 1fr auto; top: 6px; left: 8px; right: 8px; gap: 8px; }
@@ -440,15 +430,10 @@ button:disabled { cursor: not-allowed; }
   .quest { top: 66px; left: 8px; width: 200px; gap: 6px; }
   .quest-head h2 { font-size: 15px; }
   .quest-head, .quest-step { padding: 7px 10px; }
-  .dock { top: 66px; right: 8px; bottom: 112px; z-index: 12; }
-  .dock-tabs { gap: 4px; }
-  .dock-tabs button { width: 40px; height: min(40px, calc((100dvh - 174px) / 5)); }
-  .dock-tabs button small { display: none; }
-  .dock-panel { position: absolute; right: 48px; max-height: 100%; }
+  .dock { --fold: 38px; top: 67px; right: 8px; bottom: 8px; }
   .tile-card { display: none; }
-  .board-tools { right: 56px; bottom: 108px; grid-auto-flow: column; z-index: 4; }
-  .weapon-tools, .weapon-tools.quest-open { top: auto; right: 142px; bottom: 108px; left: auto; max-width: calc(100% - 360px); display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; }
-  .weapon-tools.panel-open, .dock-open ~ .board-tools { display: none; }
+  .board-tools { right: 10px; bottom: 90px; gap: 4px; }
+  .weapon-tools { --fold: 38px; top: 110px; right: 8px; }
   .hud-bottom { height: 104px; padding: 0 8px 6px; }
   .card-hand { --card-w: 72px; --overlap: -14px; --fan-step: 3deg; width: calc(100% - 210px); margin: 0 auto -8px 0; padding: 0; }
   .play-card { height: 94px; padding: 5px 5px 16px; transform-origin: 50% 320%; }
@@ -468,6 +453,32 @@ button:disabled { cursor: not-allowed; }
   .end-turn { width: 74px; height: 74px; font-size: 11px; }
   .placement-banner { top: 66px; }
   .placement-banner span { display: none; }
+}
+/* Phones either way up: the tabs and the weapons fold into one symbol each and open as a row to the left. */
+@media (max-width: 860px), (max-height: 520px) and (min-width: 600px) {
+  .fold-toggle { position: relative; width: var(--fold); height: var(--fold); display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--gold-hi); font-size: 19px; line-height: 1; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
+  .fold-toggle.alert::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 6px var(--gold); }
+  .fold-toggle.ready { border-color: #a6ff5c; background: #1f4a17; color: #e6ffd0; box-shadow: 0 0 16px rgba(120, 255, 70, 0.5); }
+  .hurt-count { position: absolute; top: -5px; left: -5px; min-width: 18px; height: 18px; display: grid; place-items: center; padding: 0 4px; border: 1px solid #ff8a66; border-radius: 999px; background: #a02c18; color: #fff; font: 700 12px 'Barlow Semi Condensed', sans-serif; }
+  .dock, .weapon-tools { z-index: 12; width: var(--fold); display: block; }
+  .weapon-tools { bottom: auto; max-width: none; }
+  .dock-tabs, .weapon-row { position: absolute; top: 0; right: calc(var(--fold) + 6px); display: none; grid-auto-flow: column; gap: 4px; }
+  .menu-open .dock-tabs, .menu-open .weapon-row { display: grid; }
+  .dock-tabs button, .weapon-tool { width: min(50px, calc((100vw - 82px) / 5)); height: var(--fold); min-height: 0; display: grid; place-items: center; align-content: center; gap: 2px; padding: 0; border-radius: 12px; font-size: 10px; line-height: 1; white-space: nowrap; opacity: 1; }
+  .weapon-tool { width: 54px; }
+  .dock-tabs button span, .weapon-tool span { font-size: 17px; line-height: 1; }
+  .dock-panel { position: absolute; top: calc(var(--fold) + 6px); right: 0; width: min(300px, calc(100vw - 16px)); max-height: calc(100% - var(--fold) - 6px); }
+  .weapon-tools.panel-open, .dock-open ~ .board-tools, .quest-tucked { display: none; }
+  /* The folded quest is a single line. */
+  .quest-folded { width: auto; }
+  .quest-folded .quest-head { width: auto; display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+  .quest-folded .quest-head h2 { margin: 0; font-size: 14px; }
+  .quest-folded .kicker { order: 2; font-size: 0; letter-spacing: 0; }
+  .quest-folded .fold { margin: 0; font-size: 11px; }
+}
+/* On its side a phone has no height to spare: the panel goes all the way down, left of the end-turn button. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .dock-panel { right: 84px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

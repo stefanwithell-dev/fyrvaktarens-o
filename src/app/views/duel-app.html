@@ -57,7 +57,7 @@
 @if (!titleOpen() && online.inMatch()) {<app-online-bar />}
 
 <!-- Left: quest tracker ------------------------------------------------------ -->
-<aside class="quest" [class.quest-folded]="!questOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Nästa steg">
+<aside class="quest" [class.quest-folded]="!questOpen()" [class.quest-tucked]="phoneMenu() === 'tabs' || dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Nästa steg">
   @if (nextStep(); as step) {
     <button type="button" class="quest-head" [attr.aria-expanded]="questOpen()" (click)="toggleQuest()" title="Visa eller dölj uppdraget"><span class="kicker">Uppdrag · etapp {{ player.goalIndex + 1 }} / 5<i class="fold" aria-hidden="true">{{ questOpen() ? '▴' : '▾' }}</i></span><h2>Fyrtorn nivå {{ step.level }}</h2></button>
     <ng-template #researchStep>
@@ -81,7 +81,8 @@
 </aside>
 
 <!-- Right: dock ---------------------------------------------------------------- -->
-<aside class="dock" [class.dock-open]="dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Matchpaneler">
+<aside class="dock" [class.dock-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'tabs' || dockOpen()" [class.hud-hidden]="titleOpen() || !!aiming()" aria-label="Matchpaneler">
+  <button type="button" class="fold-toggle" [class.alert]="canResearch() || incoming().length > 0" [attr.aria-expanded]="phoneMenu() === 'tabs' || dockOpen()" aria-label="Paneler" title="Paneler" (click)="togglePhoneMenu('tabs')"><span aria-hidden="true">{{ phoneMenu() === 'tabs' || dockOpen() ? '✕' : '☰' }}</span></button>
   <div class="dock-tabs" role="tablist">
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'goals'" [class.active]="dockOpen() && activeTab() === 'goals'" (click)="setTab('goals')" title="Etapper"><span>⚑</span><small>Etapper</small></button>
     <button type="button" role="tab" [attr.aria-selected]="dockOpen() && activeTab() === 'research'" [class.active]="dockOpen() && activeTab() === 'research'" [class.tab-alert]="canResearch()" (click)="setTab('research')" title="Forskning"><span>✧</span><small>Forskning</small></button>
@@ -269,17 +270,20 @@
 </section>
 
 <!-- Board controls -------------------------------------------------------- -->
-<div class="weapon-tools" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.quest-open]="questOpen()">
-  @if (!aiming() && !replay()) {
-    @if (damagedCount(); as count) {
-      <button class="weapon-tool hurt" type="button" title="Visa skadade byggnader" (click)="showDamaged()"><span aria-hidden="true">⚠</span>{{ count }} {{ count === 1 ? 'skadad' : 'skadade' }}</button>
-    }
-    @for (weapon of weapons; track weapon.key) {
-      @if (weaponInUse(weapon.key)) {
+<div class="weapon-tools" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'weapons'">
+  @if (!aiming() && !replay() && (damagedCount() || usableWeapons().length)) {
+    @let hurt = damagedCount();
+    <button type="button" class="fold-toggle" [class.ready]="weaponReady()" [attr.aria-expanded]="phoneMenu() === 'weapons'" [attr.aria-label]="'Vapen och skador' + (hurt ? ', ' + hurt + (hurt === 1 ? ' skadad' : ' skadade') : '')" title="Vapen och skador"
+      (click)="usableWeapons().length ? togglePhoneMenu('weapons') : showDamaged()"><span aria-hidden="true">{{ phoneMenu() === 'weapons' ? '✕' : usableWeapons().length ? '✹' : '⚠' }}</span>@if (hurt) {<b class="hurt-count" aria-hidden="true">{{ hurt }}</b>}</button>
+    <div class="weapon-row">
+      @if (hurt) {
+        <button class="weapon-tool hurt" type="button" title="Visa skadade byggnader" (click)="showDamaged()"><span aria-hidden="true">⚠</span>{{ hurt }} {{ hurt === 1 ? 'skadad' : 'skadade' }}</button>
+      }
+      @for (weapon of usableWeapons(); track weapon.key) {
         @let waiting = weaponReason(weapon.key);
         <button class="weapon-tool" type="button" [class.ready]="!waiting" [title]="waiting || weapon.note" [disabled]="state().phase !== 'player'" (click)="useWeapon(weapon.key)"><span aria-hidden="true">{{ weapon.icon }}</span>{{ weapon.label }}</button>
       }
-    }
+    </div>
   }
 </div>
 <div class="board-tools" [class.hud-hidden]="titleOpen()">

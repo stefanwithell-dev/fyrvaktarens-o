@@ -177,6 +177,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return !!contract && this.game.cpuSeats().some((id) => this.game.canAfford(contract.request, id));
   });
   readonly dockOpen = signal(false);
+  /** On phones the panel tabs and the weapons are folded behind one button each, so the board stays visible. */
+  readonly phoneMenu = signal<'tabs' | 'weapons' | null>(null);
   // On small screens the quest tracker starts folded so the board stays visible.
   readonly questOpen = signal(typeof window === 'undefined' || (window.innerWidth > 860 && window.innerHeight > 560));
   readonly banner = signal<PhaseBanner | null>(null);
@@ -356,6 +358,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void { this.scene.dispose(); this.diceRoller?.dispose(); }
   chooseTile(row: number, column: number): void {
+    this.phoneMenu.set(null);
     this.selectedTile.set({ row, column });
     const weapon = this.aiming();
     if (weapon) {
@@ -416,8 +419,16 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const { row, column } = this.selectedTile();
     this.scene.showScaffold(on && this.game.canUpgradeAt(row, column) ? { row, column } : null);
   }
-  toggleQuest(): void { this.questOpen.update((open) => !open); }
+  toggleQuest(): void { this.questOpen.update((open) => !open); this.phoneMenu.set(null); }
+  /** Only phones show the two buttons that call this. The tabs button also closes an open panel. */
+  togglePhoneMenu(menu: 'tabs' | 'weapons'): void {
+    const open = this.phoneMenu() === menu || (menu === 'tabs' && this.dockOpen());
+    this.dockOpen.set(false);
+    this.questOpen.set(false);
+    this.phoneMenu.set(open ? null : menu);
+  }
   setTab(tab: PanelTab): void {
+    this.phoneMenu.set(null);
     if (this.activeTab() === tab && this.dockOpen()) this.dockOpen.set(false);
     else {
       this.activeTab.set(tab);
@@ -909,6 +920,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const next = damaged[(current + 1) % damaged.length];
     this.selectedCardIndex.set(null);
     this.dockOpen.set(false);
+    this.phoneMenu.set(null);
     this.selectedTile.set({ row: next.row, column: next.column });
     this.tileSheetOpen.set(true);
   }
@@ -990,6 +1002,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return this.rivals().some((rival) => state.players[rival.id]?.techs.mirror_shield)
       ? 'Det finns inget att sikta på just nu.' : 'Motståndarna är fredade tills de har forskat Spegelsköld.';
   }
+  readonly usableWeapons = computed(() => { this.state(); return this.weapons.filter((weapon) => this.weaponInUse(weapon.key)); });
+  readonly weaponReady = computed(() => this.usableWeapons().some((weapon) => !this.weaponReason(weapon.key)));
   /** The weapon button on the board: starts aiming, or says what is missing. */
   useWeapon(weapon: DuelWeapon): void {
     const reason = this.weaponReason(weapon);
@@ -1015,6 +1029,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.tileSheetOpen.set(false);
     // On a phone the panel covers the board you are about to aim at.
     this.dockOpen.set(false);
+    this.phoneMenu.set(null);
     this.aiming.set(weapon);
     this.aimTarget.set(at);
     this.aimNote.set('');
