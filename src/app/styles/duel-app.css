@@ -223,6 +223,10 @@ button:disabled { cursor: not-allowed; }
 
 /* Board tools, placement banner, hover preview ------------------------------- */
 .board-tools { position: absolute; z-index: 8; right: 16px; bottom: 210px; display: grid; justify-items: end; gap: 8px; transition: opacity 300ms ease; }
+/* The weapons lie in a row beside the round buttons, never in the dock's column. An open panel pushes them aside. */
+.weapon-tools { position: absolute; z-index: 7; right: 72px; bottom: 210px; max-width: calc(100% - 380px); display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; pointer-events: none; transition: opacity 300ms ease; }
+.weapon-tools > * { pointer-events: auto; }
+.weapon-tools.panel-open { right: 386px; max-width: calc(100% - 690px); }
 .weapon-tool { min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 13px; font-weight: 700; opacity: 0.8; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
 .weapon-tool span { font-size: 17px; }
 .weapon-tool.ready { border-color: #a6ff5c; background: #1f4a17; color: #e6ffd0; opacity: 1; box-shadow: 0 0 22px rgba(120, 255, 70, 0.55); }
@@ -357,6 +361,11 @@ button:disabled { cursor: not-allowed; }
   .dock-panel { width: 260px; }
   .rival { display: none; }
 }
+/* Low windows: smaller tabs, so the dock ends above the round buttons. */
+@media (max-height: 720px) and (min-width: 861px) {
+  .dock-tabs { gap: 4px; }
+  .dock-tabs button { height: 44px; }
+}
 @media (max-width: 860px) {
   .hud-top { grid-template-columns: auto auto; top: 8px; left: 8px; right: 8px; gap: 8px; }
   .resource-bar { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-self: stretch; }
@@ -374,11 +383,14 @@ button:disabled { cursor: not-allowed; }
   .quest-step:not(.locked) ~ .quest-step { display: none; }
   .quest-head h2 { font-size: 16px; }
   .meter { grid-template-columns: 78px 1fr 46px; font-size: 10px; }
-  .dock { top: 192px; right: 8px; bottom: 180px; }
+  .dock { top: 192px; right: 8px; bottom: 190px; }
   .dock-tabs button { width: 44px; height: 44px; }
   .dock-tabs button small { display: none; }
   .dock-panel { position: absolute; right: 52px; width: min(300px, calc(100vw - 76px)); max-height: 100%; }
   .board-tools { right: 8px; bottom: 176px; }
+  /* Under the folded quest, on the open water. An open quest or panel needs that space. */
+  .weapon-tools { top: 260px; right: auto; bottom: auto; left: 8px; max-width: 230px; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .weapon-tools.panel-open, .weapon-tools.quest-open { display: none; }
   .hud-bottom { height: 170px; padding: 0 8px 8px; }
   .card-hand { --card-w: 84px; --fan-step: 3deg; --overlap: min(-16px, calc((100% - 24px - var(--n, 5) * var(--card-w)) / (var(--n, 5) - 1))); width: calc(100% - 100px); margin-right: auto; padding: 0 0 0 16px; margin-bottom: -10px; }
   .play-card { height: 122px; padding: 6px 6px 18px; transform-origin: 50% 300%; }
@@ -387,6 +399,9 @@ button:disabled { cursor: not-allowed; }
   .card-art { width: 40px; height: 40px; font-size: 20px; }
   .card-name { font-size: 12px; }
   .card-terrain { display: none; }
+  /* Three materials take two rows; both must end above the site count. */
+  .hud-bottom .card-art { width: 32px; height: 32px; margin-top: -6px; font-size: 17px; }
+  .card-cost { --icon: 11px; line-height: 11px; }
   .tile-card { display: none; }
   .tile-card.sheet-open:not(.hud-hidden) { display: block; z-index: 20; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62vh; overflow-y: auto; padding-top: 14px; animation: rise-in 220ms ease-out; }
   .sheet-close { display: grid; }
@@ -403,13 +418,20 @@ button:disabled { cursor: not-allowed; }
   .placement-banner span { display: none; }
   .intro-backdrop { padding-bottom: 180px; }
 }
+/* Short phones (or a tall address bar): the round buttons move out of the dock's column. */
+@media (max-width: 860px) and (max-height: 720px) {
+  .dock-tabs { gap: 4px; }
+  .dock-tabs button { width: 40px; height: 40px; }
+  .board-tools { right: 56px; bottom: 186px; grid-auto-flow: column; z-index: 4; }
+  .dock-open ~ .board-tools { display: none; }
+}
 /* Phones on their side: little height, so everything shrinks toward the edges. */
 @media (max-height: 520px) and (min-width: 600px) {
-  .hud-top { top: 6px; left: 8px; right: 8px; gap: 8px; }
+  .hud-top { grid-template-columns: auto 1fr auto; top: 6px; left: 8px; right: 8px; gap: 8px; }
   .crest-copy > span, .day-dial, .rival { display: none; }
   .crest { padding: 4px 10px 4px 4px; }
   .crest-mark { width: 32px; height: 32px; font-size: 16px; }
-  .resource-bar { grid-template-columns: repeat(6, minmax(0, 104px)); gap: 2px; padding: 3px; }
+  .resource-bar { grid-column: auto; grid-row: auto; justify-self: center; grid-template-columns: repeat(6, minmax(0, 104px)); gap: 2px; padding: 3px; }
   .res { --icon: 18px; gap: 4px; padding: 2px 5px 5px; }
   .res-copy { display: flex; align-items: baseline; gap: 5px; }
   .res-amount { font-size: 14px; }
@@ -418,13 +440,15 @@ button:disabled { cursor: not-allowed; }
   .quest { top: 66px; left: 8px; width: 200px; gap: 6px; }
   .quest-head h2 { font-size: 15px; }
   .quest-head, .quest-step { padding: 7px 10px; }
-  .dock { top: 66px; right: 8px; bottom: 112px; }
+  .dock { top: 66px; right: 8px; bottom: 112px; z-index: 12; }
   .dock-tabs { gap: 4px; }
-  .dock-tabs button { width: 40px; height: 40px; }
+  .dock-tabs button { width: 40px; height: min(40px, calc((100dvh - 174px) / 5)); }
   .dock-tabs button small { display: none; }
   .dock-panel { position: absolute; right: 48px; max-height: 100%; }
   .tile-card { display: none; }
   .board-tools { right: 56px; bottom: 108px; grid-auto-flow: column; z-index: 4; }
+  .weapon-tools, .weapon-tools.quest-open { top: auto; right: 142px; bottom: 108px; left: auto; max-width: calc(100% - 360px); display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; }
+  .weapon-tools.panel-open, .dock-open ~ .board-tools { display: none; }
   .hud-bottom { height: 104px; padding: 0 8px 6px; }
   .card-hand { --card-w: 72px; --overlap: -14px; --fan-step: 3deg; width: calc(100% - 210px); margin: 0 auto -8px 0; padding: 0; }
   .play-card { height: 94px; padding: 5px 5px 16px; transform-origin: 50% 320%; }
@@ -439,7 +463,7 @@ button:disabled { cursor: not-allowed; }
   .discard-hand { --card-w: 88px; margin-top: 30px; }
   .discard-hand .play-card { height: 112px; }
   .discard-copy p { display: none; }
-  .turn-box { right: 8px; bottom: 6px; gap: 6px; }
+  .turn-box { right: 8px; bottom: 6px; flex-direction: row; gap: 6px; }
   .turn-box .btn { display: none; }
   .end-turn { width: 74px; height: 74px; font-size: 11px; }
   .placement-banner { top: 66px; }

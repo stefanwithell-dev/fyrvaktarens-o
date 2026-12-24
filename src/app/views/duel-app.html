@@ -269,7 +269,7 @@
 </section>
 
 <!-- Board controls -------------------------------------------------------- -->
-<div class="board-tools" [class.hud-hidden]="titleOpen()">
+<div class="weapon-tools" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.quest-open]="questOpen()">
   @if (!aiming() && !replay()) {
     @if (damagedCount(); as count) {
       <button class="weapon-tool hurt" type="button" title="Visa skadade byggnader" (click)="showDamaged()"><span aria-hidden="true">⚠</span>{{ count }} {{ count === 1 ? 'skadad' : 'skadade' }}</button>
@@ -281,6 +281,8 @@
       }
     }
   }
+</div>
+<div class="board-tools" [class.hud-hidden]="titleOpen()">
   <button class="round-icon" type="button" title="Återställ kameravy" aria-label="Återställ kameravy" (click)="resetView()">⌖</button>
   <button class="round-icon" type="button" [class.lit]="lightVisible()" (click)="cycleLightMode()" [title]="lightModeLabel() + ' (L)'" [attr.aria-label]="lightModeLabel()">☼</button>
 </div>
