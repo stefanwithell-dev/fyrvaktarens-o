@@ -270,7 +270,7 @@ describe('DuelGameService', () => {
     expect(game.unlockTech(TECH_CHAIN[4])).toBe(true);
   });
 
-  it('gives an extra action at dawn with the coffee machine, and keeps storms off with the storm catcher', () => {
+  it('gives an extra action every round with the coffee machine, and keeps storms off with the storm catcher', () => {
     game.state.update((state) => {
       state.turnNumber = 3;
       state.cycleStep = 6;
@@ -284,7 +284,21 @@ describe('DuelGameService', () => {
     expect(game.state().cycleStep).toBe(1);
     expect(game.player.actionsRemaining).toBe(4);
     game.endTurn();
+    expect(game.state().cycleStep).toBe(2);
+    expect(game.player.actionsRemaining).toBe(4);
+  });
+
+  it('serves the first extra action as soon as the coffee machine is researched, and undo takes it back', () => {
+    game.state.update((state) => {
+      state.players.player.techs = Object.fromEntries(TECH_CHAIN.slice(0, TECH_CHAIN.indexOf('coffee_machine')).map((tech) => [tech, true]));
+      state.players.player.resources = { ...state.players.player.resources, science: 200, steel: 200 };
+      return state;
+    });
+    expect(game.unlockTech('coffee_machine')).toBe(true);
+    expect(game.player.actionsRemaining).toBe(4);
+    game.undo();
     expect(game.player.actionsRemaining).toBe(3);
+    expect(game.player.techs.coffee_machine).toBeFalsy();
   });
 
   it('fills in the skipped steps of a match saved before research became a chain', () => {

@@ -194,7 +194,7 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   storm_catcher: { act: 2, name: 'Stormfångare', description: 'Fångar blixten i en flaska. Stormen skadar inte längre dina byggnader. Låser också upp Dimma på flaska, som släcker en motståndares laser en natt.', cost: { science: 34, glass: 8, steel: 4 } },
   mirror_shield: { act: 2, name: 'Spegelsköld', description: 'Låser upp Spegelsköld, som stoppar laserstrålar. Från och med nu kan andra också sikta på dig, och från dygn 5 kan de det ändå.', cost: { science: 36, glass: 8, steel: 4 } },
   bomb_net: { act: 2, name: 'Bomnät', description: 'Låter dig montera nät på dina hamnar. Ett nät stoppar en bomb.', cost: { science: 39, planks: 11, steel: 6 } },
-  coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje gryning och låser upp Fyrtorn nivå 5.', cost: { science: 41, steel: 11 } },
+  coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje runda, med start direkt, och låser upp Fyrtorn nivå 5.', cost: { science: 41, steel: 11 } },
   beacon_laser: { act: 3, name: 'Fyrlaser', description: 'I skymning och natt kan fyren skjuta på motståndares byggnader, från fyrnivå 6 även på dagen. Första träffen skadar, andra förstör.', cost: { science: 42, glass: 10, chemicals: 3 } },
   bomb_ship: { act: 3, name: 'Bombskepp', description: 'Skicka skepp med bomber mot hamnar, broar och byggnader vid kusten. Kräver egen hamn.', cost: { science: 45, planks: 14, chemicals: 8 } },
   shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 48, glass: 21, steel: 17 } },
