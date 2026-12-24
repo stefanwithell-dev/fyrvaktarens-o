@@ -2,7 +2,8 @@ import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
-  BREAD_UPKEEP, FIXTURES, FOG_EVERY, FOOD_CHAIN, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, breadUpkeep, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, renovationCost, researchAct, scaleAmounts,
+  BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
+  FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, renovationCost, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -161,9 +162,6 @@ export class DuelRules {
   breadNeed(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
     return breadUpkeep(this.workerCount(state, owner));
   }
-
-  /** How many buildings eat bread. */
-  eaterCount(owner: DuelPlayerId = this.actor): number { return this.workerCount(this.state(), owner); }
 
   /** Everything one night round asks for: the bread of every round, and wood for light and heat. */
   nightUpkeep(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): ResourceAmounts {

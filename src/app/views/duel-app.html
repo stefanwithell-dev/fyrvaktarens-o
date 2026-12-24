@@ -35,7 +35,7 @@
         <app-resource-icon [key]="key" />
         <div><strong>{{ resourceName(key) }}</strong>
           @if (savingGoals().get(key); as goal) {<p>Sparas till @for (use of goal.uses; track use.label; let last = $last) {<b>{{ use.label }}</b> ({{ use.need }}){{ last ? '.' : ' och ' }}}</p>} @else {<p>Behövs inte till nästa forskning eller fyrnivå.</p>}
-          @if (key === 'bread') {<p>{{ breadNote() }}</p>@if (hungry()) {<p class="hungry-note">Brödet räcker inte den här rundan. Allt utom åkrar, kvarnar och bagerier går på halvfart.</p>}}
+          @if (key === 'bread') {<p>{{ breadNote }}</p>@if (hungry()) {<p class="hungry-note">Brödet räcker inte nu. Allt utom åkrar, kvarnar och bagerier går på halvfart.</p>}}
           <p class="muted">Kommer från @for (source of sourcesOf(key); track source.name; let last = $last) {{{ source.name }}{{ source.from ? ' (' + source.from + ')' : '' }}{{ last ? '.' : ', ' }}}</p></div>
         <button type="button" class="round-icon" aria-label="Stäng" (click)="openResource.set(null)">✕</button>
       </div>

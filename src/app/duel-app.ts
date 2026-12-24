@@ -110,15 +110,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly upkeep = computed(() => { this.state(); return this.game.nightUpkeep(); });
   /** True when the store holds too little bread for this round, so most buildings will slow down. */
   readonly hungry = computed(() => this.state().players.player.resources.bread < (this.upkeep().bread ?? 0));
-  /** What the buildings eat, for the details under the bread. */
-  readonly breadNote = computed(() => {
-    const { freeBuildings, perBuilding } = BREAD_UPKEEP;
-    this.state();
-    const count = this.game.eaterCount();
-    const need = this.upkeep().bread ?? 0;
-    if (!need) return `Dina ${freeBuildings} första byggnader äter inget. Sedan äter varje ny byggnad ${perBuilding} bröd per runda.`;
-    return `Dina ${count} byggnader äter ${need} bröd per runda. Varje ny byggnad äter ${perBuilding} till.`;
-  });
+  /** The rule for what buildings eat, for the details under the bread. */
+  readonly breadNote = `Öns ${BREAD_UPKEEP.freeBuildings} första byggnader äter inget. Sedan äter varje ny byggnad ${BREAD_UPKEEP.perBuilding} bröd per runda.`;
   /** What you are saving for, per material: the food this round, the next research and the next lighthouse level together. */
   readonly savingGoals = computed(() => {
     const goals = new Map<ResourceKey, SavingGoal>();
@@ -133,7 +126,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const research = this.nextResearch();
     const step = this.nextStep();
     const { bread } = this.upkeep();
-    if (bread) add('Mat åt byggnaderna', [{ key: 'bread', have: this.state().players.player.resources.bread, need: bread }]);
+    if (bread) add('Rundans mat åt byggnaderna', [{ key: 'bread', have: this.state().players.player.resources.bread, need: bread }]);
     if (research) add(DUEL_TECHS[research.key].name, research.cost);
     if (step) add(`Fyrtorn nivå ${step.level}`, step.upgradeCost);
     return goals;
