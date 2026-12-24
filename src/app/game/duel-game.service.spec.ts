@@ -57,7 +57,7 @@ describe('DuelGameService', () => {
     });
     expect(game.isWorkingAtNight(5, 2)).toBe(true);
     expect(game.isWorkingAtNight(0, 0)).toBe(false);
-    game.state.update((state) => { state.players.player.resources.bread = 0; return { ...state }; });
+    game.state.update((state) => { state.players.player.resources.wood = 0; return { ...state }; });
     expect(game.isWorkingAtNight(5, 2)).toBe(false);
   });
 
@@ -347,7 +347,7 @@ describe('DuelGameService', () => {
   });
 
   it('scales night upkeep with the number of working buildings', () => {
-    expect(game.nightUpkeep()).toEqual({ bread: 1, wood: 1 });
+    expect(game.nightUpkeep()).toEqual({ wood: 1 });
     game.state.update((state) => {
       for (let row = 0; row < 8; row += 1) {
         state.grid[row][0].building = { type: 'woodcutter', level: 1 };
@@ -356,6 +356,30 @@ describe('DuelGameService', () => {
       return state;
     });
     expect(game.nightUpkeep()).toEqual({ bread: 3, wood: 2 });
+  });
+
+  it('feeds every building after the fifth one bread a round, and slows all but the food chain without it', () => {
+    const settle = (bread: number) => {
+      game.startNewMatch('normal');
+      game.state.update((state) => {
+        for (let row = 0; row < 8; row += 1) {
+          state.grid[row][0].building = { type: row === 0 ? 'wheat_farm' : 'woodcutter', level: 1 };
+          state.grid[row][0].owner = 'player';
+        }
+        state.players.player.resources.bread = bread;
+        return { ...state };
+      });
+      return game.forecast();
+    };
+    const fed = settle(20);
+    expect(game.breadNeed()).toBe(3);
+    // The cottage bakes one of the three loaves.
+    expect(fed.bread).toBe(-2);
+    expect(fed.wood).toBe(7 * 9 + 2);
+    const hungry = settle(2);
+    expect(hungry.bread).toBe(-1);
+    expect(hungry.wood).toBe(7 * 4.5 + 2);
+    expect(hungry.grain).toBe(fed.grain);
   });
 
   it('lets the Natt 2 storm damage unlit buildings from dygn 3 and repairs them for resources without an action', () => {

@@ -77,7 +77,7 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.2, crowdProduction: { 3: 1.1, 4: 1.05 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.1, crowdProduction: { 3: 1.1, 4: 1.05 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
   normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
@@ -161,6 +161,14 @@ export const NIGHT_FOCUS: DuelBuildingType[] = ['library', 'smithy', 'bakery', '
 export const DIGGERS: DuelBuildingType[] = ['quarry', 'iron_mine'];
 /** Buildings a windmill right beside them helps. */
 export const MILL_FED: DuelBuildingType[] = ['wheat_farm', 'bakery'];
+
+/** Buildings that never need upkeep, never get storm damage and cannot be demolished. */
+export const FIXTURES: DuelBuildingType[] = ['lighthouse', 'cottage', 'bridge'];
+/** What an island eats: the first buildings manage on their own, after that each one eats this much bread every round. Without enough, output drops. */
+export const BREAD_UPKEEP = { freeBuildings: 5, perBuilding: 1, hungryOutput: 0.5 };
+export const breadUpkeep = (buildings: number): number => Math.max(0, buildings - BREAD_UPKEEP.freeBuildings) * BREAD_UPKEEP.perBuilding;
+/** Buildings that work at full speed even when the bread runs out, so an island can always feed itself again. */
+export const FOOD_CHAIN: DuelBuildingType[] = ['wheat_farm', 'windmill', 'bakery'];
 
 /** Cost of rebuilding anything but the lighthouse from this level to the next. */
 export const renovationCost = (level: number): ResourceAmounts =>

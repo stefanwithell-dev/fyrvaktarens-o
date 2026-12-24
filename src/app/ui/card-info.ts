@@ -1,5 +1,5 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, input, output, viewChild } from '@angular/core';
-import { DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, buildingForm, renovationCost } from '../game/duel-data';
+import { BREAD_UPKEEP, DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, FIXTURES, FOOD_CHAIN, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, buildingForm, renovationCost } from '../game/duel-data';
 import { DuelBuildingType, DuelTechs } from '../game/duel.models';
 import { RESOURCES, TERRAINS } from '../game/game-data';
 import { ResourceAmounts, ResourceKey } from '../game/game.models';
@@ -25,6 +25,8 @@ export function cardTips(type: DuelBuildingType, techs: DuelTechs): string[] {
   if (type === 'alchemy_tower') tips.push('Lyser upp rutorna närmast runt om, även snett, så att de arbetar på natten.');
   if (type === 'bridge') tips.push('Behöver en smedja och en egen byggnad vid kanalens strand. Holmarna går inte att bygga över.');
   if (NIGHT_FOCUS.includes(type)) tips.push(`Ger ${percent(OUTPUT_BONUS.nightFocus)} mer på natten om den står i ljuset.`);
+  if (!FIXTURES.includes(type)) tips.push(`Äter ${BREAD_UPKEEP.perBuilding} bröd per runda. Bara öns ${BREAD_UPKEEP.freeBuildings} första byggnader äter inget.`);
+  if (FOOD_CHAIN.includes(type)) tips.push('Arbetar för fullt även när brödet är slut.');
   return tips;
 }
 
