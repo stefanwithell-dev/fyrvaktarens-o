@@ -172,6 +172,8 @@ export class IslandSceneService {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.2, 0.2);
     this.controls.enableDamping = true;
+    // Dragging with the left button moves the view and the right button turns it. Touch is unaffected.
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.minDistance = 11;
     this.controls.maxDistance = 30;
     this.controls.maxPolarAngle = Math.PI * 0.48;
