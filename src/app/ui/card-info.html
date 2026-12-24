@@ -1,0 +1,37 @@
+<div class="backdrop" (click)="closed.emit()" aria-hidden="true"></div>
+<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="card-info-title">
+  <header>
+    <span class="seal" aria-hidden="true">{{ symbol() }}</span>
+    <h2 id="card-info-title">{{ definition().name }}</h2>
+    <button #closeButton class="close" type="button" (click)="closed.emit()" aria-label="Stäng">✕</button>
+  </header>
+  <div class="body">
+    <p>{{ definition().description }}</p>
+    @if (lockedBy(); as tech) {<p class="locked">Kräver forskningen {{ tech }}.</p>}
+
+    <dl>
+      <dt>Kostar</dt>
+      <dd><app-cost [cost]="definition().cost" [have]="resources()" /> + 1 handling</dd>
+      <dt>Byggs på</dt>
+      <dd>{{ terrains() }}@if (type() !== 'bridge') {, rakt intill något du äger}. <span class="sites" [class.none]="!sites()">{{ sites() ? sites() + (sites() === 1 ? ' ledig plats' : ' lediga platser') + ' nu' : 'Ingen ledig plats nu' }}</span></dd>
+    </dl>
+
+    @if (tips().length) {
+      <h3>Bra att veta</h3>
+      <ul class="tips">@for (tip of tips(); track tip) {<li>{{ tip }}</li>}</ul>
+    }
+
+    <h3>{{ levels().length > 1 ? 'Per runda, och vad den kan byggas om till' : 'Per runda' }}</h3>
+    <ol class="levels">
+      @for (form of levels(); track form.level) {
+        <li>
+          <strong>{{ form.name }}@if (levels().length > 1) {<small>Nivå {{ form.level }}</small>}</strong>
+          @if (form.level > 1) {<p>{{ form.description }}</p>}
+          @if (form.makes.length) {<div class="makes">@for (item of form.makes; track item.key) {<span><app-resource-icon [key]="item.key" />+{{ item.amount }} {{ item.name }}</span>}</div>}
+          @if (form.consumes; as used) {<div class="uses">Förbrukar <app-cost [cost]="used" /></div>}
+          @if (form.cost; as cost) {<div class="rebuild">Ombyggnad <app-cost [cost]="cost" [have]="resources()" /> + 1 handling</div>}
+        </li>
+      }
+    </ol>
+  </div>
+</section>

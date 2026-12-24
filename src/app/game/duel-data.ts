@@ -153,6 +153,19 @@ export function buildingForm(type: DuelBuildingType, level: number): BuildingFor
   return { name, description, produces: scaleAmounts(produces, growth), consumes: consumes && scaleAmounts(consumes, growth) };
 }
 
+/** What multiplies a building's output. The rules and the info on the cards both read these. */
+export const OUTPUT_BONUS = { nightFocus: 1.25, deepVeins: 1.35, ironVein: 1.3, windmill: 1.25 };
+/** Buildings that work harder at night, in the light. */
+export const NIGHT_FOCUS: DuelBuildingType[] = ['library', 'smithy', 'bakery', 'cottage'];
+/** Buildings that dig: an iron vein and the research on deep veins both help them. */
+export const DIGGERS: DuelBuildingType[] = ['quarry', 'iron_mine'];
+/** Buildings a windmill right beside them helps. */
+export const MILL_FED: DuelBuildingType[] = ['wheat_farm', 'bakery'];
+
+/** Cost of rebuilding anything but the lighthouse from this level to the next. */
+export const renovationCost = (level: number): ResourceAmounts =>
+  (level >= 2 ? { wood: 16, stone: 16, planks: 6, tools: 2 } : { wood: 12, stone: 8 });
+
 export function scaleAmounts(amounts: ResourceAmounts, multiplier: number): ResourceAmounts {
   return Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][]).map(([key, amount]) => [key, amount * multiplier])) as ResourceAmounts;
 }
