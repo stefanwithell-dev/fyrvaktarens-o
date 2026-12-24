@@ -496,7 +496,13 @@ button:disabled { cursor: not-allowed; }
 .trade-locked { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); font-size: 13px; line-height: 1.4; }
 .trade-locked span { font-size: 22px; opacity: 0.6; }
 .row-card.ship.locked { opacity: 0.5; }
-.dock-tabs button.tab-locked span { opacity: 0.45; }
+.market { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.market button { --icon: 24px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 8px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; background: rgba(255, 255, 255, 0.04); color: var(--text); text-align: left; cursor: pointer; }
+.market button:hover:not(:disabled) { border-color: var(--gold); }
+.market button:disabled { opacity: 0.45; cursor: default; }
+.market b { display: block; font: 700 13px 'Barlow Semi Condensed', sans-serif; }
+.market small { --icon: 14px; display: flex; align-items: center; gap: 3px; color: var(--gold-hi); font-size: 12px; font-variant-numeric: tabular-nums; }
+.market-buy { --icon: 16px; display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; }
 .row-card.royal { border-color: var(--gold); background: rgba(226, 182, 96, 0.1); }
 .row-card.islet.mine { border-color: var(--you); }
 .row-card.islet.theirs { border-color: var(--foe); }
@@ -519,3 +525,5 @@ button:disabled { cursor: not-allowed; }
 
 .crest-night { display: block; margin-top: 4px; padding: 0; border: 0; background: none; color: #ffe7a8; font: 700 12px 'Barlow Semi Condensed', sans-serif; text-align: left; cursor: pointer; }
 .crest-night.alert { color: #a9c2ff; }
+/* The info about a material needs its own close button, which sits where the menu does. */
+@media (max-width: 860px) and (orientation: portrait) { .dock-covered { visibility: hidden; } }

@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, renovationCost, researchAct, scaleAmounts,
+  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, marketPrice, renovationCost, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -986,6 +986,39 @@ export class DuelRules {
     this.commit(state, before);
   }
 
+  /** What one lot of a good costs the owner on the black market right now, in coins. */
+  marketPrice(key: ResourceKey, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
+    return marketPrice(key, this.seat(state, owner).marketBuys ?? 0);
+  }
+
+  /** Why the owner cannot buy a good right now, or '' when they can. */
+  marketBlocker(key: ResourceKey, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
+    if (!BLACK_MARKET[key]) return 'Varan finns inte på svarta marknaden.';
+    const coins = this.marketPrice(key, owner, state);
+    return this.hasFunds(this.seat(state, owner), { coins }) ? '' : `Kräver ${this.formatCost({ coins })}.`;
+  }
+
+  /** Buys one lot for coins. It takes no action and needs no harbour, but every purchase raises the price of the next. */
+  buyGoods(key: ResourceKey): boolean {
+    const before = JSON.stringify(this.state());
+    const state = this.state();
+    if (state.phase !== 'player') return false;
+    const blocker = this.marketBlocker(key, this.actor, state);
+    if (blocker) return this.fail(blocker);
+    const price = this.marketPrice(key, this.actor, state);
+    this.buyFor(state, key, this.actor);
+    this.status.set(`Du köpte ${this.formatCost({ [key]: BLACK_MARKET[key]!.amount })} för ${this.formatCost({ coins: price })}. Priserna steg.`);
+    this.commit(state, before);
+    return true;
+  }
+
+  private buyFor(state: DuelGameState, key: ResourceKey, owner: DuelPlayerId): void {
+    const player = this.seat(state, owner);
+    this.pay(player, { coins: this.marketPrice(key, owner, state) });
+    player.resources[key] += BLACK_MARKET[key]!.amount;
+    player.marketBuys = (player.marketBuys ?? 0) + 1;
+  }
+
   /** Reward the player would get from a ship right now, including harbour and navigation bonuses. */
   shipReward(ship: ShipOrder, owner: DuelPlayerId = this.actor): ResourceAmounts {
     return this.shipRewardIn(this.state(), ship, owner);
@@ -1749,6 +1782,7 @@ export class DuelRules {
     }
     this.repairForAi(state, cpuId);
     this.netsForAi(state, cpuId);
+    this.breadForAi(state, cpuId);
     const discards = this.aiDiscards(state, cpuId);
     if (discards.length) {
       const discardSet = new Set(discards);
@@ -1761,8 +1795,48 @@ export class DuelRules {
     return tempo;
   }
 
+  /**
+   * Buys all that is missing for a cost, when the coins cover it and still leave the reserve.
+   * Buys nothing when that would not be enough.
+   */
+  private buyMissing(state: DuelGameState, owner: DuelPlayerId, cost: ResourceAmounts, reserve: number): void {
+    const player = this.seat(state, owner);
+    const lots: ResourceKey[] = [];
+    for (const [key, amount] of Object.entries(cost) as [ResourceKey, number][]) {
+      const short = amount - player.resources[key];
+      if (short <= 0) continue;
+      const lot = BLACK_MARKET[key];
+      if (!lot) return;
+      for (let count = Math.ceil(short / lot.amount); count > 0; count -= 1) lots.push(key);
+    }
+    const bought = player.marketBuys ?? 0;
+    const total = lots.reduce((sum, key, index) => sum + marketPrice(key, bought + index), 0);
+    if (!lots.length || player.resources.coins < total + Math.max(reserve, cost.coins ?? 0)) return;
+    for (const key of lots) this.buyFor(state, key, owner);
+    if (this.isHuman(state, owner)) return;
+    const goods = Object.fromEntries([...new Set(lots)].map((key) => [key, lots.filter((lot) => lot === key).length * BLACK_MARKET[key]!.amount])) as ResourceAmounts;
+    this.logCpu(state, `Köpte ${this.formatCost(goods)} på svarta marknaden.`, undefined, owner as DuelCpuId);
+  }
+
+  /** The computer shops for the last goods to the next lighthouse level, or else to the next research. */
+  private marketForAi(state: DuelGameState, owner: DuelPlayerId): void {
+    const player = this.seat(state, owner);
+    const level = this.lighthouseLevel(state, owner);
+    const upgrade = LIGHTHOUSE_UPGRADE_COSTS[level + 1];
+    const tech = LIGHTHOUSE_UPGRADE_TECHS[level + 1];
+    if (upgrade && (!tech || player.techs[tech])) this.buyMissing(state, owner, upgrade, 0);
+    const next = this.nextTech(player);
+    if (next) this.buyMissing(state, owner, DUEL_TECHS[next].cost, upgrade?.coins ?? 0);
+  }
+
+  /** Buys the bread this round's meal is short of, with coins the next lighthouse level can spare. */
+  private breadForAi(state: DuelGameState, owner: DuelPlayerId): void {
+    this.buyMissing(state, owner, { bread: this.breadNeed(owner, state) }, LIGHTHOUSE_UPGRADE_COSTS[this.lighthouseLevel(state, owner) + 1]?.coins ?? 0);
+  }
+
   private repairForAi(state: DuelGameState, owner: DuelPlayerId): void {
     const player = this.seat(state, owner);
+    if (this.lighthouseOf(state, owner)?.building?.wounds) this.buyMissing(state, owner, MEND_COST, 0);
     while (!this.mendBlocker(owner, state)) {
       this.mendFor(state, owner);
       if (!this.isHuman(state, owner)) this.logCpu(state, 'Lagade fyren, ett hjärta tillbaka.', this.lighthouseOf(state, owner), owner as DuelCpuId);
@@ -1988,6 +2062,7 @@ export class DuelRules {
   private takeAiAction(state: DuelGameState, owner: DuelPlayerId): boolean {
     const player = this.seat(state, owner);
     if (player.actionsRemaining < 1) return false;
+    this.marketForAi(state, owner);
     const moves: AiMove[] = [];
     const needs = this.resourceNeeds(state, owner);
     const level = this.lighthouseLevel(state, owner);

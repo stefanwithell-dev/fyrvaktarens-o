@@ -35,6 +35,8 @@ export interface DuelPlayer {
   hand: GameCard[];
   ships: ShipOrder[];
   shipsFulfilled: number;
+  /** Purchases on the black market. Each one raises the price of the next. */
+  marketBuys?: number;
   goalIndex: number;
   actionsRemaining: number;
   /** The round of the latest laser shot: the beam needs a round to charge. */

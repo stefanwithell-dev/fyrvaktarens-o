@@ -211,6 +211,25 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Låser upp Fyrtorn nivå 6, där lasern tar två hjärtan från en fyr i mörkret och ett på dagen.', cost: { science: 63, steel: 20, chemicals: 29 } },
 };
 
+/** What the black market sells for coins: the size of one lot and its price before any purchase. Science is not for sale. */
+export const BLACK_MARKET: Partial<Record<ResourceKey, { amount: number; price: number }>> = {
+  wood: { amount: 10, price: 8 },
+  stone: { amount: 10, price: 8 },
+  grain: { amount: 10, price: 8 },
+  iron: { amount: 6, price: 10 },
+  bread: { amount: 6, price: 10 },
+  tools: { amount: 4, price: 12 },
+  planks: { amount: 5, price: 12 },
+  glass: { amount: 5, price: 14 },
+  steel: { amount: 4, price: 16 },
+  chemicals: { amount: 4, price: 20 },
+};
+/** Every purchase raises all of the buyer's prices by this share of the starting price, for the rest of the match. */
+export const MARKET_GROWTH = 0.25;
+/** The price of one lot after a number of earlier purchases. */
+export const marketPrice = (key: ResourceKey, bought: number): number =>
+  Math.round((BLACK_MARKET[key]?.price ?? 0) * (1 + bought * MARKET_GROWTH));
+
 /** What one shot or one bomb ship costs, on top of an action. */
 export const WEAPON_COSTS: Record<DuelWeapon, ResourceAmounts> = {
   laser: { science: 25, iron: 4 },
