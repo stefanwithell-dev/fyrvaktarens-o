@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { BLACK_MARKET, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomLoss } from './game/duel-data';
+import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomLoss } from './game/duel-data';
 import { DuelPhase, replayPhases } from './game/replay-phase';
 import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
@@ -35,7 +35,8 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Spela kort från handen', text: 'Välj ett kort (eller tryck 1–5) och klicka på en gulmarkerad ruta. Nya byggnader måste ligga rakt intill något du redan äger. Varje bygge kostar 1 av dina 3 handlingar. Tryck på ? på kortet så ser du vad byggnaden ger och vad som gör den bättre.' },
   { title: 'Följ "Nästa steg"', text: 'Uppdraget visar vad nästa fyrnivå kräver. Forskningen görs i ordning, och rundans första forskning kostar ingen handling. Förrådet överst visar vad du sparar till: gult saknas, grönt räcker. Tryck på ett material så ser du vad det behövs till och var det kommer ifrån.' },
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
-  { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och alla kräver proviant. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
+  { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
+  { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
   { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
@@ -107,7 +108,11 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly unlitCount = computed(() => { this.state(); return this.game.unlitBuildings().length; });
   readonly damagedCount = computed(() => { this.state(); return this.game.damagedBuildings().length; });
   readonly upkeep = computed(() => { this.state(); return this.game.nightUpkeep(); });
-  /** What you are saving for, per material: the next research and the next lighthouse level together. */
+  /** True when the store holds too little bread for this round, so most buildings will slow down. */
+  readonly hungry = computed(() => this.state().players.player.resources.bread < (this.upkeep().bread ?? 0));
+  /** The rule for what buildings eat, for the details under the bread. */
+  readonly breadNote = `Öns ${BREAD_UPKEEP.freeBuildings} första byggnader äter inget. Sedan äter varje ny byggnad ${BREAD_UPKEEP.perBuilding} bröd per runda.`;
+  /** What you are saving for, per material: the food this round, the next research and the next lighthouse level together. */
   readonly savingGoals = computed(() => {
     const goals = new Map<ResourceKey, SavingGoal>();
     const add = (label: string, cost: DuelRequirement[]) => {
@@ -120,6 +125,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     };
     const research = this.nextResearch();
     const step = this.nextStep();
+    const { bread } = this.upkeep();
+    if (bread) add('Rundans mat åt byggnaderna', [{ key: 'bread', have: this.state().players.player.resources.bread, need: bread }]);
     if (research) add(DUEL_TECHS[research.key].name, research.cost);
     if (step) add(`Fyrtorn nivå ${step.level}`, step.upgradeCost);
     return goals;
@@ -128,7 +135,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly roundsToNight = computed(() => { const step = this.shownPhase().cycleStep; return step >= 5 ? 0 : 5 - step; });
   /** Short night line in the day box at the top. */
   readonly nightLabel = computed(() => {
-    if (this.shownNight()) return '☾ Natt · proviant krävs';
+    if (this.shownNight()) return '☾ Natt · ved krävs';
     const rounds = this.roundsToNight();
     return `☼ Natt om ${rounds} ${rounds === 1 ? 'runda' : 'rundor'}`;
   });

@@ -2,6 +2,7 @@ import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
+  BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
   BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, marketPrice, renovationCost, researchAct, scaleAmounts,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
@@ -18,8 +19,6 @@ const STARTING_RESOURCES: DuelResources = {
   wood: 45, stone: 25, iron: 5, grain: 12, bread: 6, tools: 2, coins: 20, science: 12,
   planks: 0, glass: 0, steel: 0, chemicals: 0,
 };
-/** Buildings that never need night upkeep, never get storm damage and cannot be demolished. */
-const FIXTURES: BuildingType[] = ['lighthouse', 'cottage', 'bridge'];
 /** Research that hands over the building card it unlocks, so key buildings never hang on card luck. */
 const TECH_CARDS: Partial<Record<DuelTechKey, BuildingType>> = {
   border_expedition: 'bridge', iron_smelting: 'smithy', archiving: 'library', crystal_optics: 'alchemy_tower',
@@ -41,6 +40,12 @@ const FOG_SHOT_VALUE = 25;
 const WEAPON_TECHS: Record<DuelWeapon, DuelTechKey> = { laser: 'beacon_laser', bomb: 'bomb_ship', fog: 'storm_catcher' };
 /** Extra value the AI puts on getting a material the coming research needs and that it does not make yet. */
 const MISSING_SOURCE_VALUE = 60;
+/** How many more buildings the AI plans its bread for. */
+const AI_BREAD_MARGIN = 5;
+/** The AI starts on more bread when its store lasts less than twice this many rounds. */
+const AI_BREAD_ROUNDS = 6;
+/** What the AI thinks one more mouth to feed costs, at each step of hunger. */
+const MOUTH_PENALTY = 40;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
 const ONLINE_LOG_LINES = 60;
 
@@ -131,12 +136,12 @@ export class DuelRules {
 
   terrain(key: TerrainKey) { return TERRAINS[key]; }
 
-  /** True when the building on a tile keeps working through the night: lit by its lighthouse and supplied. */
+  /** True when the building on a tile keeps working through the night: lit by its lighthouse and with wood to burn. */
   isWorkingAtNight(row: number, column: number): boolean {
     const state = this.state();
     const tile = state.grid[row]?.[column];
     if (!tile?.building || !tile.owner) return false;
-    return this.isProtected(state, tile, tile.owner) && this.hasFunds(this.seat(state, tile.owner), this.nightUpkeep(tile.owner, state));
+    return this.isProtected(state, tile, tile.owner) && this.hasFunds(this.seat(state, tile.owner), this.nightWood(state, tile.owner));
   }
 
   isProtectedAt(row: number, column: number, owner: DuelPlayerId = this.actor): boolean {
@@ -153,10 +158,19 @@ export class DuelRules {
     return this.hasFunds(this.seat(this.state(), owner), cost);
   }
 
-  /** Night upkeep in bread and wood for one night round, grows with the number of buildings. */
+  /** Bread the owner's buildings eat every round, day and night. */
+  breadNeed(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
+    return breadUpkeep(this.workerCount(state, owner));
+  }
+
+  /** Everything one night round asks for: the bread of every round, and wood for light and heat. */
   nightUpkeep(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): ResourceAmounts {
-    const count = this.workerCount(state, owner);
-    return { bread: 1 + Math.floor(count / 4), wood: 1 + Math.floor(count / 5) };
+    const bread = this.breadNeed(owner, state);
+    return { ...(bread ? { bread } : {}), ...this.nightWood(state, owner) };
+  }
+
+  private nightWood(state: DuelGameState, owner: DuelPlayerId): ResourceAmounts {
+    return { wood: 1 + Math.floor(this.workerCount(state, owner) / 5) };
   }
 
   /** Exact change of every resource when the player ends the turn now (production, upkeep, consumption). */
@@ -1049,6 +1063,7 @@ export class DuelRules {
       let message = `${this.cpuSeats(state).length > 1 ? 'Datorernas' : 'CPU:s'} tur klar. ${DUEL_CYCLE_LABELS[state.cycleStep - 1]} börjar.${drawNote}${contractNote}`;
       if (state.cycleStep === 4) message = `Skymning. Natten kräver ${this.formatCost(this.nightUpkeep(this.actor, state))} per runda.${drawNote}`;
       if (state.cycleStep === 5) message = `Natten faller. Bara upplysta byggnader arbetar.${drawNote}`;
+      if (player.resources.bread < this.breadNeed(this.actor, state)) message += ' Brödet räcker inte till alla byggnader.';
       if (bombNote) state.roundReport.push(bombNote);
       if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !player.techs.storm_catcher) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
       this.status.set(bombNote ? `${bombNote} ${message}` : message);
@@ -1612,22 +1627,28 @@ export class DuelRules {
   }
 
   /**
-   * Runs one round of production for an owner. At night every building needs upkeep, unlit
-   * buildings rest, and from dygn 3 the Natt 2 storm damages unlit buildings. Returns a report.
+   * Runs one round of production for an owner. Every round the buildings eat bread, and without
+   * enough of it all but the food chain slow down. At night they also need wood, unlit buildings rest, and from dygn 3 the Natt 2 storm damages unlit buildings. Returns a report.
    */
   private collectProduction(state: DuelGameState, owner: DuelPlayerId, applyStorm: boolean): string[] {
     const player = this.seat(state, owner);
     const night = state.cycleStep >= 5;
     const report: string[] = [];
+    const bread = this.breadNeed(owner, state);
+    const hungry = player.resources.bread < bread;
+    if (bread) {
+      player.resources.bread = hungry ? 0 : Math.round((player.resources.bread - bread) * 10) / 10;
+      report.push(hungry ? `Brödet räckte inte (${this.formatCost({ bread })}). Byggnaderna gick på halvfart.` : `Byggnaderna åt ${this.formatCost({ bread })}.`);
+    }
     let supplied = true;
     if (night) {
-      const upkeep = this.nightUpkeep(owner, state);
+      const upkeep = this.nightWood(state, owner);
       supplied = this.hasFunds(player, upkeep);
       if (supplied) {
         this.pay(player, upkeep);
-        report.push(`Nattproviant: −${this.formatCost(upkeep)}.`);
+        report.push(`Nattved: −${this.formatCost(upkeep)}.`);
       } else {
-        report.push(`Proviant saknades (${this.formatCost(upkeep)}). Hela nattskiftet stod still.`);
+        report.push(`Nattveden saknades (${this.formatCost(upkeep)}). Hela nattskiftet stod still.`);
       }
     }
     const productionBoost = !this.isHuman(state, owner) ? this.cpuProduction(state) : 1;
@@ -1655,7 +1676,8 @@ export class DuelRules {
         continue;
       }
       this.pay(player, consumption);
-      const multiplier = this.outputMultiplier(state, tile, owner, night) * productionBoost;
+      const multiplier = this.outputMultiplier(state, tile, owner, night) * productionBoost
+        * (hungry && !FIXTURES.includes(building.type) && !FOOD_CHAIN.includes(building.type) ? BREAD_UPKEEP.hungryOutput : 1);
       for (const [key, amount] of Object.entries(form.produces) as [ResourceKey, number][]) {
         player.resources[key] += Math.round(amount * multiplier * 10) / 10;
       }
@@ -1760,6 +1782,7 @@ export class DuelRules {
     }
     this.repairForAi(state, cpuId);
     this.netsForAi(state, cpuId);
+    this.breadForAi(state, cpuId);
     const discards = this.aiDiscards(state, cpuId);
     if (discards.length) {
       const discardSet = new Set(discards);
@@ -1804,6 +1827,11 @@ export class DuelRules {
     if (upgrade && (!tech || player.techs[tech])) this.buyMissing(state, owner, upgrade, 0);
     const next = this.nextTech(player);
     if (next) this.buyMissing(state, owner, DUEL_TECHS[next].cost, upgrade?.coins ?? 0);
+  }
+
+  /** Buys the bread this round's meal is short of, with coins the next lighthouse level can spare. */
+  private breadForAi(state: DuelGameState, owner: DuelPlayerId): void {
+    this.buyMissing(state, owner, { bread: this.breadNeed(owner, state) }, LIGHTHOUSE_UPGRADE_COSTS[this.lighthouseLevel(state, owner) + 1]?.coins ?? 0);
   }
 
   private repairForAi(state: DuelGameState, owner: DuelPlayerId): void {
@@ -1952,8 +1980,11 @@ export class DuelRules {
     for (const source of this.missingSources(state, owner)) add(source.cost);
     // Look one step further ahead so producers are ready in time.
     if (level + 2 <= 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 2], 0.5);
-    const upkeep = this.nightUpkeep(owner, state);
-    add(upkeep, 3);
+    add(this.nightWood(state, owner), 3);
+    const income = this.dayIncome(state, owner);
+    const hunger = this.hunger(state, owner, income.bread);
+    // Save up for the next bakery before the bread runs out.
+    if (hunger > 0) add(DUEL_BUILDINGS.bakery.cost, 1 + hunger);
     const needs = {} as Record<ResourceKey, number>;
     for (const key of RESOURCE_KEYS) {
       const want = target[key] ?? 0;
@@ -1961,11 +1992,19 @@ export class DuelRules {
       needs[key] = player.resources[key] >= want ? 0 : Math.max(0.3, (want - player.resources[key]) / want);
     }
     // Refined goods pull on their inputs: bakeries eat grain, smithies eat iron and wood.
-    const income = this.dayIncome(state, owner);
+    needs.bread = Math.max(needs.bread, hunger);
     if (needs.bread > 0 && income.grain < 4) needs.grain = Math.max(needs.grain, needs.bread);
     const metalwork = Math.max(needs.tools, needs.steel);
     if (metalwork > 0 && income.iron < 3) needs.iron = Math.max(needs.iron, metalwork);
     return needs;
+  }
+
+  /** How badly the owner needs more bread to feed a few more buildings than it has: 0 is well fed, 2 is about to starve. */
+  private hunger(state: DuelGameState, owner: DuelPlayerId, income: number): number {
+    const stock = this.seat(state, owner).resources.bread;
+    const baked = income + Math.min(stock, this.breadNeed(owner, state));
+    const short = breadUpkeep(this.workerCount(state, owner) + AI_BREAD_MARGIN) - baked;
+    return short > 0 ? Math.max(0, 2 - stock / short / AI_BREAD_ROUNDS) : 0;
   }
 
   /**
@@ -2072,9 +2111,10 @@ export class DuelRules {
       }
       if (best) {
         const site = best.tile;
-        const upkeepPenalty = (this.workerCount(state, owner) + 1) % 4 === 0 ? 3 : 0;
+        // One more mouth to feed hurts when bread is already short.
+        const mouthPenalty = FOOD_CHAIN.includes(type) ? 0 : needs.bread * MOUTH_PENALTY;
         moves.push({
-          score: best.value * 4 - this.costWeight(DUEL_BUILDINGS[type].cost, needs) - upkeepPenalty
+          score: best.value * 4 - this.costWeight(DUEL_BUILDINGS[type].cost, needs) - mouthPenalty
             + (missing.some((source) => source.type === type && !source.built) ? MISSING_SOURCE_VALUE : 0),
           label: `Byggde ${DUEL_BUILDINGS[type].name}.`,
           at: site,
@@ -2198,6 +2238,7 @@ export class DuelRules {
     const needs = this.resourceNeeds(state, owner);
     // Dig for the card a new material hangs on, and never throw it away.
     const wanted = this.missingSources(state, owner).filter((source) => !source.built).map((source) => source.type);
+    if (needs.bread > 1) wanted.push('bakery');
     const digging = wanted.some((type) => !player.hand.some((card) => card.buildingType === type));
     return player.hand
       .map((card, index) => {

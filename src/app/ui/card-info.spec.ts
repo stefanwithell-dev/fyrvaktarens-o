@@ -17,6 +17,8 @@ describe('the info on a building card', () => {
     const { text } = open('wheat_farm');
     expect(text).toContain('+8 vete');
     expect(text).toContain('25 % mer med en väderkvarn rakt intill');
+    expect(text).toContain('Äter 1 bröd per runda');
+    expect(text).toContain('även när brödet är slut');
     expect(text).toContain('Storgård');
     expect(text).toContain('Lantbruk');
     expect(text).toContain('2 lediga platser nu');
@@ -28,6 +30,7 @@ describe('the info on a building card', () => {
 
   it('shows a bridge as it is, with nothing to rebuild it into', () => {
     expect(open('bridge').text).not.toContain('Ombyggnad');
+    expect(open('bridge').text).not.toContain('bröd per runda');
   });
 
   it('closes with the button and beside the sheet', () => {

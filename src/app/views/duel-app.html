@@ -21,7 +21,7 @@
     @for (key of resourceRows; track key) {
       @let goal = savingGoals().get(key);
       <button type="button" class="res" [class.res-needed]="goal && goal.have < goal.need" [class.res-met]="goal && goal.have >= goal.need" [class.res-none]="!goal && player.resources[key] < 0.1"
-        [class.res-open]="openResource() === key" [title]="resourceName(key)" [attr.aria-expanded]="openResource() === key" (click)="toggleResource(key)">
+        [class.res-hungry]="key === 'bread' && hungry()" [class.res-open]="openResource() === key" [title]="resourceName(key)" [attr.aria-expanded]="openResource() === key" (click)="toggleResource(key)">
         <app-resource-icon [key]="key" />
         <span class="res-copy"><span class="res-amount"><b>{{ formatNumber(player.resources[key]) }}</b>@if (goal) {<em>/{{ goal.need }}</em>}</span>
           <small [class.neg]="forecast()[key] < 0">{{ forecastLabel(key) || resourceName(key) }}</small></span>
@@ -35,6 +35,7 @@
         <app-resource-icon [key]="key" />
         <div><strong>{{ resourceName(key) }}</strong>
           @if (savingGoals().get(key); as goal) {<p>Sparas till @for (use of goal.uses; track use.label; let last = $last) {<b>{{ use.label }}</b> ({{ use.need }}){{ last ? '.' : ' och ' }}}</p>} @else {<p>Behövs inte till nästa forskning eller fyrnivå.</p>}
+          @if (key === 'bread') {<p>{{ breadNote }}</p>@if (hungry()) {<p class="hungry-note">Brödet räcker inte nu. Allt utom åkrar, kvarnar och bagerier går på halvfart.</p>}}
           <p class="muted">Kommer från @for (source of sourcesOf(key); track source.name; let last = $last) {{{ source.name }}{{ source.from ? ' (' + source.from + ')' : '' }}{{ last ? '.' : ', ' }}}</p>
           @if (market[key]; as lot) {<button type="button" class="btn btn-gold btn-small market-buy" [disabled]="!!marketBlocker(key) || state().phase !== 'player'" [title]="marketBlocker(key)" (click)="buyGoods(key)">Köp {{ lot.amount }} för <app-resource-icon key="coins" />{{ game.marketPrice(key) }}</button>}</div>
         <button type="button" class="round-icon" aria-label="Stäng" (click)="openResource.set(null)">✕</button>
@@ -280,7 +281,7 @@
 </section>
 
 <!-- Board controls -------------------------------------------------------- -->
-<div class="weapon-tools" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'weapons'">
+<div class="weapon-tools" [class.dock-covered]="!!openResource()" [class.hud-hidden]="titleOpen() || !!aiming() || !!replay()" [class.panel-open]="dockOpen()" [class.menu-open]="phoneMenu() === 'weapons'">
   @if (!aiming() && !replay() && (damagedCount() || usableWeapons().length)) {
     @let hurt = damagedCount();
     <button type="button" class="fold-toggle" [class.ready]="weaponReady()" [attr.aria-expanded]="phoneMenu() === 'weapons'" [attr.aria-label]="'Vapen och skador' + (hurt ? ', ' + hurt + (hurt === 1 ? ' skadad' : ' skadade') : '')" title="Vapen och skador"
