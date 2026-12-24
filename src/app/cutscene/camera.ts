@@ -35,14 +35,46 @@ export function between(a: View, b: View, t: number): View {
   return { x: mix(a.x, b.x), y: mix(a.y, b.y), scale: a.scale * (b.scale / a.scale) ** t, tilt: mix(a.tilt, b.tilt) };
 }
 
-const ease = (t: number) => t * t * (3 - 2 * t);
+/** The way a hand moves: off at once, with a long soft landing. */
+const reach = (time: number) => {
+  const t = Math.min(Math.max(time, 0), 1) ** 0.8;
+  return t ** 3 * (10 - 15 * t + 6 * t * t);
+};
 
-/** Pull out from one view, glide across the page and dive into the next: `air` is how far out the middle goes. */
-export function glide(from: View, to: View, ms: number, air: number, steps = 30): Stop[] {
+/** How far apart two views are, in page units. */
+export const distance = (a: View, b: View): number => Math.hypot(b.x - a.x, b.y - a.y);
+
+/**
+ * Moves the eyes across the page the way a reader does: they set off first, the paper follows in a
+ * shallow arc and leans a little, and it only comes closer again once they are nearly there.
+ * `air` is how far the paper is held away on the way.
+ */
+export function glide(from: View, to: View, ms: number, air: number, steps = 48): Stop[] {
+  const bend = 0.05 * Math.sign(to.x - from.x);
   return Array.from({ length: steps + 1 }, (_, i) => {
-    const t = i / steps;
-    const view = between(from, to, ease(t));
-    return { at: ms * t, view: { ...view, scale: view.scale * (1 - air * Math.sin(Math.PI * ease(t))) } };
+    const t = i / steps, along = reach(t), closer = reach((t - 0.1) / 0.9);
+    const arc = Math.sin(Math.PI * along) * bend, place = between(from, to, along), size = between(from, to, closer);
+    return {
+      at: ms * t,
+      view: {
+        x: place.x + (to.y - from.y) * arc,
+        y: place.y - (to.x - from.x) * arc,
+        scale: size.scale * (1 - air * Math.sin(Math.PI * (along + closer) / 2)),
+        tilt: size.tilt - Math.sin(Math.PI * along) * bend * 18,
+      },
+    };
+  });
+}
+
+/** Holding the paper while reading: it is never quite still, and comes a hair closer. Ends exactly at `to`. */
+export function hold(from: View, to: View, ms: number, steps = 48): Stop[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps, seconds = (ms * t) / 1000, grip = Math.sin(Math.PI * t), view = between(from, to, reach(t));
+    const sway = (4 * grip) / view.scale;
+    return {
+      at: ms * t,
+      view: { ...view, x: view.x + sway * Math.sin(seconds * 1.7), y: view.y + sway * 0.8 * Math.sin(seconds * 1.15 + 1), tilt: view.tilt + 0.22 * grip * Math.sin(seconds * 0.9) },
+    };
   });
 }
 

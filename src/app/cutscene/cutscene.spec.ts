@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { View, bounds, fit, glide, onPage, viewAt } from './camera';
+import { View, bounds, fit, glide, hold, onPage, viewAt } from './camera';
 import { CutscenePlayer } from './cutscene';
 import { CUTSCENES, PageLayout } from './scenes';
 
@@ -90,8 +90,17 @@ describe('the camera', () => {
     expect(last.at).toBe(1000);
     expect(last.view.x).toBeCloseTo(b.x);
     expect(last.view.scale).toBeCloseTo(b.scale);
-    expect(viewAt(stops, 500).scale).toBeCloseTo(1.4);
+    expect(Math.min(...stops.map((stop) => stop.view.scale))).toBeCloseTo(1.4, 1);
     expect(viewAt(stops, 5000)).toEqual(last.view);
+  });
+
+  it('keeps the paper moving a little while it is read, and ends exactly', () => {
+    const stops = hold(a, b, 4000);
+    expect(stops[0].view).toEqual(a);
+    expect(stops[stops.length - 1].view.x).toBeCloseTo(b.x);
+    const still = hold(a, a, 4000);
+    expect(Math.max(...still.map((stop) => Math.abs(stop.view.x - a.x)))).toBeGreaterThan(0.5);
+    expect(Math.max(...still.map((stop) => Math.abs(stop.view.x - a.x)))).toBeLessThan(3);
   });
 
   it('shows a whole panel and prefers paper to the dark around it', () => {
