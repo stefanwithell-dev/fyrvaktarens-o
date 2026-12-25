@@ -6,7 +6,8 @@ import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
 import { chargesLeft, researchAct, lighthouseHearts } from '../game/duel-data';
 import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
-import { BattleEffects } from './battle-effects';
+import { BattleEffects, BattleShot, firstStop } from './battle-effects';
+import { CameraView, LaserCues, LaserScene } from './laser-scene';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
 import { addDamage, getTargetSign,
@@ -100,6 +101,8 @@ export class IslandSceneService {
   private onHover?: (tile: { row: number; column: number } | null) => void;
   private readonly effectLayer = new THREE.Group();
   private readonly battle = new BattleEffects();
+  /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
+  private laser?: LaserScene;
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
   /** The crosshairs over buildings while a weapon aims. */
@@ -213,6 +216,7 @@ export class IslandSceneService {
       this.battle.update(performance.now(), this.camera!);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
+      this.laser?.update(performance.now());
       if (this.scaffold) this.scaffold.scale.setScalar(1 + Math.sin(time * 0.006) * 0.025);
       this.renderer?.render(this.scene!, this.camera!);
     });
@@ -238,6 +242,7 @@ export class IslandSceneService {
       const previousHome = JSON.stringify(this.homeDirection);
       const previousSize = this.gridSize;
       this.clearBoard();
+      this.dropLaserScene();
       this.battle.clear();
       this.createBoard(state);
       this.lastGridSignature = '';
@@ -390,27 +395,26 @@ export class IslandSceneService {
 
   resetView(): void {
     if (!this.camera || !this.controls) return;
+    this.controls.maxDistance = this.homeDirection ? 46 : 30;
+    const { position, look } = this.defaultView();
+    this.camera.position.copy(position);
+    this.controls.target.copy(look);
+    this.controls.update();
+    this.laser?.setHome(this.defaultView());
+  }
+
+  private defaultView(): CameraView {
     if (this.homeDirection) {
       // Round island: look in over the human's own wedge from outside the shore, with the rest of the island beyond it.
       const { x, z } = this.homeDirection;
       const [lift, back, ahead] = this.portraitView ? [24, 15, 3.2] : [21, 22, 1.2];
-      this.controls.maxDistance = 46;
-      this.controls.target.set(x * ahead, 0.2, z * ahead);
-      this.camera.position.set(x * (ahead + back), lift, z * (ahead + back));
-      this.controls.update();
-      return;
+      return { position: new THREE.Vector3(x * (ahead + back), lift, z * (ahead + back)), look: new THREE.Vector3(x * ahead, 0.2, z * ahead) };
     }
-    this.controls.maxDistance = 30;
-    if (this.portraitView) {
-      // Portrait: look across the canal from behind the player's island, so
-      // the player's own tiles are closest and the board fits the narrow screen.
-      this.camera.position.set(-15.5, 15.5, 0.6);
-      this.controls.target.set(-0.8, 0.2, 0);
-    } else {
-      this.camera.position.set(12, 14, 16);
-      this.controls.target.set(0, 0.2, 0.2);
-    }
-    this.controls.update();
+    // Portrait: look across the canal from behind the player's island, so
+    // the player's own tiles are closest and the board fits the narrow screen.
+    return this.portraitView
+      ? { position: new THREE.Vector3(-15.5, 15.5, 0.6), look: new THREE.Vector3(-0.8, 0.2, 0) }
+      : { position: new THREE.Vector3(12, 14, 16), look: new THREE.Vector3(0, 0.2, 0.2) };
   }
 
   projectTile(row: number, column: number): { x: number; y: number } | null {
@@ -443,8 +447,54 @@ export class IslandSceneService {
    * board should show the damage. With calm on, nothing sails, flies or shakes.
    */
   playShot(shot: AttackShot, pace = 1, calm = false): number {
+    const battleShot = this.placeShot(shot);
+    return battleShot ? this.battle.play(battleShot, pace, calm) : 0;
+  }
+
+  /**
+   * Zooms in on the lighthouse as it charges and fires, and out to the default view while the beam flies. The impact
+   * cue tells how many milliseconds pass until the board should show the damage. Returns false when it cannot be shown.
+   */
+  playLaserScene(shot: AttackShot, cues: Omit<LaserCues, 'impact'> & { impact(delay: number): void }): boolean {
+    const placed = this.placeShot(shot);
+    const tile = this.latestState?.grid.flat().find((candidate) => 'owner' in candidate && candidate.owner === shot.by && candidate.building?.type === 'lighthouse');
+    if (!placed || !tile || !this.scene || !this.camera || !this.renderer || !this.controls) return false;
+    const spot = this.spotTop(tile);
+    const { lighthouseBeams, alchemyCrystals, alchemyRings } = this.modelAnimations;
+    const sweep = lighthouseBeams.find(({ parent }) => parent?.position.x === spot.x && parent.position.z === spot.z);
+    const lighthouse = sweep?.parent;
+    if (!sweep || !lighthouse) return false;
+    this.dropLaserScene();
+    this.laser = new LaserScene();
+    this.scene.add(this.laser.layer);
+    const { controls } = this;
+    controls.enabled = false;
+    this.laser.play({
+      scene: this.scene, camera: this.camera, renderer: this.renderer, look: controls.target, lighthouse, sweep,
+      knobs: alchemyCrystals.map(({ mesh }) => mesh).filter(({ parent }) => parent === lighthouse),
+      ring: alchemyRings.find(({ parent }) => parent === lighthouse) ?? null,
+      home: this.defaultView(), sky: this.targetBackground,
+    }, firstStop(placed), {
+      ...cues,
+      impact: () => cues.impact(this.battle.strike(placed)),
+      done: () => { controls.enabled = true; cues.done(); },
+    });
+    return true;
+  }
+
+  /** Goes straight to where the beam hits. */
+  skipLaserScene(): void { this.laser?.skip(); }
+
+  /** Ends the close-up without the hit, when the board moves on to something else. */
+  dropLaserScene(): void {
+    this.laser?.dispose();
+    this.laser = undefined;
+  }
+
+  /** Works out where everything in an attack is on the board. */
+  private placeShot(shot: AttackShot): BattleShot | null {
     const state = this.latestState;
-    if (!this.scene || !state || !('players' in state)) return 0;
+    if (!this.scene || !state || !('players' in state)) return null;
     const lighthouse = state.grid.flat().find((tile) => tile.owner === shot.by && tile.building?.type === 'lighthouse');
     const lantern = lighthouse ? this.spotTop(lighthouse) : null;
     if (lantern) {
@@ -458,7 +508,7 @@ export class IslandSceneService {
     };
     const beam = shot.kind === 'laser';
     const overLand = beam || shot.kind === 'fog';
-    return this.battle.play({
+    return {
       by: shot.by, kind: shot.kind, outcome: shot.outcome, lantern,
       at: lifted(shot.at, beam ? 0.25 : 0.1),
       shield: shot.shield ? lifted(shot.shield, 0.45) : null,
@@ -467,7 +517,7 @@ export class IslandSceneService {
       razed: (shot.razed ?? []).map((spot) => lifted(spot, 0.05)),
       route: overLand ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
-    }, pace, calm);
+    };
   }
 
   /** Lightning over the buildings the storm has damaged. */
@@ -533,6 +583,7 @@ export class IslandSceneService {
   }
 
   dispose(): void {
+    this.dropLaserScene();
     this.showScaffold(null);
     this.resizeObserver?.disconnect();
     if (this.canvas) {

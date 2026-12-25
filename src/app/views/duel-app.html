@@ -3,6 +3,8 @@
   <div class="vignette" aria-hidden="true"></div>
 </div>
 
+@if (laserScene()) {<button type="button" class="laser-skip" (click)="skipLaserScene()"><span>Tryck för att hoppa över</span></button>}
+
 <!-- Top HUD ------------------------------------------------------------- -->
 <header class="hud-top" [class.hud-hidden]="titleOpen()">
   <div class="crest">
