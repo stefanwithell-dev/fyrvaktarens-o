@@ -64,7 +64,8 @@
   </div>
 </header>
 
-<div class="herald" [class.hud-hidden]="titleOpen()" role="status" aria-live="polite">{{ status() }}</div>
+<!-- What just happened, for screen readers only: on the board it took room without helping. -->
+<div class="sr-only" role="status" aria-live="polite">{{ status() }}</div>
 @if (!titleOpen() && online.inMatch()) {<app-online-bar />}
 
 <!-- Left: quest tracker ------------------------------------------------------ -->
@@ -367,7 +368,7 @@
   <b>−{{ mark.loss }}</b></div>}
 
 <!-- Phase banner & CPU replay ------------------------------------------------ -->
-@if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}
+@if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" [style.animation-duration.ms]="phase.ms" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}
 
 @if (dice(); as roll) {<div class="dice-backdrop" role="status" aria-live="polite">
   <div class="dice-card frame" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">

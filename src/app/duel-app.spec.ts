@@ -133,3 +133,44 @@ describe('the laser close-up', () => {
     expect(app.laserScene()).toBe(false);
   });
 });
+
+describe('answers to a tap', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents();
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const started = () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const app = TestBed.createComponent(DuelApp).componentInstance;
+    app.game.startNewMatch('normal', 2);
+    return app;
+  };
+
+  it('says why a card cannot be built on a tile, and goes away by itself', () => {
+    const app = started();
+    app.chooseCard(0);
+    const { row, column } = app.game.homeTile();
+    app.chooseTile(row, column);
+    expect(app.banner()?.sub).toBe('Rutan är redan bebyggd.');
+    expect(app.selectedCardIndex()).toBe(0);
+    vi.advanceTimersByTime(6000);
+    expect(app.banner()).toBeNull();
+  });
+
+  it('says so when the round has no actions left', () => {
+    const app = started();
+    app.player.actionsRemaining = 0;
+    app.chooseCard(0);
+    app.chooseTile(0, 0);
+    expect(app.banner()?.sub).toBe('Inga handlingar kvar den här rundan.');
+  });
+
+  it('shows why the server refused a move', () => {
+    const app = started();
+    app.game.onlineRefused('Det är inte din tur.');
+    TestBed.tick();
+    expect(app.banner()?.sub).toBe('Det är inte din tur.');
+  });
+});

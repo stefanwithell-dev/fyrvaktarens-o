@@ -141,7 +141,6 @@ button:disabled { cursor: not-allowed; }
 .heart-box .hearts { font-size: 22px; line-height: 1; }
 .replay li[data-seat] { color: var(--foe); }
 
-.herald { position: absolute; z-index: 9; top: 118px; left: 50%; max-width: min(620px, calc(100% - 32px)); padding: 6px 16px; transform: translateX(-50%); border-radius: 999px; background: rgba(8, 18, 25, 0.62); color: #f3ead2; font-size: 13px; font-weight: 600; text-align: center; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transition: opacity 300ms ease; }
 
 /* Quest tracker ----------------------------------------------------------- */
 .quest { position: absolute; z-index: 8; top: 96px; left: 16px; width: 270px; display: grid; gap: 10px; transition: opacity 300ms ease, transform 300ms ease; }
@@ -417,7 +416,6 @@ button:disabled { cursor: not-allowed; }
   .crest-mark { width: 36px; height: 36px; font-size: 18px; }
   .hud-right { justify-self: end; }
   .round-icon { width: 36px; height: 36px; font-size: 15px; }
-  .herald { top: 162px; font-size: 11px; }
   .quest { top: 192px; left: 8px; width: 210px; gap: 6px; }
   .quest-step:not(.locked) ~ .quest-step { display: none; }
   .quest-head h2 { font-size: 16px; }
@@ -466,7 +464,6 @@ button:disabled { cursor: not-allowed; }
   .res-copy { display: flex; align-items: baseline; gap: 5px; }
   .res-amount { font-size: 14px; }
   .round-icon { width: 34px; height: 34px; font-size: 14px; }
-  .herald { display: none; }
   .quest { top: 66px; left: 8px; width: 200px; gap: 6px; }
   .quest-head h2 { font-size: 15px; }
   .quest-head, .quest-step { padding: 7px 10px; }
@@ -522,6 +519,8 @@ button:disabled { cursor: not-allowed; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  /* Its animation ends faded out, so without one it stays until it is taken away. */
+  .phase-banner { animation: none !important; }
 }
 
 .trade-locked { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); font-size: 13px; line-height: 1.4; }
