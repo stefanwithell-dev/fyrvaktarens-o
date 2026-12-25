@@ -39,7 +39,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla varje gryning.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla fyrar varje gryning, och de går inte att laga.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -488,10 +488,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
     if (step === 1 && state.turnNumber >= DOOM_DAY) {
       const loss = doomLoss(state.turnNumber);
-      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} · nästa gryning ${loss + 1}`, tone: 'storm' };
+      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} för gott · nästa gryning ${loss + 1}`, tone: 'storm' };
       this.scene.playStorm(state.grid.flat().filter((tile) => tile.building?.type === 'lighthouse'), this.reducedMotion());
       this.playBoom(0.3, true);
-    } else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Domedagsvädret kommer nästa gryning och tar hjärtan från alla fyrar';
+    } else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Domedagsvädret kommer nästa gryning och tar hjärtan som inte går att laga';
     this.showBanner(banner);
   }
   private showBanner(banner: Omit<PhaseBanner, 'id'>): void {
@@ -914,7 +914,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const tile = this.selectedTileData;
     return tile.building?.type === 'lighthouse' && tile.owner ? this.game.lighthouseHealth(tile.owner, this.state()) : null;
   }
-  heartRow({ hearts, most }: { hearts: number; most: number }): string { return '♥'.repeat(hearts) + '♡'.repeat(Math.max(0, most - hearts)); }
+  /** ♥ is whole, ♡ can be mended, ✕ went with the doomsday weather for good. */
+  heartRow({ hearts, most, gone }: { hearts: number; most: number; gone: number }): string {
+    return '♥'.repeat(hearts) + '♡'.repeat(Math.max(0, most - gone - hearts)) + '✕'.repeat(Math.min(gone, most - hearts));
+  }
   readonly mendCost = MEND_COST;
   mendBlocker(): string { return this.game.mendBlocker('player', this.state()); }
   /** How the match ended, in one line. */

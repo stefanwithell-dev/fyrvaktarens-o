@@ -166,6 +166,22 @@ describe('knocking out a lighthouse', () => {
     expect(game.lighthouseHealth('player').hearts).toBe(1);
   });
 
+  it('keeps the hearts the weather took, and lets the rest be mended', () => {
+    change((state) => {
+      Object.assign(state, { cycleStep: 6, turnNumber: DOOM_DAY - 1 });
+      for (const seat of state.seats) Object.assign(state.players[seat]!, { hand: [], techs: {} });
+      Object.assign(fyr('player').building!, { level: 4, wounds: 1 });
+    });
+    game.endTurn();
+    expect(game.lighthouseHealth('player')).toEqual({ hearts: lighthouseHearts(4) - 2, most: lighthouseHearts(4), gone: 1 });
+    change((state) => { Object.assign(state.players.player.resources, { stone: 200, planks: 200, steel: 200 }); });
+    const { row, column } = fyr('player');
+    expect(game.repairAt(row, column)).toBe(true);
+    expect(game.repairAt(row, column)).toBe(false);
+    expect(game.mendBlocker()).toContain('domedagsvädret');
+    expect(game.lighthouseHealth('player').hearts).toBe(lighthouseHearts(4) - 1);
+  });
+
   it('passes a fallen person’s turns online and ends when one is left', () => {
     const match = duelEngine.create(3, 7, [0, 1]);
     Object.assign(match.duel.players.cpu!, { out: true, actionsRemaining: 0 });

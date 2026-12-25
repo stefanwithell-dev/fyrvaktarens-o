@@ -608,12 +608,12 @@ export class DuelRules {
     return state.grid.flat().find((tile) => tile.owner === owner && tile.building?.type === 'lighthouse');
   }
 
-  /** How a seat's lighthouse is doing: the hearts it has left and the most it can have. */
-  lighthouseHealth(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): { hearts: number; most: number } {
+  /** How a seat's lighthouse is doing: the hearts it has left, the most its level gives, and how many the weather took for good. */
+  lighthouseHealth(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): { hearts: number; most: number; gone: number } {
     const tile = this.lighthouseOf(state, owner);
-    if (!tile?.building) return { hearts: 0, most: 0 };
+    if (!tile?.building) return { hearts: 0, most: 0, gone: 0 };
     const most = lighthouseHearts(tile.building.level);
-    return { hearts: Math.max(0, most - (tile.building.wounds ?? 0)), most };
+    return { hearts: Math.max(0, most - (tile.building.wounds ?? 0)), most, gone: tile.building.weathered ?? 0 };
   }
 
   /** True for a building shot at this dygn. It burns until dawn, and nobody can repair it before that. */
@@ -624,9 +624,17 @@ export class DuelRules {
   /** Why the owner cannot mend a heart right now, or '' when they can. */
   mendBlocker(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
     const player = this.seat(state, owner);
-    if (!this.lighthouseOf(state, owner)?.building?.wounds) return 'Fyren är hel.';
+    const { hearts, most } = this.lighthouseHealth(owner, state);
+    if (hearts >= most) return 'Fyren är hel.';
+    if (!this.canMendMore(state, owner)) return 'Hjärtan som domedagsvädret tog går inte att laga.';
     if (!this.hasFunds(player, MEND_COST)) return `Kräver ${this.formatCost(MEND_COST)}.`;
     return '';
+  }
+
+  /** True when the lighthouse has lost hearts that can still be won back. */
+  private canMendMore(state: DuelGameState, owner: DuelPlayerId): boolean {
+    const { hearts, most, gone } = this.lighthouseHealth(owner, state);
+    return hearts < most - gone;
   }
 
   private mendFor(state: DuelGameState, owner: DuelPlayerId): void {
@@ -676,10 +684,11 @@ export class DuelRules {
     for (const seat of standing) {
       const building = this.lighthouseOf(state, seat)!.building!;
       building.wounds = Math.min((building.wounds ?? 0) + loss, lighthouseHearts(building.level) - (falling.includes(seat) && seat !== spared ? 0 : 1));
+      building.weathered = Math.min((building.weathered ?? 0) + loss, building.wounds);
     }
     const fallen = falling.filter((seat) => seat !== spared);
     for (const seat of fallen) if (!state.winner) this.eliminate(state, seat);
-    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
+    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr för gott.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
   }
 
   /** True when a charged, whole mirror shield of the tile's owner reaches it. */
@@ -1837,7 +1846,7 @@ export class DuelRules {
 
   private repairForAi(state: DuelGameState, owner: DuelPlayerId): void {
     const player = this.seat(state, owner);
-    if (this.lighthouseOf(state, owner)?.building?.wounds) this.buyMissing(state, owner, MEND_COST, 0);
+    if (this.canMendMore(state, owner)) this.buyMissing(state, owner, MEND_COST, 0);
     while (!this.mendBlocker(owner, state)) {
       this.mendFor(state, owner);
       if (!this.isHuman(state, owner)) this.logCpu(state, 'Lagade fyren, ett hjärta tillbaka.', this.lighthouseOf(state, owner), owner as DuelCpuId);
@@ -1973,7 +1982,7 @@ export class DuelRules {
     if (after) add(DUEL_TECHS[after].cost, 0.7);
     if (level < 6) add(LIGHTHOUSE_UPGRADE_COSTS[level + 1]);
     // Hearts to win back, and ammunition for a few rounds.
-    if (this.lighthouseOf(state, owner)?.building?.wounds) add(MEND_COST, 2);
+    if (this.canMendMore(state, owner)) add(MEND_COST, 2);
     if (player.techs.beacon_laser) add(WEAPON_COSTS.laser, 2);
     if (player.techs.bomb_ship) add(WEAPON_COSTS.bomb);
     if (player.techs.storm_catcher && this.rivalsOf(state, owner).some((rival) => this.seat(state, rival).techs.beacon_laser)) add(WEAPON_COSTS.fog);
