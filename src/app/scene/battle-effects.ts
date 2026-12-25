@@ -36,6 +36,9 @@ const BEAM_BOUNCE = 200;
 const BOMB_FALLS = 1150;
 const FLASK_FLIES = 900;
 const FOG_RISES = 1100;
+/** The sky holds its breath before the first doomsday bolt. */
+const DOOM_GATHERS = 700;
+const DOOM_BETWEEN = 320;
 
 interface Part {
   object: THREE.Object3D;
@@ -70,6 +73,26 @@ function starShape(points: number, outer: number, inner: number): THREE.ShapeGeo
   return new THREE.ShapeGeometry(shape);
 }
 
+/** A jagged bolt from the sky down to a place on the board. */
+export function lightningBolt(at: THREE.Vector3, color = 0x9fd0ff, height = 5.4, width = 1): THREE.Group {
+  const bolt = new THREE.Group();
+  const steps = 6;
+  let from = at.clone().add(new THREE.Vector3(0.5, height, 0));
+  for (let step = 1; step <= steps; step += 1) {
+    const share = step / steps;
+    const side = step === steps ? 0 : (step % 2 ? -1 : 1) * 0.32;
+    const to = at.clone().add(new THREE.Vector3(0.5 * (1 - share) + side, height * (1 - share), side * 0.3));
+    for (const [radius, tint, opacity] of [[0.04, 0xffffff, 1], [0.13, color, 0.5]]) {
+      const part = new THREE.Mesh(new THREE.CylinderGeometry(radius * width, radius * width, from.distanceTo(to), 6), glow(tint, opacity));
+      part.position.copy(from).add(to).multiplyScalar(0.5);
+      part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+      bolt.add(part);
+    }
+    from = to;
+  }
+  return bolt;
+}
+
 /** Lasers, bomb ships and explosions. Everything here is for show: the rules have already settled the attack. */
 export class BattleEffects {
   readonly layer = new THREE.Group();
@@ -101,12 +124,29 @@ export class BattleEffects {
     (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
   }
 
+  /**
+   * Doomsday weather: a heavy bolt strikes each lighthouse in turn, and one that falls takes its island with it.
+   * Returns the milliseconds until each one is struck.
+   */
+  playDoom(strikes: { at: THREE.Vector3; razed: THREE.Vector3[] }[], calm = false): number[] {
+    return strikes.map(({ at, razed }, index) => {
+      const delay = calm ? 0 : DOOM_GATHERS + index * DOOM_BETWEEN;
+      if (!calm) {
+        const bolt = lightningBolt(at, 0xa06bff, 9, 2.1);
+        this.add(bolt, delay, 620, (t) => { bolt.visible = t < 0.35 || (t > 0.45 && t < 0.9); });
+      }
+      this.explode(at, delay + 40, true, calm, 0xc79bff);
+      razed.slice(0, 7).forEach((spot, step) => this.explode(spot, delay + (calm ? 0 : 180 + step * 190), step % 3 === 0, calm, 0xc79bff));
+      return delay;
+    });
+  }
+
   /** Lightning strikes the given places, one after the other. */
   playStorm(points: THREE.Vector3[], calm = false): void {
     points.forEach((point, index) => {
       const delay = calm ? 0 : 250 + index * 220;
       if (!calm) {
-        const bolt = this.lightning(point);
+        const bolt = lightningBolt(point);
         this.add(bolt, delay, 420, (t) => { bolt.visible = t < 0.3 || (t > 0.42 && t < 0.8); });
       }
       this.explode(point, delay + 40, false, calm, 0xbfe3ff);
@@ -340,27 +380,6 @@ export class BattleEffects {
       const width = calm ? 1 : (1 + Math.sin(t * 100) * 0.18) * (t > 0.7 ? (1 - t) / 0.3 : 1);
       beam.scale.set(width, Math.min(1, t * 16), width);
     });
-  }
-
-  /** A jagged bolt from the sky down to a place on the board. */
-  private lightning(at: THREE.Vector3): THREE.Group {
-    const bolt = new THREE.Group();
-    const steps = 6;
-    let from = at.clone().add(new THREE.Vector3(0.5, 5.4, 0));
-    for (let step = 1; step <= steps; step += 1) {
-      const share = step / steps;
-      const side = step === steps ? 0 : (step % 2 ? -1 : 1) * 0.32;
-      const to = at.clone().add(new THREE.Vector3(0.5 * (1 - share) + side, 5.4 * (1 - share), side * 0.3));
-      for (const [radius, color, opacity] of [[0.04, 0xffffff, 1], [0.13, 0x9fd0ff, 0.5]]) {
-        const length = from.distanceTo(to);
-        const part = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 6), glow(color, opacity));
-        part.position.copy(from).add(to).multiplyScalar(0.5);
-        part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-        bolt.add(part);
-      }
-      from = to;
-    }
-    return bolt;
   }
 
   private explode(at: THREE.Vector3, delay: number, big: boolean, calm: boolean, tint: number): void {

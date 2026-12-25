@@ -5,8 +5,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
 import { chargesLeft, researchAct, lighthouseHearts } from '../game/duel-data';
-import { AttackShot, BoardSpot, CanalIslet, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
+import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects, BattleShot, firstStop } from './battle-effects';
+import { DoomSky } from './doom-sky';
 import { CameraView, LaserCues, LaserScene } from './laser-scene';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
@@ -101,6 +102,7 @@ export class IslandSceneService {
   private onHover?: (tile: { row: number; column: number } | null) => void;
   private readonly effectLayer = new THREE.Group();
   private readonly battle = new BattleEffects();
+  private doomSky?: DoomSky;
   /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
   private laser?: LaserScene;
   private readonly placementPads: PlacementPad[] = [];
@@ -202,6 +204,8 @@ export class IslandSceneService {
     this.scene.add(this.lightLayer);
     this.scene.add(this.effectLayer);
     this.scene.add(this.battle.layer);
+    this.doomSky = new DoomSky();
+    this.scene.add(this.doomSky.layer);
     this.sync(state, null, null);
     this.resetView();
     this.previousFrameTime = 0;
@@ -214,6 +218,7 @@ export class IslandSceneService {
       this.updateEntranceAnimations(time);
       this.updateEffectBursts(time);
       this.battle.update(performance.now(), this.camera!);
+      this.doomSky?.update(performance.now(), this.camera!, this.gridSize * 0.56);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
       this.laser?.update(performance.now());
@@ -417,10 +422,11 @@ export class IslandSceneService {
       : { position: new THREE.Vector3(12, 14, 16), look: new THREE.Vector3(0, 0.2, 0.2) };
   }
 
-  projectTile(row: number, column: number): { x: number; y: number } | null {
+  /** Where a tile is on the screen, or a point the given height above it. */
+  projectTile(row: number, column: number, lift = 0.28): { x: number; y: number } | null {
     const mesh = this.tileMeshes[tileKey(row, column)];
     if (!mesh || !this.camera || !this.canvas) return null;
-    const point = new THREE.Vector3(mesh.position.x, mesh.position.y + 0.28, mesh.position.z);
+    const point = new THREE.Vector3(mesh.position.x, mesh.position.y + lift, mesh.position.z);
     point.project(this.camera);
     const bounds = this.canvas.getBoundingClientRect();
     return {
@@ -546,6 +552,20 @@ export class IslandSceneService {
   }
 
   /** The middle of a tile's surface, in scene coordinates. */
+  /** Strikes the lighthouses with doomsday weather. Returns the milliseconds until each one is hit. */
+  playDoom(strikes: DoomHit[], calm = false): number[] {
+    return this.battle.playDoom(strikes.map((hit) => ({ at: this.spotTop(hit), razed: (hit.razed ?? []).map((spot) => this.spotTop(spot)) })), calm);
+  }
+
+  /** Turns on the purple storm sky of the nights when doomsday weather is coming. */
+  setDoomSky(active: boolean, calm = false): void {
+    if (!this.doomSky) return;
+    this.doomSky.calm = calm;
+    if (this.doomSky.active === active) return;
+    this.doomSky.active = active;
+    if (this.latestState) this.updateCycleTheme(this.latestState);
+  }
+
   private spotTop({ row, column }: BoardSpot): THREE.Vector3 {
     const terrain = this.latestState?.grid[row]?.[column]?.terrain ?? 'canal';
     return new THREE.Vector3((column - this.center) * 1.12, TERRAINS[terrain].height + 0.1, (row - this.center) * 1.12);
@@ -633,6 +653,7 @@ export class IslandSceneService {
     this.latestCardType = null;
     this.latestCanPlaceAt = undefined;
     this.latestMatchesTerrain = undefined;
+    this.doomSky = undefined;
     this.scene = undefined;
     this.renderer = undefined;
     this.camera = undefined;
@@ -665,7 +686,8 @@ export class IslandSceneService {
     }
     const night = this.currentNightFactor;
     // Dim the ambient environment at night so lit windows and doors stand out.
-    if (this.scene) this.scene.environmentIntensity = 0.45 - night * 0.33;
+    // Far lightning lights the island up for a moment.
+    if (this.scene) this.scene.environmentIntensity = 0.45 - night * 0.33 + (this.doomSky?.flash ?? 0) * 0.35;
     if (this.renderer) this.renderer.toneMappingExposure = 1.12 - night * 0.22;
     for (const glow of anim.nightGlows) {
       const target = this.isNightActive(glow.key) ? 1 : 0;
@@ -755,7 +777,15 @@ export class IslandSceneService {
 
   private updateCycleTheme(state: SceneState): void {
     const cycleStep = 'cycleStep' in state ? state.cycleStep : 1;
-    if (cycleStep >= 5) {
+    if (this.doomSky?.active) {
+      this.targetBackground.set('#2b1a45');
+      this.targetFog.set('#2b1a45');
+      this.targetSky.set('#a283d6');
+      this.targetGround.set('#24183a');
+      this.targetSunIntensity = 0.5;
+      this.targetHemisphereIntensity = 0.85;
+      this.targetNightFactor = 1;
+    } else if (cycleStep >= 5) {
       this.targetBackground.set('#142433');
       this.targetFog.set('#142433');
       this.targetSky.set('#71899a');
@@ -1347,17 +1377,17 @@ export class IslandSceneService {
 
   private computeGridSignature(state: SceneState): string {
     const cycle = 'cycleStep' in state ? state.cycleStep : state.day;
-    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${this.buildingSignature(state, tile)}:${tile.building.net ?? 0}:${this.heartsOf(tile)?.left ?? ''}:${this.chargesOf(state, tile)}` : tile.terrain}`).join(',')).join(';')}`;
+    return `${cycle}:${state.grid.map((row) => row.map((tile) => `${'owner' in tile ? tile.owner ?? 'open' : 'open'}:${tile.building ? `${this.buildingSignature(state, tile)}:${tile.building.net ?? 0}:${this.heartsOf(tile)?.left ?? ''}:${this.heartsOf(tile)?.gone ?? ''}:${this.chargesOf(state, tile)}` : tile.terrain}`).join(',')).join(';')}`;
   }
 
   /** A lighthouse's hearts, once anyone at the table can be shot at. */
-  private heartsOf(tile: IslandTile): { left: number; most: number } | undefined {
+  private heartsOf(tile: IslandTile): { left: number; most: number; gone: number } | undefined {
     const state = this.latestState;
     const building = tile.building;
     if (building?.type !== 'lighthouse' || !state || !('players' in state)) return undefined;
     if (!building.wounds && !state.seats.some((seat) => state.players[seat]?.techs.beacon_laser)) return undefined;
     const most = lighthouseHearts(building.level);
-    return { left: Math.max(0, most - (building.wounds ?? 0)), most };
+    return { left: Math.max(0, most - (building.wounds ?? 0)), most, gone: building.weathered ?? 0 };
   }
 
   /** What makes a building look new. A change starts a small construction scene. */

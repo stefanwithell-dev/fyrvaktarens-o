@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DOOM_DAY, MEND_COST, TECH_CHAIN, TRUCE_ENDS_DAY, lighthouseHearts } from './duel-data';
+import { DOOM_DAY, MEND_COST, TECH_CHAIN, TRUCE_ENDS_DAY, doomForecast, isDoomNight, lighthouseHearts } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId } from './duel.models';
@@ -164,6 +164,20 @@ describe('knocking out a lighthouse', () => {
     game.endTurn();
     expect(game.state().winner).toBe('player');
     expect(game.lighthouseHealth('player').hearts).toBe(1);
+    // What the screen needs to show the strike: who lost how much, and the island that fell.
+    const { doom } = game.state();
+    expect(doom).toMatchObject({ turn: DOOM_DAY + 5, final: true });
+    expect(doom!.hits.find((hit) => hit.seat === 'player')).toMatchObject({ loss: lighthouseHearts(2) - 1 });
+    expect(doom!.hits.find((hit) => hit.seat === 'cpu')!.razed!.length).toBeGreaterThan(0);
+  });
+
+  it('counts down to the weather from two dygn before', () => {
+    expect(doomForecast(DOOM_DAY - 3, 6)).toBeNull();
+    expect(doomForecast(DOOM_DAY - 2, 1)).toEqual({ rounds: 12, loss: 1 });
+    expect(doomForecast(DOOM_DAY - 1, 6)).toEqual({ rounds: 1, loss: 1 });
+    expect(doomForecast(DOOM_DAY, 1)).toEqual({ rounds: 6, loss: 2 });
+    expect([4, 5].map((step) => isDoomNight(DOOM_DAY - 1, step))).toEqual([false, true]);
+    expect(isDoomNight(DOOM_DAY - 2, 6)).toBe(false);
   });
 
   it('keeps the hearts the weather took, and lets the rest be mended', () => {
