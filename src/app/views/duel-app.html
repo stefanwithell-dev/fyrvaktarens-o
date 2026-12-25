@@ -18,7 +18,7 @@
     @if (next || boltRisk()) {
       <button type="button" class="doom-clock" [class.near]="!!next && next.rounds <= 2" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path class="doom-cloud" d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 7.2a4 4 0 0 1-.5 7.8z" /><path class="doom-bolt" d="M13 10l-4.5 6.5h3L10 22l5.5-7.5h-3L15 10z" /></svg>
-        <span>@if (next) {<b>−{{ next.loss }} ♥</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small>@if (boltRisk()) {<small>{{ boltRisk() }} % risk</small>}} @else {<b>{{ boltRisk() }} %</b><small>blixtrisk</small>}</span>
+        <span>@if (next) {<b>−{{ next.loss }} ♥@if (boltRisk()) {<i>⚡{{ boltRisk() }} %</i>}</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small>} @else {<b>{{ boltRisk() }} %</b><small>blixtrisk</small>}</span>
       </button>
     }
     <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + shownCycleLabel()">
