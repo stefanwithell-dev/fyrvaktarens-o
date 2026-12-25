@@ -72,12 +72,13 @@ button:disabled { cursor: not-allowed; }
 .day-dial i.dial-now.dial-night { color: #8fb1ff; }
 
 /* The countdown to doomsday weather, beside the dygn. */
-.doom-clock { display: flex; align-items: center; gap: 5px; min-height: 36px; padding: 2px 10px 2px 6px; border: 1px solid #9a6be0; border-radius: 999px; background: #33205a; color: #f1e6ff; line-height: 1; text-align: left; white-space: nowrap; }
-.doom-clock svg { width: 26px; height: 26px; }
+.doom-clock { display: flex; align-items: center; gap: 7px; min-height: 46px; padding: 2px 16px 2px 10px; border: 1px solid #9a6be0; border-radius: 999px; background: #33205a; color: #f1e6ff; line-height: 1; text-align: left; white-space: nowrap; }
+.doom-clock svg { flex: none; width: 34px; height: 34px; }
 .doom-cloud { fill: #a884e8; }
 .doom-bolt { fill: #ffe27a; stroke: #33205a; stroke-width: 1; }
-.doom-clock b { display: block; color: #ff8d82; font: 700 14px/1 'Barlow Semi Condensed', sans-serif; }
-.doom-clock small { display: block; margin-top: 2px; font: 600 11px/1 'Barlow Semi Condensed', sans-serif; }
+.doom-clock b { display: block; color: #ff8d82; font: 700 18px/1 'Barlow Semi Condensed', sans-serif; }
+.doom-clock b i { margin-left: 6px; color: #ffe27a; font-style: normal; }
+.doom-clock small { display: block; margin-top: 3px; font: 600 13px/1 'Barlow Semi Condensed', sans-serif; }
 .doom-clock.near { border-color: #ff8d82; animation: doom-near 1.3s ease-in-out infinite; }
 @keyframes doom-near { 50% { box-shadow: 0 0 16px 3px rgba(190, 120, 255, 0.85); } }
 
@@ -411,7 +412,8 @@ button:disabled { cursor: not-allowed; }
   .res-copy small { font-size: 9px; }
   .crest-copy > span, .day-dial { display: none; }
   .crest { gap: 8px; padding: 5px 8px 5px 5px; }
-  .doom-clock { padding: 2px 8px 2px 4px; }
+  /* The cloud fills what is left of the dygn pill, right out to its rounded end. */
+  .doom-clock { flex: 1; align-self: stretch; justify-content: center; margin-right: -3px; padding: 2px 12px 2px 8px; }
   .crest-mark { width: 36px; height: 36px; font-size: 18px; }
   .hud-right { justify-self: end; }
   .round-icon { width: 36px; height: 36px; font-size: 15px; }
@@ -450,13 +452,15 @@ button:disabled { cursor: not-allowed; }
   .placement-banner span { display: none; }
   .intro-backdrop { padding-bottom: 180px; }
 }
-@media (max-width: 390px) { .doom-clock { padding: 2px 9px; } .doom-clock svg { display: none; } }
+@media (max-width: 390px) { .doom-clock { padding: 2px 8px; } .doom-clock b { font-size: 16px; } .doom-clock b i { margin-left: 4px; } .doom-clock svg { display: none; } }
 /* Phones on their side: little height, so everything shrinks toward the edges. */
 @media (max-height: 520px) and (min-width: 600px) {
   .hud-top { grid-template-columns: auto 1fr auto; top: 6px; left: 8px; right: 8px; gap: 8px; }
   .crest-copy > span, .day-dial, .rival { display: none; }
   .crest { padding: 4px 10px 4px 4px; }
   .crest-mark { width: 32px; height: 32px; font-size: 16px; }
+  .doom-clock { flex: none; min-height: 38px; margin-right: -6px; padding: 1px 12px 1px 8px; }
+  .doom-clock svg { width: 28px; height: 28px; }
   .resource-bar { grid-column: auto; grid-row: auto; justify-self: center; grid-template-columns: repeat(6, minmax(0, 104px)); gap: 2px; padding: 3px; }
   .res { --icon: 18px; gap: 4px; padding: 2px 5px 5px; }
   .res-copy { display: flex; align-items: baseline; gap: 5px; }

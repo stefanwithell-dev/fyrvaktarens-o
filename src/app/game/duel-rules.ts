@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -673,10 +673,38 @@ export class DuelRules {
     return [...seats].sort((a, b) => worth(b) - worth(a))[0];
   }
 
+  /** The risk that the owner's tall towers draw a bolt to its lighthouse at the coming dawn. A last heart is always spared. */
+  boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
+    return this.boltRiskAt(state, owner, state.turnNumber + 1);
+  }
+  private boltRiskAt(state: DuelGameState, owner: DuelPlayerId, dawn: number): number {
+    if (this.lighthouseHealth(owner, state).hearts <= 1) return 0;
+    const height = state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0);
+    return towerRisk(height, dawn);
+  }
+
+  /** Before the weather comes for everyone, each island with tall towers may lose a heart at dawn. */
+  private towerDawn(state: DuelGameState): string {
+    const struck = this.standing(state).filter((seat) => {
+      const risk = this.boltRiskAt(state, seat, state.turnNumber);
+      return risk > 0 && this.random() < risk;
+    });
+    if (!struck.length) return '';
+    const hits = struck.map((seat): DoomHit => {
+      const tile = this.lighthouseOf(state, seat)!;
+      const building = tile.building!;
+      building.wounds = (building.wounds ?? 0) + 1;
+      building.weathered = (building.weathered ?? 0) + 1;
+      return { seat, ...spotOf(tile), loss: 1 };
+    });
+    state.doom = { turn: state.turnNumber, hits, final: false, towers: true };
+    return ` Höga torn lockade ner blixten: ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')} förlorade ett hjärta.`;
+  }
+
   /** Late in a match the weather wears every lighthouse down, a little more each dawn, so no match goes on for ever. */
   private doomsdayDawn(state: DuelGameState): string {
     const loss = doomLoss(state.turnNumber);
-    if (!loss) return '';
+    if (!loss) return this.towerDawn(state);
     const standing = this.standing(state);
     const falling = standing.filter((seat) => this.lighthouseHealth(seat, state).hearts <= loss);
     // Somebody has to be left to win.

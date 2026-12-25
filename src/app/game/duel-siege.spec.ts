@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DOOM_DAY, MEND_COST, TECH_CHAIN, TRUCE_ENDS_DAY, doomForecast, isDoomNight, lighthouseHearts } from './duel-data';
+import { DOOM_DAY, MEND_COST, TOWER_RISK_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, doomForecast, isDoomNight, lighthouseHearts } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId } from './duel.models';
@@ -169,6 +169,32 @@ describe('knocking out a lighthouse', () => {
     expect(doom).toMatchObject({ turn: DOOM_DAY + 5, final: true });
     expect(doom!.hits.find((hit) => hit.seat === 'player')).toMatchObject({ loss: lighthouseHearts(2) - 1 });
     expect(doom!.hits.find((hit) => hit.seat === 'cpu')!.razed!.length).toBeGreaterThan(0);
+  });
+
+  it('lets tall towers draw a bolt to their own island before the weather comes for all', () => {
+    const dawn = (roll: number, wounds = 0) => {
+      setUp(2);
+      change((state) => {
+        Object.assign(state, { cycleStep: 6, turnNumber: TOWER_RISK_DAY });
+        for (const seat of state.seats) Object.assign(state.players[seat]!, { hand: [], techs: {} });
+        Object.assign(fyr('player').building!, { level: 5, wounds });
+      });
+      const risk = game.boltRisk('player');
+      (game as unknown as { random: () => number }).random = () => roll;
+      game.endTurn();
+      return risk;
+    };
+    expect(dawn(0.29)).toBeCloseTo(0.3);
+    expect(game.lighthouseHealth('player')).toMatchObject({ hearts: lighthouseHearts(5) - 1, gone: 1 });
+    expect(game.lighthouseHealth('cpu').gone).toBe(0);
+    expect(game.state().doom).toMatchObject({ towers: true, final: false, hits: [{ seat: 'player', loss: 1 }] });
+    dawn(0.31);
+    expect(game.lighthouseHealth('player').gone).toBe(0);
+    // The last heart is spared, and nobody's towers matter before the first risky dawn.
+    expect(dawn(0, lighthouseHearts(5) - 1)).toBe(0);
+    expect(game.lighthouseHealth('player').hearts).toBe(1);
+    change((state) => { state.turnNumber = TOWER_RISK_DAY - 2; fyr('player').building!.wounds = 0; });
+    expect(game.boltRisk('player')).toBe(0);
   });
 
   it('counts down to the weather from two dygn before', () => {
