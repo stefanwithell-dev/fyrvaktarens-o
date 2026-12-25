@@ -253,7 +253,6 @@ button:disabled { cursor: not-allowed; }
 /* Cards are held in a fan: each one rotates around a point far below the screen. */
 .play-card { --accent: #4f8f6e; --fan-tilt: calc(var(--fan-pos, 0) * var(--fan-step, 6deg)); position: relative; flex: 0 0 var(--card-w); width: var(--card-w); height: 166px; margin-left: var(--overlap); padding: 8px 8px 20px; display: flex; flex-direction: column; align-items: center; gap: 4px; transform: rotate(var(--fan-tilt, 0deg)); transform-origin: 50% 360%; border: 2px solid #c9ad74; border-radius: 12px; background: linear-gradient(160deg, #fffaf0, var(--parchment) 55%, #e8d9b4); color: #2c2414; text-align: center; box-shadow: -6px 8px 18px rgba(0, 0, 0, 0.4), inset 0 0 0 3px rgba(255, 255, 255, 0.55), inset 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: auto; transition: transform 200ms cubic-bezier(0.2, 0.8, 0.3, 1.25), box-shadow 160ms ease, filter 160ms ease; animation: deal-in 520ms cubic-bezier(0.2, 0.8, 0.3, 1.1) both; animation-delay: calc(var(--i, 0) * 70ms); }
 .play-card:first-child { margin-left: 0; }
-.play-card:hover:not(.card-off) { z-index: 10; transform: rotate(calc(var(--fan-tilt, 0deg) * 0.5)) translateY(-30px) scale(1.06); box-shadow: 0 18px 34px rgba(0, 0, 0, 0.55), inset 0 0 0 3px rgba(255, 255, 255, 0.55), 0 0 0 2px var(--accent); }
 .play-card.card-selected { z-index: 12; transform: rotate(0deg) translateY(-48px) scale(1.1); border-color: var(--gold-hi); box-shadow: 0 0 0 3px var(--gold), 0 0 30px rgba(246, 216, 145, 0.65), 0 20px 36px rgba(0, 0, 0, 0.55); }
 .play-card.card-unaffordable { filter: grayscale(0.55) brightness(0.82); }
 .play-card.card-off { filter: grayscale(0.7) brightness(0.6); }
@@ -400,7 +399,6 @@ button:disabled { cursor: not-allowed; }
   .hud-bottom { height: 170px; padding: 0 8px 8px; }
   .card-hand { --card-w: 84px; --fan-step: 3deg; --overlap: min(-16px, calc((100% - 24px - var(--n, 5) * var(--card-w)) / (var(--n, 5) - 1))); width: calc(100% - 100px); margin-right: auto; padding: 0 0 0 16px; margin-bottom: -10px; }
   .play-card { height: 122px; padding: 6px 6px 18px; transform-origin: 50% 300%; }
-  .play-card:hover:not(.card-off) { transform: rotate(calc(var(--fan-tilt, 0deg) * 0.5)) translateY(-18px); }
   .play-card.card-selected { transform: rotate(0deg) translateY(-34px) scale(1.06); }
   .card-help { padding: 7px 0 0 7px; }
   .card-art { width: 40px; height: 40px; font-size: 20px; }
@@ -447,7 +445,6 @@ button:disabled { cursor: not-allowed; }
   .hud-bottom { height: 104px; padding: 0 8px 6px; }
   .card-hand { --card-w: 72px; --overlap: -14px; --fan-step: 3deg; width: calc(100% - 210px); margin: 0 auto -8px 0; padding: 0; }
   .play-card { height: 94px; padding: 5px 5px 16px; transform-origin: 50% 320%; }
-  .play-card:hover:not(.card-off) { transform: rotate(calc(var(--fan-tilt, 0deg) * 0.5)) translateY(-12px); }
   .play-card.card-selected { transform: rotate(0deg) translateY(-22px); }
   .card-help { height: 34px; padding: 6px 0 0 6px; }
   .card-art { width: 30px; height: 30px; font-size: 15px; }
