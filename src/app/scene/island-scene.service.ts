@@ -103,6 +103,8 @@ export class IslandSceneService {
   private readonly effectLayer = new THREE.Group();
   private readonly battle = new BattleEffects();
   private doomSky?: DoomSky;
+  /** The storm sky last asked for. It may be asked for before the scene exists, as when a saved match is opened at night. */
+  private doomWanted = { active: false, calm: false };
   /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
   private laser?: LaserScene;
   private readonly placementPads: PlacementPad[] = [];
@@ -205,6 +207,7 @@ export class IslandSceneService {
     this.scene.add(this.effectLayer);
     this.scene.add(this.battle.layer);
     this.doomSky = new DoomSky();
+    Object.assign(this.doomSky, this.doomWanted);
     this.scene.add(this.doomSky.layer);
     this.sync(state, null, null);
     this.resetView();
@@ -559,6 +562,7 @@ export class IslandSceneService {
 
   /** Turns on the purple storm sky of the nights when doomsday weather is coming. */
   setDoomSky(active: boolean, calm = false): void {
+    this.doomWanted = { active, calm };
     if (!this.doomSky) return;
     this.doomSky.calm = calm;
     if (this.doomSky.active === active) return;
