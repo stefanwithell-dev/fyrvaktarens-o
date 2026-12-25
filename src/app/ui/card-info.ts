@@ -1,5 +1,5 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, input, output, viewChild } from '@angular/core';
-import { BREAD_UPKEEP, DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, FIXTURES, FOOD_CHAIN, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, buildingForm, renovationCost } from '../game/duel-data';
+import { BREAD_UPKEEP, DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, FIXTURES, FOOD_CHAIN, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, buildingForm, renovationCost, upgradeTech } from '../game/duel-data';
 import { DuelBuildingType, DuelTechs } from '../game/duel.models';
 import { RESOURCES, TERRAINS } from '../game/game-data';
 import { ResourceAmounts, ResourceKey } from '../game/game.models';
@@ -59,7 +59,11 @@ export class CardInfo implements AfterViewInit, OnDestroy {
   /** The building as the card builds it, then each kind it can be rebuilt into. */
   readonly levels = computed(() => Array.from({ length: this.definition().maxLevel ?? 3 }, (_, index) => {
     const { name, description, produces, consumes } = buildingForm(this.type(), index + 1);
-    return { level: index + 1, name, description, makes: this.items(produces), consumes, cost: index ? renovationCost(index) : null };
+    const tech = upgradeTech(this.type(), index + 1);
+    return {
+      level: index + 1, name, description, makes: this.items(produces), consumes, cost: index ? renovationCost(this.type(), index) : null,
+      lockedBy: tech && !this.techs()[tech] ? DUEL_TECHS[tech].name : '',
+    };
   }));
 
   ngAfterViewInit(): void {

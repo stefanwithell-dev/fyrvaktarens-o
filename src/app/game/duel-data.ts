@@ -11,6 +11,10 @@ export const LIGHTHOUSE_UPGRADE_TECHS: Partial<Record<number, DuelTechKey>> = {
   6: 'grand_beacon',
 };
 
+/** The research a building needs before it can reach a level. */
+export const upgradeTech = (type: DuelBuildingType, level: number): DuelTechKey | null =>
+  type === 'lighthouse' ? LIGHTHOUSE_UPGRADE_TECHS[level] ?? null : type === 'mirror_shield' && level === 3 ? 'shield_dome' : null;
+
 /**
  * Cost of upgrading the lighthouse TO the given level. Each step asks for a new
  * branch of the economy (iron, then tools and bread), so the race never turns
@@ -170,9 +174,11 @@ export const breadUpkeep = (buildings: number): number => Math.max(0, buildings 
 /** Buildings that work at full speed even when the bread runs out, so an island can always feed itself again. */
 export const FOOD_CHAIN: DuelBuildingType[] = ['wheat_farm', 'windmill', 'bakery'];
 
+/** The prism shield sends beams back, so it asks for glass, steel and chemicals of its own. */
+export const PRISM_COST: ResourceAmounts = { stone: 20, glass: 18, steel: 12, chemicals: 10 };
 /** Cost of rebuilding anything but the lighthouse from this level to the next. */
-export const renovationCost = (level: number): ResourceAmounts =>
-  (level >= 2 ? { wood: 16, stone: 16, planks: 6, tools: 2 } : { wood: 12, stone: 8 });
+export const renovationCost = (type: DuelBuildingType, level: number): ResourceAmounts =>
+  type === 'mirror_shield' && level >= 2 ? { ...PRISM_COST } : (level >= 2 ? { wood: 16, stone: 16, planks: 6, tools: 2 } : { wood: 12, stone: 8 });
 
 export function scaleAmounts(amounts: ResourceAmounts, multiplier: number): ResourceAmounts {
   return Object.fromEntries((Object.entries(amounts) as [ResourceKey, number][]).map(([key, amount]) => [key, amount * multiplier])) as ResourceAmounts;
@@ -205,7 +211,7 @@ export const DUEL_TECHS: Record<DuelTechKey, DuelTech> = {
   coffee_machine: { act: 2, name: 'Kaffemaskin 3000', description: 'Ger en extra handling varje runda, med start direkt, och låser upp Fyrtorn nivå 5.', cost: { science: 41, steel: 11 } },
   beacon_laser: { act: 3, name: 'Fyrlaser', description: 'I skymning och natt kan fyren skjuta på motståndares byggnader, från fyrnivå 6 även på dagen. Första träffen skadar, andra förstör.', cost: { science: 42, glass: 10, chemicals: 3 } },
   bomb_ship: { act: 3, name: 'Bombskepp', description: 'Skicka skepp med bomber mot hamnar, broar och byggnader vid kusten. Kräver egen hamn.', cost: { science: 45, planks: 14, chemicals: 8 } },
-  shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till.', cost: { science: 48, glass: 21, steel: 17 } },
+  shield_dome: { act: 3, name: 'Skyddskupol', description: 'Dina spegelsköldar och bomnät stoppar en träff till. Låser också upp Prismasköld, som studsar strålen tillbaka.', cost: { science: 48, glass: 21, steel: 17 } },
   laser_overload: { act: 3, name: 'Överladdad laser', description: 'Fyrlasern förstör direkt i stället för att skada, och tömmer hela den sköld som stoppar den.', cost: { science: 50, steel: 17, chemicals: 18 } },
   chain_bomb: { act: 3, name: 'Kedjebomb', description: 'Bomben skadar även byggnaderna intill målet.', cost: { science: 53, steel: 14, chemicals: 24 } },
   grand_beacon: { act: 3, name: 'Domedagsfyr', description: 'Låser upp Fyrtorn nivå 6, där lasern tar två hjärtan från en fyr i mörkret och ett på dagen.', cost: { science: 63, steel: 20, chemicals: 29 } },
@@ -246,8 +252,11 @@ export const HITS_PER_ROUND = 2;
 /** The hearts of a whole lighthouse: every level makes it sturdier. */
 export const lighthouseHearts = (level: number): number => HEARTS_BASE + level;
 export const HEARTS_BASE = 1;
-/** The price of mending one heart. It takes no action and has no limit, so only a working economy keeps up with a laser. */
-export const MEND_COST: ResourceAmounts = { stone: 16, planks: 6, steel: 3 };
+/**
+ * The price of mending one heart. It takes no action and has no limit, so only a working economy keeps up with a laser.
+ * A price that grows with each heart was tried: then shooting at nothing but the lighthouse wins most.
+ */
+export const MEND_COST: ResourceAmounts = { stone: 32, planks: 12, steel: 6 };
 /** Seats without the shield research are left alone until this dygn, so nobody can hide behind not knowing. */
 export const TRUCE_ENDS_DAY = 5;
 /** From this dygn doomsday weather takes hearts from every lighthouse at dawn: one the first time, then one more each dygn. */
