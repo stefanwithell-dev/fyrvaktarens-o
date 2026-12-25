@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { TECH_CHAIN } from './duel-data';
+import { PRISM_COST, TECH_CHAIN } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId, IsletStation } from './duel.models';
@@ -78,6 +78,17 @@ describe('weapons and defences', () => {
     change((state) => { state.grid[3][8].building = { type: 'mirror_shield', level: 3 }; state.players.player.laserAt = undefined; });
     expect(game.fireLaser(2, 8)).toBe(true);
     expect(at(5, 0)?.damaged).toBe(true);
+  });
+
+  it('asks for the dome research and its own materials before a prism shield', () => {
+    put(6, 1, 'mirror_shield', 'player', 2);
+    change((state) => { state.players.player.techs = upTo('laser_overload'); state.players.player.techs.shield_dome = false; Object.assign(state.players.player.resources, PRISM_COST); });
+    expect(game.upgradeAt(6, 1)).toBe(false);
+    expect(game.status()).toContain('Skyddskupol');
+    change((state) => { state.players.player.techs.shield_dome = true; });
+    expect(game.upgradeAt(6, 1)).toBe(true);
+    expect(at(6, 1)?.level).toBe(3);
+    expect(game.player.resources.chemicals).toBe(0);
   });
 
   it.each([[1, 2], [2, 3]])('reaches further than its neighbours: a level %i shield covers %i tiles', (level, reach) => {

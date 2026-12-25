@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, marketPrice, renovationCost, researchAct, scaleAmounts,
+  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -344,8 +344,7 @@ export class DuelRules {
 
   requiredTechForUpgradeAt(row: number, column: number): DuelTechKey | null {
     const building = this.state().grid[row]?.[column]?.building;
-    if (!building || building.type !== 'lighthouse') return null;
-    return LIGHTHOUSE_UPGRADE_TECHS[building.level + 1] ?? null;
+    return building ? upgradeTech(building.type, building.level + 1) : null;
   }
 
   canUpgradeAt(row: number, column: number): boolean {
@@ -369,7 +368,9 @@ export class DuelRules {
     if (building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) return this.fail('Maxnivå uppnådd.');
     const reqTech = this.requiredTechForUpgradeAt(row, column);
     if (reqTech && !this.seat(state, this.actor).techs[reqTech]) {
-      return this.fail(`Forska ${DUEL_TECHS[reqTech].name} innan du uppgraderar fyrtornet till nivå ${building.level + 1}.`);
+      return this.fail(building.type === 'lighthouse'
+        ? `Forska ${DUEL_TECHS[reqTech].name} innan du uppgraderar fyrtornet till nivå ${building.level + 1}.`
+        : `Forska ${DUEL_TECHS[reqTech].name} innan du bygger om till ${buildingForm(building.type, building.level + 1).name}.`);
     }
     const cost = this.upgradeCostAt(row, column);
     if (!this.hasFunds(this.seat(state, this.actor), cost)) return this.fail(`Behöver ${this.formatCost(cost)} för att uppgradera.`);
@@ -1515,7 +1516,7 @@ export class DuelRules {
 
   private upgradeCostFor(type: BuildingType, level: number): ResourceAmounts {
     if (type === 'lighthouse') return { ...(LIGHTHOUSE_UPGRADE_COSTS[level + 1] ?? {}) };
-    return renovationCost(level);
+    return renovationCost(type, level);
   }
 
   /** Tearing a building down gives half its cost back. */
@@ -2149,6 +2150,8 @@ export class DuelRules {
       const building = tile.building;
       if (tile.owner !== owner || !building || FIXTURES.includes(building.type)) continue;
       if (building.level >= (DUEL_BUILDINGS[building.type].maxLevel ?? 3)) continue;
+      const tech = upgradeTech(building.type, building.level + 1);
+      if (tech && !player.techs[tech]) continue;
       const cost = this.upgradeCostFor(building.type, building.level);
       if (!this.hasFunds(player, cost)) continue;
       const value = this.productionValue(state, owner, building.type, tile, needs, building.level + 1) - this.productionValue(state, owner, building.type, tile, needs, building.level);

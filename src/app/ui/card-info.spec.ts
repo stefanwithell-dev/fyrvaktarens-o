@@ -28,6 +28,13 @@ describe('the info on a building card', () => {
     expect(open('library').text).toContain('Kräver forskningen Skärgårdsarkiv');
   });
 
+  it('names the research and the price of a prism shield', () => {
+    const { element } = open('mirror_shield');
+    const [, tower, prism] = Array.from(element.querySelectorAll('.levels li'), (level) => level.textContent ?? '');
+    expect(tower).not.toContain('Kräver');
+    expect(prism).toContain('Kräver forskningen Skyddskupol');
+  });
+
   it('shows a bridge as it is, with nothing to rebuild it into', () => {
     expect(open('bridge').text).not.toContain('Ombyggnad');
     expect(open('bridge').text).not.toContain('bröd per runda');
