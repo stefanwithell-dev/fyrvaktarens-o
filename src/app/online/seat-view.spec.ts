@@ -5,7 +5,9 @@ describe('seat view', () => {
   it('puts the second duel seat in "player", mirrors the board and maps taps back', () => {
     const game = duelEngine.create(2, 4, [0, 1]);
     const map = seatMap(game.duel.seats, 1, game.duel.layout);
+    game.duel.doom = { turn: 7, final: false, hits: [{ seat: 'cpu', row: 3, column: 8, loss: 1, razed: [{ row: 3, column: 7 }] }] };
     const local = toLocalState(game.duel, map, ['Stefan', 'Bo']);
+    expect(local.doom?.hits).toEqual([{ seat: 'player', row: 3, column: 1, loss: 1, razed: [{ row: 3, column: 2 }] }]);
     expect(map.mirrored).toBe(true);
     expect(local.seats).toEqual(['player', 'cpu']);
     expect(local.names?.cpu).toBe('Stefan');

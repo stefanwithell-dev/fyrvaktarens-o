@@ -7,7 +7,7 @@ import {
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
-  AttackShot, BoardSpot, CanalIslet, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
   DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract,
 } from './duel.models';
 import { BuildingInstance, BuildingType, DamageSource, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
@@ -681,14 +681,19 @@ export class DuelRules {
     const falling = standing.filter((seat) => this.lighthouseHealth(seat, state).hearts <= loss);
     // Somebody has to be left to win.
     const spared = falling.length === standing.length ? this.sturdiest(state, standing) : null;
+    const hits: DoomHit[] = [];
     for (const seat of standing) {
-      const building = this.lighthouseOf(state, seat)!.building!;
+      const tile = this.lighthouseOf(state, seat)!;
+      const building = tile.building!;
+      const before = this.lighthouseHealth(seat, state).hearts;
       building.wounds = Math.min((building.wounds ?? 0) + loss, lighthouseHearts(building.level) - (falling.includes(seat) && seat !== spared ? 0 : 1));
       building.weathered = Math.min((building.weathered ?? 0) + loss, building.wounds);
+      hits.push({ seat, ...spotOf(tile), loss: before - this.lighthouseHealth(seat, state).hearts });
     }
     const fallen = falling.filter((seat) => seat !== spared);
-    for (const seat of fallen) if (!state.winner) this.eliminate(state, seat);
-    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr för gott.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
+    for (const seat of fallen) if (!state.winner) hits.find((hit) => hit.seat === seat)!.razed = this.eliminate(state, seat);
+    state.doom = { turn: state.turnNumber, hits, final: !!state.winner };
+    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
   }
 
   /** True when a charged, whole mirror shield of the tile's owner reaches it. */

@@ -2,22 +2,23 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomLoss } from './game/duel-data';
+import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomForecast, doomLoss, isDoomNight } from './game/duel-data';
 import { DuelPhase, replayPhases } from './game/replay-phase';
-import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
+import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
 import { playLaserCharge, playLaserFire } from './scene/laser-sounds';
 import { DiceRoller } from './scene/dice-roller';
 import { CardInfo } from './ui/card-info';
+import { Hearts, LighthouseHealth } from './ui/hearts';
 import { Cost, ResourceIcon } from './ui/resource-icon';
 import { OnlineBar } from './online/online-bar';
 import { OnlinePanel } from './online/online-panel';
 import { OnlineService } from './online/online.service';
 
 type PanelTab = 'goals' | 'research' | 'trade' | 'rivalry' | 'cpu';
-type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'cpu';
+type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'doom' | 'cpu';
 
 interface PhaseBanner { id: number; title: string; sub: string; tone: BannerTone }
 type LightMode = 'auto' | 'on' | 'off';
@@ -39,7 +40,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla fyrar varje gryning, och de går inte att laga.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla fyrar varje gryning, och de går inte att laga. Åskmolnet bredvid dygnet räknar ner till nästa gång.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -55,7 +56,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, CardInfo, Cost, ResourceIcon],
+  imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, CardInfo, Cost, Hearts, ResourceIcon],
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -164,7 +165,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     return this.game.cpuSeats(state).map((id, index) => ({
       id, index, name: this.game.seatName(id, state), goal: state.players[id]?.goalIndex ?? 0,
-      level: this.game.lighthouseLevelOf(id), health: this.game.lighthouseHealth(id, state), out: !!state.players[id]?.out, contracts: state.contractsWon[id] ?? 0,
+      level: this.game.lighthouseLevelOf(id), health: this.shownHealth(id, state), out: !!state.players[id]?.out && !this.doomWaiting().some((hit) => hit.seat === id), contracts: state.contractsWon[id] ?? 0,
     }));
   });
   /** The CPU log, with the mover's name in front when there are several CPUs. */
@@ -203,6 +204,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** True during the close-up of your lighthouse firing. The rest of the screen steps aside for it. */
   readonly laserScene = signal(false);
   private laserSound?: GainNode;
+  /** Lighthouses doomsday weather has struck in the rules but not yet on the screen. Until then they look as they did. */
+  private readonly doomWaiting = signal<DoomHit[]>([]);
+  private doomBefore: DuelTile[][] | null = null;
+  private doomTimers: ReturnType<typeof setTimeout>[] = [];
+  /** True while the bolts of doomsday weather fall. */
+  readonly doomStriking = signal(false);
+  /** The hearts breaking over the lighthouses that were just struck. */
+  readonly doomMarks = signal<{ seat: DuelPlayerId; x: number; y: number; loss: number }[]>([]);
   private heldTimer?: ReturnType<typeof setTimeout>;
   private impactTimer?: ReturnType<typeof setTimeout>;
   /** A label floating over the tile the CPU just built on. */
@@ -216,6 +225,21 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return (run ? run.phases[Math.max(0, run.shown - 1)] : this.heldPhase()) ?? this.state();
   });
   readonly shownNight = computed(() => this.shownPhase().cycleStep >= 5);
+  /** The next doomsday dawn: rounds left and hearts it takes. Null before dygn 5 and once the match is over. */
+  readonly doom = computed(() => {
+    const { turnNumber, cycleStep } = this.shownPhase();
+    return this.state().winner ? null : doomForecast(turnNumber, cycleStep);
+  });
+  /** The storm gathers the night before, and stays until the last bolt has fallen. */
+  private readonly doomSky = computed(() => this.doomStriking() || (!this.state().winner && isDoomNight(this.shownPhase().turnNumber, this.shownPhase().cycleStep)));
+  doomLabel(): string {
+    const doom = this.doom();
+    if (!doom) return '';
+    const when = doom.rounds === 1 ? 'när den här rundan är slut' : `om ${doom.rounds} rundor`;
+    return `Domedagsvädret slår till i gryningen ${when} och tar ${doom.loss} ${doom.loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr`;
+  }
+  /** Tapping the countdown spells it out in the herald. */
+  explainDoom(): void { this.game.status.set(`${this.doomLabel()}. De går inte att laga.`); }
   readonly shownCycleLabel = computed(() => DUEL_CYCLE_LABELS[this.shownPhase().cycleStep - 1]);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
   readonly sceneView = computed<DuelGameState>(() => {
@@ -240,6 +264,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (held) {
       for (const spot of shotSpots(held.shot)) pending.set(spotKey(spot), held.before[spot.row][spot.column]);
       if (held.shot.kind === 'fog' || (held.shot.kind === 'landing' && run)) unseen.push(held.shot);
+    }
+    for (const hit of this.doomWaiting()) {
+      for (const spot of hit.razed ?? []) if (this.doomBefore) pending.set(spotKey(spot), this.doomBefore[spot.row][spot.column]);
+      const tile = state.grid[hit.row][hit.column];
+      if (!tile.building || pending.has(spotKey(hit))) continue;
+      const { wounds = 0, weathered = 0 } = tile.building;
+      pending.set(spotKey(hit), { ...tile, building: { ...tile.building, wounds: Math.max(0, wounds - hit.loss), weathered: Math.max(0, weathered - hit.loss) } });
     }
     if (!pending.size) return state;
     // Rewind the ships: one that has landed is still at sea, one that has set out is still in harbour. Fog has not come yet.
@@ -302,6 +333,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       this.scene.showLight(visible ? (row, column) => this.game.isProtectedAt(row, column) : null);
       this.scene.setNightActivity((row, column) => this.game.isWorkingAtNight(row, column));
     });
+    effect(() => this.scene.setDoomSky(this.doomSky(), this.reducedMotion()));
     effect(() => this.reactToState(this.state()));
     // Online: the match starting closes the title, and the others' turns replay when yours comes back.
     effect(() => { if (this.online.inMatch()) this.titleOpen.set(false); });
@@ -370,7 +402,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  ngOnDestroy(): void { this.scene.dispose(); this.diceRoller?.dispose(); }
+  ngOnDestroy(): void { this.cancelDoom(); this.scene.dispose(); this.diceRoller?.dispose(); }
   chooseTile(row: number, column: number): void {
     this.phoneMenu.set(null);
     this.selectedTile.set({ row, column });
@@ -484,15 +516,55 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       : { title: 'Natt 2', sub: 'Sista nattrundan innan gryningen', tone: 'night' };
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
-    if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
+    if (step === 5 && isDoomNight(state.turnNumber, step)) {
+      const { loss } = doomForecast(state.turnNumber, step)!;
+      banner = { title: 'Domedagsnatt', sub: `I gryningen tar ovädret ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr`, tone: 'doom' };
+      this.playBoom(0.2, true);
+    } else if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
     else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
     if (step === 1 && state.turnNumber >= DOOM_DAY) {
       const loss = doomLoss(state.turnNumber);
-      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} för gott · nästa gryning ${loss + 1}`, tone: 'storm' };
-      this.scene.playStorm(state.grid.flat().filter((tile) => tile.building?.type === 'lighthouse'), this.reducedMotion());
-      this.playBoom(0.3, true);
+      const fallen = (state.doom?.turn === state.turnNumber ? state.doom.hits : []).filter((hit) => hit.razed).map((hit) => this.game.seatName(hit.seat, state));
+      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} · ${fallen.length ? `${fallen.join(' och ')} är ute` : `nästa gryning ${loss + 1}`}`, tone: 'doom' };
     } else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Domedagsvädret kommer nästa gryning och tar hjärtan som inte går att laga';
     this.showBanner(banner);
+  }
+  /** Your turn begins: the weather strikes first when it is due, and then the banner says what happened. */
+  private announcePhase(): void {
+    if (this.doomWaiting().length) this.strikeDoom(() => this.showPhaseBanner());
+    else this.showPhaseBanner();
+  }
+  /** Holds back what the weather did at dawn until it can be shown. */
+  private holdDoom(before: DuelTile[][]): void {
+    this.cancelDoom();
+    const { doom, turnNumber, cycleStep } = this.state();
+    if (!doom || doom.turn !== turnNumber || cycleStep !== 1) return;
+    this.doomBefore = before;
+    this.doomWaiting.set(doom.hits);
+  }
+  /** A bolt for every lighthouse, a heart that breaks over it, and then whatever comes next. */
+  private strikeDoom(then: () => void): void {
+    const hits = this.doomWaiting();
+    this.doomStriking.set(true);
+    const falls = this.scene.playDoom(hits, this.reducedMotion());
+    hits.forEach((hit, index) => {
+      this.playBoom(falls[index] / 1000, true);
+      this.doomTimers.push(setTimeout(() => {
+        const point = this.scene.projectTile(hit.row, hit.column, 2.4);
+        if (point && hit.loss) this.doomMarks.update((marks) => [...marks, { seat: hit.seat, x: Math.min(window.innerWidth - 66, Math.max(66, point.x)), y: point.y, loss: hit.loss }]);
+        this.doomWaiting.update((waiting) => waiting.filter((other) => other !== hit));
+        this.refreshScene();
+      }, falls[index]));
+    });
+    this.doomTimers.push(setTimeout(() => { this.cancelDoom(); then(); }, Math.max(...falls) + 1900));
+  }
+  private cancelDoom(): void {
+    this.doomTimers.forEach(clearTimeout);
+    this.doomTimers = [];
+    this.doomBefore = null;
+    this.doomWaiting.set([]);
+    this.doomMarks.set([]);
+    this.doomStriking.set(false);
   }
   private showBanner(banner: Omit<PhaseBanner, 'id'>): void {
     this.banner.set({ id: Date.now(), ...banner });
@@ -503,6 +575,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
   private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null, ahead: DuelPlayerId[] = []): void {
     const state = this.state();
+    this.holdDoom(before);
+    if (state.winner && state.doom?.final) {
+      this.endingShot.set(true);
+      this.refreshScene();
+      this.strikeDoom(() => this.endingShot.set(false));
+      return;
+    }
     if (state.winner) {
       // The blow that ended the match is worth seeing before the last word.
       const last = state.lastShot;
@@ -597,14 +676,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // Your own bomb ship arrives when your turn begins.
     const held = this.heldShot();
     if (!held && !skippedLaser) {
-      this.showPhaseBanner();
+      this.announcePhase();
       return;
     }
     // Let it be seen before the banner covers the board.
     if (skippedLaser) this.showShot(skippedLaser, 1);
     if (held) this.showOwnShot(held.shot, held.before);
     clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => this.showPhaseBanner(), 1900);
+    this.bannerTimer = setTimeout(() => this.announcePhase(), 1900);
   }
   private releasePhase(): void {
     clearTimeout(this.phaseTimer);
@@ -908,15 +987,19 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
 
   /** Your lighthouse: hearts left and hearts at most. */
-  readonly health = computed(() => this.game.lighthouseHealth('player', this.state()));
+  readonly health = computed(() => this.shownHealth('player', this.state()));
+  /** Hearts as the screen should show them: those the weather is about to take are still there. */
+  private shownHealth(seat: DuelPlayerId, state: DuelGameState): LighthouseHealth {
+    const health = this.game.lighthouseHealth(seat, state);
+    const coming = this.doomWaiting().find((hit) => hit.seat === seat);
+    // A fallen lighthouse is gone from the board already. The bolt takes its last hearts.
+    if (coming && !health.most) return { hearts: coming.loss, most: coming.loss, gone: 0 };
+    return coming ? { ...health, hearts: health.hearts + coming.loss, gone: Math.max(0, health.gone - coming.loss) } : health;
+  }
   /** The hearts of the lighthouse on the chosen tile. */
   get selectedHealth() {
     const tile = this.selectedTileData;
-    return tile.building?.type === 'lighthouse' && tile.owner ? this.game.lighthouseHealth(tile.owner, this.state()) : null;
-  }
-  /** ♥ is whole, ♡ can be mended, ✕ went with the doomsday weather for good. */
-  heartRow({ hearts, most, gone }: { hearts: number; most: number; gone: number }): string {
-    return '♥'.repeat(hearts) + '♡'.repeat(Math.max(0, most - gone - hearts)) + '✕'.repeat(Math.min(gone, most - hearts));
+    return tile.building?.type === 'lighthouse' && tile.owner ? this.shownHealth(tile.owner, this.state()) : null;
   }
   readonly mendCost = MEND_COST;
   mendBlocker(): string { return this.game.mendBlocker('player', this.state()); }
@@ -1237,6 +1320,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.online.room()) this.online.leaveRoom();
     this.scenesSeen.clear();
     this.releasePhase();
+    this.cancelDoom();
     this.game.startNewMatch(difficulty, seats);
     this.selectedTile.set(this.game.homeTile());
     this.selectedCardIndex.set(null);

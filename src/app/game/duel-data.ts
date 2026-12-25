@@ -262,6 +262,16 @@ export const TRUCE_ENDS_DAY = 5;
 /** From this dygn doomsday weather takes hearts from every lighthouse at dawn: one the first time, then one more each dygn. */
 export const DOOM_DAY = 7;
 export const doomLoss = (turnNumber: number): number => Math.max(0, turnNumber - DOOM_DAY + 1);
+/** The countdown to the weather shows from this many dygn before it first strikes. */
+const DOOM_NOTICE = 2;
+/** Rounds left until the next doomsday dawn and the hearts it takes, or null while it is far off. */
+export function doomForecast(turnNumber: number, cycleStep: number): { rounds: number; loss: number } | null {
+  if (turnNumber < DOOM_DAY - DOOM_NOTICE) return null;
+  const strikes = Math.max(DOOM_DAY, turnNumber + 1);
+  return { rounds: (strikes - turnNumber) * 6 - cycleStep + 1, loss: doomLoss(strikes) };
+}
+/** True on the nights before a dawn with doomsday weather. */
+export const isDoomNight = (turnNumber: number, cycleStep: number): boolean => cycleStep >= 5 && turnNumber >= DOOM_DAY - 1;
 
 /** Hits a shield or a net takes: one, or two under the dome. */
 export const defenceStrength = (techs: DuelTechs): number => (techs.shield_dome ? 2 : 1);

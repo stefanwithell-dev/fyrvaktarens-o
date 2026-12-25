@@ -1,4 +1,4 @@
-<div class="stage" [class.stage-dimmed]="titleOpen()">
+<div class="stage" [class.stage-dimmed]="titleOpen()" [class.doom-shake]="doomMarks().length">
   <canvas #boardCanvas aria-label="Interaktiv 3D-karta över den gemensamma ön"></canvas>
   <div class="vignette" aria-hidden="true"></div>
 </div>
@@ -14,6 +14,12 @@
       <span>{{ shownCycleLabel() }} · {{ difficulties[state().difficulty].label }}</span>
       <button type="button" class="crest-night" [class.alert]="shownNight() || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
     </div>
+    @if (doom(); as next) {
+      <button type="button" class="doom-clock" [class.near]="next.rounds <= 2" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="doom-cloud" d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 7.2a4 4 0 0 1-.5 7.8z" /><path class="doom-bolt" d="M13 10l-4.5 6.5h3L10 22l5.5-7.5h-3L15 10z" /></svg>
+        <span><b>−{{ next.loss }} ♥</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small></span>
+      </button>
+    }
     <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + shownCycleLabel()">
       @for (phase of dayPhases; track phase) {<i [class.dial-night]="phase > 3" [class.dial-done]="phase < shownPhase().cycleStep - 1" [class.dial-now]="phase === shownPhase().cycleStep - 1"></i>}
     </div>
@@ -47,9 +53,9 @@
 
   <div class="hud-right">
     <div class="rival" title="Fyrarnas hjärtan">
-      <div class="race-row"><span class="race-name you">Du</span><span class="hearts">{{ heartRow(health()) }}</span></div>
+      <div class="race-row"><span class="race-name you">Du</span><app-hearts class="hearts" [health]="health()" /></div>
       @for (rival of rivals(); track rival.id) {
-        <div class="race-row" [attr.data-seat]="rival.id"><span class="race-name foe">{{ rival.name }}</span><span class="hearts">{{ rival.out ? 'utslagen' : heartRow(rival.health) }}</span></div>
+        <div class="race-row" [attr.data-seat]="rival.id"><span class="race-name foe">{{ rival.name }}</span>@if (rival.out) {<span class="hearts">utslagen</span>} @else {<app-hearts class="hearts" [health]="rival.health" />}</div>
       }
     </div>
     <button class="round-icon" type="button" (click)="openIntro()" title="Så spelar du (?)" aria-label="Så spelar du">?</button>
@@ -205,7 +211,7 @@
       }
       @case ('cpu') {
         <h3 class="panel-title">{{ rivals().length > 1 ? 'Motståndarna' : 'Motståndaren' }} · {{ difficulties[state().difficulty].label }}</h3>
-        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }{{ rival.out ? 'Utslagen' : heartRow(rival.health) + ' · fyrtorn nivå ' + rival.level }}</p>}
+        @for (rival of rivals(); track rival.id) {<p class="panel-note">@if (rivals().length > 1) {<b>{{ rival.name }}</b> · }@if (rival.out) {Utslagen} @else {<app-hearts class="hearts" [health]="rival.health" /> · fyrtorn nivå {{ rival.level }}}</p>}
         @if (state().cpuTempo) {<p class="panel-note foe-note">{{ state().cpuTempo }}</p>}
         @if (cpuLines().length) {<ol class="log">@for (line of cpuLines(); track $index) {<li>{{ line }}</li>}</ol>} @else {<p class="panel-note">Ingen CPU har gjort något drag än.</p>}
         @if (state().roundReport.length) {<h3 class="panel-title small">Din senaste runda</h3><ul class="log">@for (line of state().roundReport; track $index) {<li>{{ line }}</li>}</ul>}
@@ -228,9 +234,9 @@
     </div>
     @if (selectedHealth; as fyr) {
       <div class="heart-box">
-        <strong class="hearts" [attr.aria-label]="fyr.hearts + ' av ' + fyr.most + ' hjärtan'">{{ heartRow(fyr) }}</strong>
+        <app-hearts class="hearts" [health]="fyr" />
         <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
-        @if (fyr.gone) {<p>✕ Domedagsvädret har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }} för gott.</p>}
+        @if (fyr.gone) {<p>Domedagsvädret har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }}. {{ fyr.gone === 1 ? 'Det' : 'De' }} går inte att laga.</p>}
         @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most - fyr.gone) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>
@@ -350,6 +356,12 @@
     </button>
   </div>
 </footer>
+
+<!-- Doomsday weather: a flash, and a heart that breaks over every lighthouse -->
+@if (doomMarks().length) {<div class="doom-flash" aria-hidden="true"></div>}
+@for (mark of doomMarks(); track mark.seat) {<div class="doom-mark" [style.left.px]="mark.x" [style.top.px]="mark.y" aria-hidden="true">
+  <svg viewBox="0 0 48 44"><path class="half left" d="M24 42C10 31 2 24 2 14A11 11 0 0 1 24 9l-4 8 7 6-5 8z" /><path class="half right" d="M24 42C38 31 46 24 46 14A11 11 0 0 0 24 9l-4 8 7 6-5 8z" /></svg>
+  <b>−{{ mark.loss }}</b></div>}
 
 <!-- Phase banner & CPU replay ------------------------------------------------ -->
 @if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}

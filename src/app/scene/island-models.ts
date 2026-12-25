@@ -376,8 +376,8 @@ export interface ModelPlacement {
   net?: number;
   /** Mirror shield: beams it can still stop. */
   charges?: number;
-  /** Lighthouse: hearts left and hearts at most. Left out until anyone can shoot. */
-  hearts?: { left: number; most: number };
+  /** Lighthouse: hearts left, hearts at most and those the doomsday weather took. Left out until anyone can shoot. */
+  hearts?: { left: number; most: number; gone: number };
 }
 
 /**
@@ -762,40 +762,57 @@ function addShieldDome(group: THREE.Group, charges: number, animations: SceneMod
 const heartTextures = new Map<string, THREE.Texture>();
 
 /** The hearts of a lighthouse on a plate above it, and smoke from its foot once it has been hit. */
-function addHearts(group: THREE.Group, { left, most }: { left: number; most: number }, level: number, animations: SceneModelAnimations): void {
-  const key = `${left}/${most}`;
+function addHearts(group: THREE.Group, { left, most, gone }: { left: number; most: number; gone: number }, level: number, animations: SceneModelAnimations): void {
+  const key = `${left}/${most}/${gone}`;
+  const width = gone ? 300 : 160;
   let map = heartTextures.get(key);
   if (!map) {
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
-    canvas.width = 160;
+    canvas.width = width;
     canvas.height = 80;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.beginPath();
-    ctx.roundRect(5, 8, 150, 64, 32);
+    ctx.roundRect(5, 8, width - 10, 64, 32);
     ctx.fillStyle = '#2a0d0a';
     ctx.fill();
     ctx.lineWidth = 6;
     ctx.strokeStyle = left < most ? '#ff6b5e' : '#fff4dc';
     ctx.stroke();
-    ctx.fillStyle = '#ff5a4a';
-    ctx.beginPath();
-    ctx.moveTo(50, 60);
-    ctx.bezierCurveTo(8, 34, 28, 12, 50, 28);
-    ctx.bezierCurveTo(72, 12, 92, 34, 50, 60);
-    ctx.fill();
+    const heart = (x: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x, 60);
+      ctx.bezierCurveTo(x - 42, 34, x - 22, 12, x, 28);
+      ctx.bezierCurveTo(x + 22, 12, x + 42, 34, x, 60);
+      ctx.fill();
+    };
+    heart(50, '#ff5a4a');
     ctx.fillStyle = '#fff4dc';
     ctx.font = '900 50px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(left), 112, 43);
+    if (gone) {
+      ctx.fillText(String(gone), 252, 43);
+      heart(190, '#a3525c');
+      ctx.lineCap = 'round';
+      for (const [color, thickness] of [['#2a0d0a', 15], ['#ffffff', 7]] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = thickness;
+        ctx.beginPath();
+        ctx.moveTo(167, 62);
+        ctx.lineTo(213, 18);
+        ctx.stroke();
+      }
+    }
     map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     heartTextures.set(key, map);
   }
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
-  sprite.scale.set(0.84, 0.42, 1);
+  sprite.scale.set(width / 160 * 0.84, 0.42, 1);
   sprite.position.set(0, 1.95 + level * 0.06, 0);
   sprite.renderOrder = 6;
   sprite.name = 'hearts';
