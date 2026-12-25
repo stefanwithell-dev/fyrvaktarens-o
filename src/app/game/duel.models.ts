@@ -125,8 +125,8 @@ export interface DoomHit extends BoardSpot {
 }
 
 export interface DuelGameState {
-  /** The latest doomsday weather, so it can be shown. final: it ended the match. */
-  doom?: { turn: number; hits: DoomHit[]; final: boolean };
+  /** The latest doomsday weather, so it can be shown. final: it ended the match. towers: only the islands whose tall towers drew it were struck. */
+  doom?: { turn: number; hits: DoomHit[]; final: boolean; towers?: boolean };
   cycleStep: DuelCycleStep;
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';

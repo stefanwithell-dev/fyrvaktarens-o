@@ -14,10 +14,11 @@
       <span>{{ shownCycleLabel() }} · {{ difficulties[state().difficulty].label }}</span>
       <button type="button" class="crest-night" [class.alert]="shownNight() || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
     </div>
-    @if (doom(); as next) {
-      <button type="button" class="doom-clock" [class.near]="next.rounds <= 2" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
+    @let next = doom();
+    @if (next || boltRisk()) {
+      <button type="button" class="doom-clock" [class.near]="!!next && next.rounds <= 2" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path class="doom-cloud" d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 7.2a4 4 0 0 1-.5 7.8z" /><path class="doom-bolt" d="M13 10l-4.5 6.5h3L10 22l5.5-7.5h-3L15 10z" /></svg>
-        <span><b>−{{ next.loss }} ♥</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small></span>
+        <span>@if (next) {<b>−{{ next.loss }} ♥</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small>@if (boltRisk()) {<small>{{ boltRisk() }} % risk</small>}} @else {<b>{{ boltRisk() }} %</b><small>blixtrisk</small>}</span>
       </button>
     }
     <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + shownCycleLabel()">
@@ -237,6 +238,8 @@
         <app-hearts class="hearts" [health]="fyr" />
         <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
         @if (fyr.gone) {<p>Domedagsvädret har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }}. {{ fyr.gone === 1 ? 'Det' : 'De' }} går inte att laga.</p>}
+        @let risk = riskOf(selectedTileData.owner!);
+        @if (risk) {<p>⚡ Höga torn på ön ger {{ risk }} % risk att blixten tar ett hjärta i gryningen.</p>}
         @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most - fyr.gone) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>

@@ -81,7 +81,7 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.03, crowdProduction: { 3: 1.03, 4: 0.98 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1, crowdProduction: { 3: 0.9, 4: 0.82 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
   normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
@@ -270,6 +270,17 @@ export function doomForecast(turnNumber: number, cycleStep: number): { rounds: n
   const strikes = Math.max(DOOM_DAY, turnNumber + 1);
   return { rounds: (strikes - turnNumber) * 6 - cycleStep + 1, loss: doomLoss(strikes) };
 }
+/** Before the doomsday weather comes every dawn, tall towers can draw a bolt to their own island: from this dygn's dawn. */
+export const TOWER_RISK_DAY = 4;
+/** The risk each point of height adds. */
+const TOWER_RISK = 0.1;
+/** How much a building sticks up: a lighthouse from level 3, one point a level, and every tower beside it. */
+export const towerPoints = (type: DuelBuildingType, level: number): number =>
+  type === 'lighthouse' ? Math.max(0, level - 2) : type === 'alchemy_tower' || (type === 'mirror_shield' && level > 1) ? 1 : 0;
+/** The risk that a bolt strikes an island this high at the dawn that opens a dygn. */
+export const towerRisk = (height: number, dawn: number): number =>
+  dawn >= TOWER_RISK_DAY && dawn < DOOM_DAY ? Math.min(1, height * TOWER_RISK) : 0;
+
 /** True on the nights before a dawn with doomsday weather. */
 export const isDoomNight = (turnNumber: number, cycleStep: number): boolean => cycleStep >= 5 && turnNumber >= DOOM_DAY - 1;
 
