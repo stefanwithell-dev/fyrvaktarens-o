@@ -24,6 +24,8 @@ export interface OnlineLink {
 export class DuelGameService extends DuelRules {
   /** Set while an online match is shown. */
   private link: OnlineLink | null = null;
+  /** The server said no to a move, and why. */
+  readonly onlineRefusal = signal<{ text: string } | null>(null);
   /** Ask the app to replay what the others did since you pressed Klar. */
   readonly onlineReplay = signal<{ id: number; before: DuelTile[][]; ahead: DuelPlayerId[] } | null>(null);
   /** An attack on an islet that the server rolled for. */
@@ -49,6 +51,7 @@ export class DuelGameService extends DuelRules {
     this.boardAtDone = null;
     this.awaitingMove = false;
     this.pendingIslet = null;
+    this.onlineRefusal.set(null);
     this.logSeen = 0;
     this.logEnd = 0;
     this.myTurn = null;
@@ -106,6 +109,7 @@ export class DuelGameService extends DuelRules {
     this.awaitingMove = false;
     this.pendingIslet = null;
     this.status.set(text);
+    if (text) this.onlineRefusal.set({ text });
   }
 
   override buildAt(row: number, column: number, cardIndex: number): boolean {

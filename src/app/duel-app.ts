@@ -20,7 +20,7 @@ import { OnlineService } from './online/online.service';
 type PanelTab = 'goals' | 'research' | 'trade' | 'rivalry' | 'cpu';
 type BannerTone = 'day' | 'dusk' | 'night' | 'storm' | 'doom' | 'cpu';
 
-interface PhaseBanner { id: number; title: string; sub: string; tone: BannerTone }
+interface PhaseBanner { id: number; title: string; sub: string; tone: BannerTone; ms: number }
 type LightMode = 'auto' | 'on' | 'off';
 
 /** How much of one material the coming goals take, and what each of them needs. */
@@ -141,10 +141,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const rounds = this.roundsToNight();
     return `☼ Natt om ${rounds} ${rounds === 1 ? 'runda' : 'rundor'}`;
   });
-  /** Tapping the night line spells out upkeep, unlit buildings and storms in the herald. */
+  /** Tapping the night line spells out upkeep, unlit buildings and damage. */
   explainNight(): void {
     const damaged = this.damagedCount();
-    this.game.status.set(`Natten kräver ${this.formatCost(this.upkeep())} per runda · ${this.unlitCount()} oupplysta${damaged ? ` · ${damaged} skadade` : ''}`);
+    this.explain('Natten', `Kräver ${this.formatCost(this.upkeep())} per runda · ${this.unlitCount()} oupplysta${damaged ? ` · ${damaged} skadade` : ''}`, 'night');
   }
   readonly stormNote = computed(() => {
     const state = this.state();
@@ -242,8 +242,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const when = doom.rounds === 1 ? 'när den här rundan är slut' : `om ${doom.rounds} rundor`;
     return `Domedagsvädret slår till i gryningen ${when} och tar ${doom.loss} ${doom.loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr${risk && `. ${risk}`}`;
   }
-  /** Tapping the countdown spells it out in the herald. */
-  explainDoom(): void { this.game.status.set(`${this.doomLabel()}. Hjärtan som ovädret tar går inte att laga.`); }
+  /** Tapping the countdown spells it out. */
+  explainDoom(): void { this.explain(this.doom() ? 'Domedagsväder' : 'Blixtrisk', `${this.doomLabel()}. Hjärtan som ovädret tar går inte att laga.`, 'doom'); }
   readonly shownCycleLabel = computed(() => DUEL_CYCLE_LABELS[this.shownPhase().cycleStep - 1]);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
   readonly sceneView = computed<DuelGameState>(() => {
@@ -305,6 +305,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private diceRoller?: DiceRoller;
   private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
+  private announceTimer?: ReturnType<typeof setTimeout>;
   readonly introSteps = INTRO_STEPS;
   readonly Math = Math;
   readonly introStep = signal<number | null>(null);
@@ -344,6 +345,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     void this.online.resumeSaved();
     // Untracked, or every step of the replay would count as a reason to start it over.
     effect(() => { const run = this.game.onlineReplay(); if (run) untracked(() => this.startReplay(run.before, null, run.ahead)); });
+    effect(() => { const refusal = this.game.onlineRefusal(); if (refusal) untracked(() => this.explain('Det gick inte', refusal.text, 'dusk')); });
     effect(() => { const roll = this.game.onlineDice(); if (roll) untracked(() => this.rollDice(roll.roll, roll.won, roll.name)); });
     effect(() => {
       const state = this.sceneView();
@@ -429,9 +431,19 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       if (this.game.canBuildAt(row, column, cardIndex)) {
         this.game.buildAt(row, column, cardIndex);
         this.selectedCardIndex.set(null);
-      } else this.game.status.set(this.game.accessMessage(row, column));
+      } else {
+        // With a mouse the reason is already beside the pointer. A finger has nothing to hover with.
+        const reason = this.buildReason(row, column, cardIndex);
+        if (this.hoverPreview()?.reason !== reason) this.explain(DUEL_BUILDINGS[this.player.hand[cardIndex].buildingType].name, reason, 'dusk');
+      }
     }
     this.refreshScene();
+  }
+  /** Why the picked card cannot go on this tile. */
+  private buildReason(row: number, column: number, cardIndex: number): string {
+    if (this.state().phase !== 'player') return 'Vänta på din tur.';
+    if (this.player.actionsRemaining < 1) return 'Inga handlingar kvar den här rundan.';
+    return this.game.previewAt(row, column, this.player.hand[cardIndex].buildingType)?.reason ?? '';
   }
   chooseCard(index: number): void {
     this.stopAiming();
@@ -511,9 +523,10 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   /** Big centered banner for the phase that just began. */
   private showPhaseBanner(): void {
+    clearTimeout(this.announceTimer);
     const state = this.state();
     const step = state.cycleStep;
-    let banner: Omit<PhaseBanner, 'id'>;
+    let banner: Omit<PhaseBanner, 'id' | 'ms'>;
     if (step === 5) banner = { title: 'Natten faller', sub: `Dygn ${state.turnNumber} · bara upplysta byggnader arbetar`, tone: 'night' };
     else if (step === 6) banner = state.turnNumber >= 3
       ? { title: 'Stormnatt', sub: this.player.techs.storm_catcher ? 'Stormfångaren skyddar dina byggnader' : 'Oupplysta byggnader skadas när rundan slutar', tone: 'storm' }
@@ -573,10 +586,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.doomMarks.set([]);
     this.doomStriking.set(false);
   }
-  private showBanner(banner: Omit<PhaseBanner, 'id'>): void {
-    this.banner.set({ id: Date.now(), ...banner });
+  /** Answers a tap in words, and stays long enough to be read. */
+  private explain(title: string, sub: string, tone: BannerTone): void {
+    this.showBanner({ title, sub, tone }, Math.min(6000, 1500 + sub.length * 45));
+  }
+  private showBanner(banner: Omit<PhaseBanner, 'id' | 'ms'>, ms = 1700): void {
+    this.banner.set({ id: Date.now(), ms, ...banner });
     clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => this.banner.set(null), 1700);
+    this.bannerTimer = setTimeout(() => this.banner.set(null), ms);
   }
 
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
@@ -601,6 +618,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const shots = lines.map((_, index) => state.cpuShots?.[index] ?? null);
     clearTimeout(this.replayTimer);
     clearTimeout(this.heldTimer);
+    clearTimeout(this.announceTimer);
     this.scene.dropLaserScene();
     this.releasePhase();
     this.replayBefore.set(before);
@@ -689,8 +707,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // Let it be seen before the banner covers the board.
     if (skippedLaser) this.showShot(skippedLaser, 1);
     if (held) this.showOwnShot(held.shot, held.before);
-    clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => this.announcePhase(), 1900);
+    clearTimeout(this.announceTimer);
+    this.announceTimer = setTimeout(() => this.announcePhase(), 1900);
   }
   private releasePhase(): void {
     clearTimeout(this.phaseTimer);
