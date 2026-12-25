@@ -8,6 +8,7 @@ import { AttackShot, BoardSpot, DuelCpuId, DuelDifficulty, DuelGameState, DuelPl
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
+import { playLaserCharge, playLaserFire } from './scene/laser-sounds';
 import { DiceRoller } from './scene/dice-roller';
 import { CardInfo } from './ui/card-info';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -58,7 +59,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
+  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
@@ -199,6 +200,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private readonly heldShot = signal<{ shot: AttackShot; before: DuelTile[][] } | null>(null);
   /** True while the attack that ended the match still plays, so the last word waits for it. */
   readonly endingShot = signal(false);
+  /** True during the close-up of your lighthouse firing. The rest of the screen steps aside for it. */
+  readonly laserScene = signal(false);
+  private laserSound?: GainNode;
   private heldTimer?: ReturnType<typeof setTimeout>;
   private impactTimer?: ReturnType<typeof setTimeout>;
   /** A label floating over the tile the CPU just built on. */
@@ -511,6 +515,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const shots = lines.map((_, index) => state.cpuShots?.[index] ?? null);
     clearTimeout(this.replayTimer);
     clearTimeout(this.heldTimer);
+    this.scene.dropLaserScene();
     this.releasePhase();
     this.replayBefore.set(before);
     this.heldShot.set(ownLanding && { shot: ownLanding, before });
@@ -1073,14 +1078,48 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     clearTimeout(this.heldTimer);
     this.heldShot.set({ shot, before });
     this.refreshScene();
-    const impact = this.showShot(shot, 1);
-    this.heldTimer = setTimeout(() => {
-      this.heldShot.set(null);
-      this.refreshScene();
-    }, impact);
-    if (this.state().winner) {
-      this.endingShot.set(true);
-      setTimeout(() => this.endingShot.set(false), impact + 2600);
+    const landIn = (impact: number) => {
+      this.heldTimer = setTimeout(() => {
+        this.heldShot.set(null);
+        this.refreshScene();
+      }, impact);
+      if (this.state().winner) setTimeout(() => this.endingShot.set(false), impact + 2600);
+    };
+    if (this.state().winner) this.endingShot.set(true);
+    if (!this.showLaserScene(shot, landIn)) landIn(this.showShot(shot, 1));
+  }
+  /** Your own laser gets a close-up of the lighthouse. Returns false when the shot should play the plain way. */
+  private showLaserScene(shot: AttackShot, landIn: (impact: number) => void): boolean {
+    if (shot.kind !== 'laser' || shot.by !== 'player' || this.reducedMotion()) return false;
+    let landed = false;
+    const playing = this.scene.playLaserScene(shot, {
+      charge: (ms) => this.playLaserSound(playLaserCharge, ms),
+      fire: (ms) => this.playLaserSound(playLaserFire, ms),
+      impact: (delay) => { landed = true; this.soundImpact(shot, delay); landIn(delay); },
+      done: () => {
+        this.laserScene.set(false);
+        if (landed) return;
+        // Something else took over the board, so show it as it is.
+        this.heldShot.set(null);
+        this.endingShot.set(false);
+      },
+    });
+    this.laserScene.set(playing);
+    return playing;
+  }
+  skipLaserScene(): void {
+    this.laserSound?.disconnect();
+    this.scene.skipLaserScene();
+  }
+  private playLaserSound(play: (ctx: AudioContext, out: AudioNode, ms: number) => void, ms: number): void {
+    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
+    try {
+      this.audio ??= new AudioContext();
+      this.laserSound = this.audio.createGain();
+      this.laserSound.connect(this.audio.destination);
+      play(this.audio, this.laserSound, ms);
+    } catch {
+      // Audio is optional.
     }
   }
   /** Draws and sounds an attack. Returns the milliseconds until it hits. */
@@ -1089,10 +1128,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (shot.kind === 'laser') this.playTones([220, 440, 880, 1760, 1320, 990, 660], 0.07, 'sawtooth');
     else if (shot.kind === 'fog') this.playTones([523, 440, 349, 262, 196], 0.12, 'sine');
     else this.playTones([196, 165, 131], 0.09, 'sawtooth');
+    this.soundImpact(shot, impact);
+    return impact;
+  }
+  private soundImpact(shot: AttackShot, impact: number): void {
     if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playTones([1568, 2093, 2637], 0.05, 'triangle', impact / 1000);
     else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playTones([330, 220, 147], 0.07, 'sine', impact / 1000);
     if (shot.hits.length || shot.outcome === 'mine') this.playBoom(impact / 1000, shot.outcome === 'destroyed' || shot.outcome === 'mine');
-    return impact;
   }
   mountNet(row: number, column: number): void {
     if (this.game.mountNet(row, column)) this.playTones([330, 440, 554], 0.07, 'triangle');
@@ -1130,6 +1172,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   onKeydown(event: KeyboardEvent): void {
     if (this.cutscene() !== null) return;
+    if (this.laserScene()) { if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); this.skipLaserScene(); } return; }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (this.titleOpen()) {

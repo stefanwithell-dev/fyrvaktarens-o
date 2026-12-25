@@ -798,6 +798,7 @@ function addHearts(group: THREE.Group, { left, most }: { left: number; most: num
   sprite.scale.set(0.84, 0.42, 1);
   sprite.position.set(0, 1.95 + level * 0.06, 0);
   sprite.renderOrder = 6;
+  sprite.name = 'hearts';
   group.add(sprite);
   if (left < most) addChimneySmoke(group, animations, 0.12, 0.5, 0.18, Math.min(12, 4 + (most - left) * 3), 1.1, 0.16, 0.95, false, undefined, 0x2b2422);
 }

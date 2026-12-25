@@ -50,6 +50,9 @@ const glow = (color: number, opacity = 1) => new THREE.MeshBasicMaterial({
 });
 const paint = (color: number, emissive = 0) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, flatShading: true, emissive, emissiveIntensity: emissive ? 1.4 : 0 });
 
+/** Where a beam goes first: the mirror on an islet, the shield in its way, or its target. */
+export const firstStop = (shot: BattleShot): THREE.Vector3 => shot.via ?? shot.shield ?? shot.at;
+
 /** A smooth line through the water. A harbour right beside its target gets a short hop on the spot. */
 const courseOf = (route: THREE.Vector3[]): THREE.Curve<THREE.Vector3> => new THREE.CatmullRomCurve3(
   route.length > 1 ? route : [route[0].clone().add(new THREE.Vector3(-0.3, 0, 0)), route[0]], false, 'centripetal',
@@ -82,9 +85,20 @@ export class BattleEffects {
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
     if (shot.kind === 'fog') return this.playFlask(shot, pace, calm);
     const impact = shot.kind === 'laser' ? this.playLaser(shot, pace, calm) : this.playLanding(shot, pace, calm);
+    this.raze(shot, impact, calm);
+    return impact;
+  }
+
+  /** What a beam does once it is there, for a beam drawn elsewhere. Returns the milliseconds until the board should show the damage. */
+  strike(shot: BattleShot): number {
+    const impact = this.landBeam(shot, 0, 1, false);
+    this.raze(shot, impact, false);
+    return impact;
+  }
+
+  private raze(shot: BattleShot, impact: number, calm: boolean): void {
     // A fallen lighthouse takes its island with it. A few blasts are enough to see it, and a phone can draw them.
     (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
-    return impact;
   }
 
   /** Lightning strikes the given places, one after the other. */
@@ -182,15 +196,19 @@ export class BattleEffects {
 
   private playLaser(shot: BattleShot, pace: number, calm: boolean): number {
     const charge = calm ? 120 : BEAM_CHARGE * pace;
-    const first = shot.via ?? shot.shield ?? shot.at;
     if (shot.lantern) {
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), glow(0x9dff4a, 0.9));
       orb.position.copy(shot.lantern);
       this.add(orb, 0, charge + 380, (t) => {
         orb.scale.setScalar(t < 0.5 ? 0.2 + t * 2.6 : 1.5 * (1.5 - t));
       });
-      this.beam(shot.lantern, first, charge, calm);
+      this.beam(shot.lantern, firstStop(shot), charge, calm);
     }
+    return this.landBeam(shot, charge, pace, calm);
+  }
+
+  /** The beam reaches its first stop after the given time: a mirror turns it, a shield stops or returns it, or it hits. */
+  private landBeam(shot: BattleShot, charge: number, pace: number, calm: boolean): number {
     if (shot.via) {
       const turned = charge + BEAM_BOUNCE * pace;
       this.ring(shot.via, charge, 0xcff7ff, 0.9);

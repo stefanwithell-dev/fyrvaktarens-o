@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DuelApp } from './duel-app';
+import { TECH_CHAIN } from './game/duel-data';
 import { duelEngine } from './game/duel-engine';
 import { DuelGameService } from './game/duel-game.service';
 import { IslandSceneService } from './scene/island-scene.service';
@@ -76,5 +77,59 @@ describe('the store', () => {
     expect(next(2.4)).toBe('+3');
     expect(next(0.1)).toBe('');
     expect(next(-1.2)).toBe('−1');
+  });
+});
+
+describe('the laser close-up', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents();
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const aimed = () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const scene = vi.spyOn(IslandSceneService.prototype, 'playLaserScene').mockReturnValue(true);
+    const plain = vi.spyOn(IslandSceneService.prototype, 'playShot').mockReturnValue(420);
+    const app = TestBed.createComponent(DuelApp).componentInstance;
+    app.game.startNewMatch('normal', 2);
+    const state = app.game.state();
+    state.cycleStep = 5;
+    for (const seat of ['player', 'cpu'] as const) state.players[seat].techs = Object.fromEntries(TECH_CHAIN.map((tech) => [tech, true]));
+    for (const key of Object.keys(state.players.player.resources) as (keyof typeof state.players.player.resources)[]) state.players.player.resources[key] = 500;
+    Object.assign(state.grid[2][8], { owner: 'cpu', building: { type: 'woodcutter', level: 1 } });
+    app.startAiming('laser', { row: 2, column: 8 });
+    return { app, scene, plain, gone: () => app.sceneView().grid[2][8].building === null };
+  };
+
+  it('keeps the damage off the board until the beam is there', () => {
+    const { app, scene, plain, gone } = aimed();
+    app.fire();
+    expect(plain).not.toHaveBeenCalled();
+    expect(app.laserScene()).toBe(true);
+    vi.advanceTimersByTime(3000);
+    expect(gone()).toBe(false);
+    const cues = scene.mock.calls[0][1];
+    cues.impact(0);
+    vi.advanceTimersByTime(1);
+    expect(gone()).toBe(true);
+    cues.done();
+    expect(app.laserScene()).toBe(false);
+  });
+
+  it('shows the board as it is when something else takes over', () => {
+    const { app, scene, gone } = aimed();
+    app.fire();
+    scene.mock.calls[0][1].done();
+    expect(gone()).toBe(true);
+  });
+
+  it('plays the plain shot for those who want less motion', () => {
+    const { app, scene, plain } = aimed();
+    vi.spyOn(app as unknown as { reducedMotion(): boolean }, 'reducedMotion').mockReturnValue(true);
+    app.fire();
+    expect(scene).not.toHaveBeenCalled();
+    expect(plain).toHaveBeenCalledOnce();
+    expect(app.laserScene()).toBe(false);
   });
 });
