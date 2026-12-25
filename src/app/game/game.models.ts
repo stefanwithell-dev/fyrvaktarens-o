@@ -52,6 +52,8 @@ export interface BuildingInstance {
   net?: number;
   /** Duel mode: hearts a lighthouse has lost. When all are gone it falls and its keeper is out. */
   wounds?: number;
+  /** Duel mode: how many of those hearts doomsday weather took. They cannot be mended. */
+  weathered?: number;
   /** Duel mode: the dygn it was last shot at. It burns until dawn and cannot be repaired before that. */
   burningTurn?: number;
 }

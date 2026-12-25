@@ -230,7 +230,8 @@
       <div class="heart-box">
         <strong class="hearts" [attr.aria-label]="fyr.hearts + ' av ' + fyr.most + ' hjärtan'">{{ heartRow(fyr) }}</strong>
         <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
-        @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most) {
+        @if (fyr.gone) {<p>✕ Domedagsvädret har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }} för gott.</p>}
+        @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most - fyr.gone) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>
         }
