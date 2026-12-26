@@ -388,6 +388,7 @@ button:disabled { cursor: not-allowed; }
 .title-menu .difficulty { min-height: 62px; }
 .title-menu .difficulty span { font-size: 19px; }
 .title-note { color: var(--muted); font-size: 12px; }
+.title-credit { position: absolute; left: 20px; bottom: 20px; color: var(--muted); font-size: 11px; }
 .title-sound { position: absolute; right: 20px; bottom: 20px; }
 
 /* Night and dusk tint the HUD frame slightly. */

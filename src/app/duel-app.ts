@@ -8,8 +8,8 @@ import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameStat
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
-import { playLaserCharge, playLaserFire } from './scene/laser-sounds';
 import { DiceRoller } from './scene/dice-roller';
+import { GameSounds, PlayOptions, SoundName } from './sound/game-sounds';
 import { CardInfo } from './ui/card-info';
 import { Hearts, LighthouseHealth } from './ui/hearts';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -203,7 +203,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly endingShot = signal(false);
   /** True during the close-up of your lighthouse firing. The rest of the screen steps aside for it. */
   readonly laserScene = signal(false);
-  private laserSound?: GainNode;
+  private stopLaserSound?: () => void;
   /** Lighthouses doomsday weather has struck in the rules but not yet on the screen. Until then they look as they did. */
   private readonly doomWaiting = signal<DoomHit[]>([]);
   private doomBefore: DuelTile[][] | null = null;
@@ -323,7 +323,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return preview && point ? { ...preview, ...point, name: DUEL_BUILDINGS[type].name } : null;
   });
   readonly floats = signal<{ id: number; items: FloatingDelta[] } | null>(null);
-  private audio?: AudioContext;
+  private readonly sounds = new GameSounds();
   private previous?: { playerGoal: number; cpuGoal: number; damaged: number; buildings: number; cycle: number; winner: string | null; out: boolean };
   private floatTimer?: ReturnType<typeof setTimeout>;
   readonly placementCount = computed(() => {
@@ -408,7 +408,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  ngOnDestroy(): void { this.cancelDoom(); this.scene.dispose(); this.diceRoller?.dispose(); }
+  ngOnDestroy(): void { this.cancelDoom(); this.scene.dispose(); this.diceRoller?.dispose(); this.sounds.close(); }
   chooseTile(row: number, column: number): void {
     this.phoneMenu.set(null);
     this.selectedTile.set({ row, column });
@@ -536,7 +536,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (step === 5 && isDoomNight(state.turnNumber, step)) {
       const { loss } = doomForecast(state.turnNumber, step)!;
       banner = { title: 'Domedagsnatt', sub: `I gryningen tar ovädret ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr`, tone: 'doom' };
-      this.playBoom(0.2, true);
+      this.playSound('doom-warning', { delay: 0.2 });
     } else if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
     else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
     if (step === 1 && state.turnNumber >= DOOM_DAY) {
@@ -568,7 +568,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.doomStriking.set(true);
     const falls = this.scene.playDoom(hits, this.reducedMotion());
     hits.forEach((hit, index) => {
-      this.playBoom(falls[index] / 1000, true);
+      this.playSound('lightning', { delay: falls[index] / 1000 });
       this.doomTimers.push(setTimeout(() => {
         const point = this.scene.projectTile(hit.row, hit.column, 2.4);
         if (point && hit.loss) this.doomMarks.update((marks) => [...marks, { seat: hit.seat, x: Math.min(window.innerWidth - 66, Math.max(66, point.x)), y: point.y, loss: hit.loss }]);
@@ -634,7 +634,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (!struck.length) return 0;
     const names = struck.map((tile) => this.buildingName(tile.building!));
     this.scene.playStorm(struck, this.reducedMotion());
-    this.playBoom(0.3, true);
+    this.playSound('storm', { delay: 0.3 });
     this.showBanner({
       title: 'Stormen slog till',
       sub: `${names.length > 2 ? `${names.length} byggnader` : names.join(' och ')} skadades utanför fyrens ljus`,
@@ -664,9 +664,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       this.refreshScene();
       this.scene.triggerPlacementEffect(spot.row, spot.column, SEAT_BURST[current.actors[current.shown]] ?? '#e0603c');
       this.pingReplay(current, spot);
-      this.playTones([220, 294], 0.07, 'triangle');
+      this.playSound('rival-build');
     } else {
-      this.playTones([294 + current.shown * 30], 0.05, 'sine');
+      this.playSound('rival-step', { rate: Math.min(1.6, 0.9 + current.shown * 0.06) });
     }
     this.replayTimer = setTimeout(() => this.stepReplay(), (spot ? 1150 : 520) * this.replayPace());
   }
@@ -718,7 +718,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const { row, column } = this.selectedTile();
     this.scene.showScaffold(null);
     if (this.game.upgradeAt(row, column)) {
-      this.playTones([392, 523, 659, 784], 0.08, 'triangle');
+      this.playSound('upgrade');
     }
     this.refreshScene();
   }
@@ -748,6 +748,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   actDone(steps: { key: DuelTechKey }[]): boolean { return steps.every((step) => this.player.techs[step.key]); }
   playScene(act: ResearchAct): void {
     this.cutscene.set(act);
+    if (this.soundOn()) this.sounds.loadScenes();
     this.scene.setPaused(true);
   }
   /** The lighthouse changes its looks once the scene is over and the board is in view again. */
@@ -758,15 +759,15 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   sceneSound(frame: number): void {
     switch (`${this.cutscene()}.${frame}`) {
-      case '1.0': this.playTones([392, 494, 587, 494, 440, 392], 0.2, 'triangle'); break;
-      case '1.1': this.playTones([1760, 1319, 988, 740], 0.07, 'square', 1.2); break;
-      case '1.2': this.playTones([220, 440, 880, 1760, 880, 1760], 0.06, 'sawtooth'); break;
-      case '2.0': this.playTones([147, 165, 147, 175, 147, 196, 147, 220], 0.13, 'sawtooth'); break;
-      case '2.1': this.playBoom(0, true); break;
-      case '2.2': this.playTones([523, 440, 554, 466, 587, 494, 622, 523], 0.11, 'square', 0.9); break;
-      case '3.0': this.playBoom(0, true); this.playTones([65, 69, 73, 78, 82, 87, 92, 98], 0.24, 'sawtooth'); break;
-      case '3.1': this.playTones([330, 311, 330, 311], 0.3, 'triangle'); this.playTones([1047], 0.2, 'square', 2.5); break;
-      case '3.2': this.playTones([220, 440, 880, 1760, 1760, 1320, 990, 660], 0.09, 'sawtooth', 0.4); this.playBoom(1.4, true); break;
+      case '1.0': this.playSound('scene-calm'); break;
+      case '1.1': this.playSound('scene-pling', { delay: 1.2 }); break;
+      case '1.2': this.playSound('scene-spark'); break;
+      case '2.0': this.playSound('scene-coffee'); break;
+      case '2.1': this.playSound('scene-kaboom'); break;
+      case '2.2': this.playSound('scene-mad-laugh', { delay: 0.3 }); break;
+      case '3.0': this.playSound('scene-quake'); break;
+      case '3.1': this.playSound('scene-suspense'); this.playSound('scene-button', { delay: 2.5 }); break;
+      case '3.2': this.playSound('scene-doomray'); this.playSound('explosion-big', { delay: 1.8 }); break;
     }
   }
   fulfillShip(id: number): void { this.game.fulfillShip(id); }
@@ -774,15 +775,15 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly marketGoods = Object.keys(BLACK_MARKET) as ResourceKey[];
   marketBlocker(key: ResourceKey): string { return this.game.marketBlocker(key, 'player', this.state()); }
   buyGoods(key: ResourceKey): void {
-    if (this.game.buyGoods(key)) this.playTones([988, 1319], 0.06, 'triangle');
+    if (this.game.buyGoods(key)) this.playSound('coins');
     this.refreshScene();
   }
-  deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
+  deliverContract(): void { if (this.game.deliverContract()) this.playSound('contract'); }
   claimIslet(index: number): void {
     const name = this.state().islets[index]?.name ?? '';
     const result = this.game.claimIslet(index);
     if (result && result.roll !== null) this.rollDice(result.roll, result.won, name);
-    else if (result) this.playTones([392, 523, 659], 0.08, 'triangle');
+    else if (result) this.playSound('claim-islet');
     this.refreshScene();
   }
   /** Throws the 3D four-sided die. It tumbles, bounces and lands on a crown (victory) or a cross (defeat). */
@@ -794,14 +795,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const settle = () => {
       if (this.dice()?.id !== id) return;
       this.dice.set({ id, rolling: false, won, name });
-      this.playTones(won ? [392, 523, 659, 784] : [330, 262, 196], 0.09, won ? 'triangle' : 'sawtooth');
+      this.playSound(won ? 'dice-win' : 'dice-lose');
     };
     afterNextRender({ read: () => {
       const canvas = this.diceCanvas()?.nativeElement;
       if (!canvas) { settle(); return; }
       try {
         this.diceRoller = new DiceRoller(canvas);
-        this.diceRoller.roll(won, (strength) => this.playTones([150 + strength * 120, 110], 0.03 + strength * 0.03, 'square'), settle);
+        this.diceRoller.roll(won, (strength) => this.playSound('dice-bounce', { volume: 0.35 + strength * 0.65, rate: 0.9 + strength * 0.2 }), settle);
       } catch {
         // Without WebGL the result is shown straight away.
         settle();
@@ -827,7 +828,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   buildStation(index: number, station: IsletStation): void {
     if (this.game.buildStation(index, station)) {
       this.stationPick.set(null);
-      this.playTones([330, 440, 554, 659], 0.07, 'triangle');
+      this.playSound('station');
     }
     this.refreshScene();
   }
@@ -861,7 +862,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (this.tossing()) return;
     if (this.discardSelection().length && !this.reducedMotion()) {
       this.tossing.set(true);
-      this.playTones([523, 392], 0.06, 'sine');
+      this.playSound('toss');
       setTimeout(() => { this.tossing.set(false); this.finishEndTurn(); }, 420);
       return;
     }
@@ -915,7 +916,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   toggleSound(): void {
     this.soundOn.set(!this.soundOn());
     try { localStorage.setItem(SOUND_KEY, this.soundOn() ? 'on' : 'off'); } catch { /* private mode */ }
-    if (this.soundOn()) this.playTones([660, 880], 0.09);
+    if (this.soundOn()) this.playSound('sound-on');
   }
 
   floatFor(key: ResourceKey): FloatingDelta | undefined { return this.floats()?.items.find((item) => item.key === key); }
@@ -949,66 +950,23 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (!previous || !isPlatformBrowser(this.platformId)) return;
     if (current.out && !previous.out && !current.winner) this.showBanner({ title: 'Din fyr har fallit', sub: 'Du är ute, men kan se hur det går för de andra', tone: 'storm' });
     if (current.winner && !previous.winner) {
-      if (current.winner === 'player') this.cue([523, 659, 784, 1047], 0.16, [80, 60, 80, 60, 200]);
-      else this.cue([392, 330, 262], 0.22, [300]);
-    } else if (current.playerGoal > previous.playerGoal) this.cue([523, 659, 784], 0.13, [60, 40, 120]);
-    else if (current.damaged > previous.damaged) this.cue([98, 82, 73], 0.25, [180, 60, 180], 'sawtooth');
-    else if (current.cpuGoal > previous.cpuGoal) this.cue([330, 262], 0.18, [120]);
-    else if (current.cycle === 5 && previous.cycle !== 5) this.cue([440, 349, 294], 0.2);
-    else if (current.buildings > previous.buildings) this.cue([392, 523], 0.08, [25]);
+      if (current.winner === 'player') this.cue('victory', [80, 60, 80, 60, 200]);
+      else this.cue('defeat', [300]);
+    } else if (current.playerGoal > previous.playerGoal) this.cue('goal', [60, 40, 120]);
+    else if (current.damaged > previous.damaged) this.cue('damage', [180, 60, 180]);
+    else if (current.cpuGoal > previous.cpuGoal) this.cue('rival-goal', [120]);
+    else if (current.cycle === 5 && previous.cycle !== 5) this.cue('nightfall');
+    else if (current.buildings > previous.buildings) this.cue('build', [25]);
   }
 
-  private cue(frequencies: number[], step: number, vibration?: number[], type: OscillatorType = 'triangle'): void {
-    this.playTones(frequencies, step, type);
+  private cue(name: SoundName, vibration?: number[]): void {
+    this.playSound(name);
     if (this.soundOn() && vibration && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(vibration);
   }
 
-  private playTones(frequencies: number[], step: number, type: OscillatorType = 'triangle', delay = 0): void {
-    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
-    try {
-      this.audio ??= new AudioContext();
-      const start = this.audio.currentTime + delay;
-      frequencies.forEach((frequency, index) => {
-        const oscillator = this.audio!.createOscillator();
-        const gain = this.audio!.createGain();
-        oscillator.type = type;
-        oscillator.frequency.value = frequency;
-        const at = start + index * step;
-        gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + step * 1.6);
-        oscillator.connect(gain).connect(this.audio!.destination);
-        oscillator.start(at);
-        oscillator.stop(at + step * 1.7);
-      });
-    } catch {
-      // Audio is optional.
-    }
-  }
-
-  /** A rumble of filtered noise for an explosion. */
-  private playBoom(delay: number, big: boolean): void {
-    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
-    try {
-      this.audio ??= new AudioContext();
-      const length = big ? 1.1 : 0.7;
-      const buffer = this.audio.createBuffer(1, Math.ceil(this.audio.sampleRate * length), this.audio.sampleRate);
-      const samples = buffer.getChannelData(0);
-      for (let index = 0; index < samples.length; index += 1) samples[index] = (Math.random() * 2 - 1) * (1 - index / samples.length) ** 2;
-      const source = this.audio.createBufferSource();
-      source.buffer = buffer;
-      const filter = this.audio.createBiquadFilter();
-      filter.type = 'lowpass';
-      const at = this.audio.currentTime + delay;
-      filter.frequency.setValueAtTime(big ? 900 : 700, at);
-      filter.frequency.exponentialRampToValueAtTime(60, at + length);
-      const gain = this.audio.createGain();
-      gain.gain.value = big ? 0.5 : 0.35;
-      source.connect(filter).connect(gain).connect(this.audio.destination);
-      source.start(at);
-    } catch {
-      // Audio is optional.
-    }
+  /** Plays a sound effect if the sound is on. Returns a function that cuts it off. */
+  private playSound(name: SoundName, options?: PlayOptions): () => void {
+    return this.soundOn() ? this.sounds.play(name, options) : () => undefined;
   }
 
   /** Your lighthouse: hearts left and hearts at most. */
@@ -1061,7 +1019,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const { row, column } = this.selectedTile();
     if (this.game.repairAt(row, column)) {
       this.scene.triggerPlacementEffect(row, column, '#7fd49a');
-      this.playTones([330, 440, 554], 0.07, 'triangle');
+      this.playSound('repair');
     }
     this.refreshScene();
   }
@@ -1204,8 +1162,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (shot.kind !== 'laser' || shot.by !== 'player' || this.reducedMotion()) return false;
     let landed = false;
     const playing = this.scene.playLaserScene(shot, {
-      charge: (ms) => this.playLaserSound(playLaserCharge, ms),
-      fire: (ms) => this.playLaserSound(playLaserFire, ms),
+      charge: (ms) => { this.stopLaserSound = this.playSound('laser-charge', { fit: ms / 1000 }); },
+      fire: () => { this.stopLaserSound = this.playSound('laser-fire'); },
       impact: (delay) => { landed = true; this.soundImpact(shot, delay); landIn(delay); },
       done: () => {
         this.laserScene.set(false);
@@ -1219,36 +1177,25 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return playing;
   }
   skipLaserScene(): void {
-    this.laserSound?.disconnect();
+    this.stopLaserSound?.();
     this.scene.skipLaserScene();
-  }
-  private playLaserSound(play: (ctx: AudioContext, out: AudioNode, ms: number) => void, ms: number): void {
-    if (!this.soundOn() || typeof AudioContext === 'undefined') return;
-    try {
-      this.audio ??= new AudioContext();
-      this.laserSound = this.audio.createGain();
-      this.laserSound.connect(this.audio.destination);
-      play(this.audio, this.laserSound, ms);
-    } catch {
-      // Audio is optional.
-    }
   }
   /** Draws and sounds an attack. Returns the milliseconds until it hits. */
   private showShot(shot: AttackShot, pace: number): number {
     const impact = this.scene.playShot(shot, pace, this.reducedMotion());
-    if (shot.kind === 'laser') this.playTones([220, 440, 880, 1760, 1320, 990, 660], 0.07, 'sawtooth');
-    else if (shot.kind === 'fog') this.playTones([523, 440, 349, 262, 196], 0.12, 'sine');
-    else this.playTones([196, 165, 131], 0.09, 'sawtooth');
+    if (shot.kind === 'laser') this.playSound('laser-zap');
+    else if (shot.kind === 'fog') this.playSound('fog');
+    else this.playSound('bombship');
     this.soundImpact(shot, impact);
     return impact;
   }
   private soundImpact(shot: AttackShot, impact: number): void {
-    if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playTones([1568, 2093, 2637], 0.05, 'triangle', impact / 1000);
-    else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playTones([330, 220, 147], 0.07, 'sine', impact / 1000);
-    if (shot.hits.length || shot.outcome === 'mine') this.playBoom(impact / 1000, shot.outcome === 'destroyed' || shot.outcome === 'mine');
+    if (shot.outcome === 'shield' || (shot.shield && shot.hits.length)) this.playSound('shield', { delay: impact / 1000 });
+    else if (shot.outcome === 'net' || shot.outcome === 'miss') this.playSound('miss', { delay: impact / 1000 });
+    if (shot.hits.length || shot.outcome === 'mine') this.playSound(shot.outcome === 'destroyed' || shot.outcome === 'mine' ? 'explosion-big' : 'explosion-small', { delay: impact / 1000 });
   }
   mountNet(row: number, column: number): void {
-    if (this.game.mountNet(row, column)) this.playTones([330, 440, 554], 0.07, 'triangle');
+    if (this.game.mountNet(row, column)) this.playSound('net');
     this.refreshScene();
   }
   get repairCost() { const { row, column } = this.selectedTile(); return this.game.repairCostAt(row, column); }
@@ -1278,7 +1225,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   onPointerDown(event: PointerEvent): void {
     const button = (event.target as HTMLElement | null)?.closest?.('button');
-    if (button && !button.disabled) this.playTones([880], 0.025, 'sine');
+    if (button && !button.disabled) this.playSound('click');
   }
 
   onKeydown(event: KeyboardEvent): void {
