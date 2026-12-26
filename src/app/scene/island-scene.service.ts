@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
-import { chargesLeft, researchAct, lighthouseHearts } from '../game/duel-data';
+import { chargesLeft, fogLeft, researchAct, lighthouseHearts } from '../game/duel-data';
 import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects, BattleShot, firstStop } from './battle-effects';
 import { DoomSky } from './doom-sky';
@@ -546,10 +546,10 @@ export class IslandSceneService {
     }));
   }
 
-  /** The fog over every lighthouse whose laser is out until dawn. */
+  /** The fog over every lighthouse whose laser is out. */
   private showFogs(state: SceneState): void {
     if (!('players' in state)) return;
-    this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && state.players[tile.owner]?.foggedTurn === state.turnNumber
+    this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && fogLeft(state.players[tile.owner]?.foggedUntil, state) > 0
       ? [{ id: tile.owner, at: this.spotTop(tile), height: lanternHeight(tile.building.level) }] : []));
   }
 
