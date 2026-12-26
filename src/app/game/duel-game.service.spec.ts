@@ -747,4 +747,20 @@ describe('DuelGameService', () => {
       expect(game.state().players.cpu.marketBuys).toBeGreaterThan(0);
     });
   });
+
+  it('stops a match against the computer after 110 rounds, and the most hearts win', () => {
+    const at = (turnNumber: number, cycleStep: 1 | 2) => {
+      game.startNewMatch('normal', 2);
+      const state = game.state();
+      Object.assign(state, { turnNumber, cycleStep });
+      const tower = (seat: string) => state.grid.flat().find((tile) => tile.owner === seat && tile.building?.type === 'lighthouse')!.building!;
+      Object.assign(tower('player'), { level: 6, wounds: 0 });
+      Object.assign(tower('cpu'), { level: 3, wounds: 2 });
+      game.endTurn();
+      return game.state();
+    };
+    expect(at(19, 1).winner).toBeNull();
+    expect(at(19, 2)).toMatchObject({ winner: 'player', phase: 'ended', verdict: { by: 'hearts', limit: { unit: 'rounds', count: 110 } } });
+    expect(game.status()).toBe('Runda 110 var den sista. Du vann!');
+  });
 });

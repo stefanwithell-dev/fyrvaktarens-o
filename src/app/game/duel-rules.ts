@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, DOOM_DAY, FOG_EVERY, FOG_ROUNDS, fogLeft, roundStamp, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, DOOM_DAY, MAX_ROUNDS, FOG_EVERY, FOG_ROUNDS, fogLeft, roundStamp, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -1092,6 +1092,7 @@ export class DuelRules {
       const discardSet = new Set(uniqueIndices);
       player.hand = player.hand.filter((_, index) => !discardSet.has(index));
     }
+    const round = (state.turnNumber - 1) * 6 + state.cycleStep;
     state.phase = 'cpu';
     state.roundReport = this.collectProduction(state, this.actor, true);
     this.checkGoals(state, this.actor);
@@ -1112,10 +1113,12 @@ export class DuelRules {
       if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !player.techs.storm_catcher) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
       this.status.set(bombNote ? `${bombNote} ${message}` : message);
     }
+    if (round >= MAX_ROUNDS) this.settle({ unit: 'rounds', count: round }, state);
     // A bomb that lands as your turn begins can end the match too.
     if (state.winner) {
       state.phase = 'ended';
-      this.status.set(state.winner === this.actor ? 'Du vann! Din fyr är den enda som lyser.' : `Din fyr har fallit. ${this.seatName(state.winner!)} vann.`);
+      if (state.verdict) this.status.set(`Runda ${round} var den sista. ${state.winner === this.actor ? 'Du vann!' : `${this.seatName(state.winner)} vann.`}`);
+      else this.status.set(state.winner === this.actor ? 'Du vann! Din fyr är den enda som lyser.' : `Din fyr har fallit. ${this.seatName(state.winner!)} vann.`);
     }
     state.lastMove = this.status();
     this.publish(state);
