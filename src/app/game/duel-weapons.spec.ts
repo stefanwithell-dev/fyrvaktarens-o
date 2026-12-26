@@ -142,7 +142,7 @@ describe('weapons and defences', () => {
     online.duel.cycleStep = 4;
     online.duel.players.player.techs = upTo('beacon_laser');
     online.duel.players.cpu.techs = upTo('mirror_shield');
-    Object.assign(online.duel.players.player.resources, { science: 100, iron: 50 });
+    Object.assign(online.duel.players.player.resources, { science: 100, tools: 50 });
     Object.assign(online.duel.grid[2][8], { owner: 'cpu', building: { type: 'woodcutter', level: 1 } });
     expect(duelEngine.apply(online, 0, { type: 'laser', row: 2, column: 8 })).toBeNull();
     const seen = (seat: number) => toLocalState(online.duel, seatMap(online.duel.seats, seat, 'duel'), ['Anna', 'Bo']);
@@ -182,12 +182,12 @@ describe('weapons and defences', () => {
 
   describe('fog in a flask', () => {
     const fog = () => { const tile = game.state().grid.flat().find((spot) => spot.owner === 'cpu' && spot.building?.type === 'lighthouse')!; return [tile.row, tile.column] as const; };
-    beforeEach(() => change((state) => { state.players.cpu.techs = upTo('beacon_laser'); Object.assign(state.players.cpu.resources, { science: 500, iron: 500 }); state.players.cpu.actionsRemaining = 3; }));
+    beforeEach(() => change((state) => { state.players.cpu.techs = upTo('beacon_laser'); Object.assign(state.players.cpu.resources, { science: 500, tools: 500 }); state.players.cpu.actionsRemaining = 3; }));
 
     it('puts out a rival laser until dawn, for materials and an action', () => {
       expect(game.weaponBlocker('laser', 'cpu')).toBe('');
       expect(game.releaseFog(...fog())).toBe(true);
-      expect(game.state().players.player).toMatchObject({ actionsRemaining: 2, resources: { glass: 490, steel: 495 } });
+      expect(game.state().players.player).toMatchObject({ actionsRemaining: 2, resources: { glass: 490, chemicals: 494 } });
       expect(game.state().lastShot).toMatchObject({ kind: 'fog', by: 'player', hits: [] });
       expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
       change((state) => { state.cycleStep = 6; });
@@ -227,7 +227,7 @@ describe('weapons and defences', () => {
       const online = duelEngine.create(2, 7, [0, 1]);
       online.duel.players.player.techs = upTo('storm_catcher');
       online.duel.players.cpu.techs = upTo('beacon_laser');
-      Object.assign(online.duel.players.player.resources, { glass: 50, steel: 50 });
+      Object.assign(online.duel.players.player.resources, { glass: 50, chemicals: 50 });
       const at = online.duel.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse')!;
       expect(duelEngine.apply(online, 0, { type: 'fog', row: at.row, column: at.column })).toBeNull();
       const local = toLocalState(duelEngine.view(online, 1).duel, seatMap(online.duel.seats, 1, 'duel'), ['Ada', 'Bo']);
