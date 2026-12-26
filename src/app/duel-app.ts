@@ -39,7 +39,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Bygg om för nya material', text: 'En byggnad som uppgraderas blir något nytt och levererar nya material: skogshuggaren blir sågverk och ger plankor, stenbrottet blir glasbruk och ger glas. Ny forskning kräver dem.' },
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
-  { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
+  { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör. Sprängs en bro tillfaller byggnaderna i kedja från den öns ägare.' },
   { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser i två rundor med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, men aldrig det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
@@ -52,7 +52,7 @@ interface CpuReplay { lines: string[]; spots: (BoardSpot | null)[]; shots: (Atta
 
 const spotKey = (spot: BoardSpot) => spot.row * 100 + spot.column;
 /** Every tile an attack changes. */
-const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ? [shot.shield] : []), ...shot.hits, ...(shot.razed ?? [])];
+const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ? [shot.shield] : []), ...shot.hits, ...(shot.razed ?? []), ...(shot.handed ?? [])];
 
 @Component({
   selector: 'app-root',
@@ -1087,7 +1087,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly aimNote = signal('');
   readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; name: string; aim: string; fire: string; ready: string; note: string; intro: string }[] = [
     { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', name: 'Fyrlaser', aim: 'Sikta med lasern', fire: 'Skjut', ready: 'Fyrlasern är din', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen, men då tar den bara ett hjärta. Ett skott per runda.' },
-    { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', name: 'Bombskepp', aim: 'Skicka bombskepp', fire: 'Skicka', ready: 'Bombskeppen är dina', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
+    { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', name: 'Bombskepp', aim: 'Skicka bombskepp', fire: 'Skicka', ready: 'Bombskeppen är dina', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når broar och alla byggnader intill vatten. Framme när din nästa tur börjar.' },
     { key: 'fog', tech: 'storm_catcher', icon: '☁', label: 'Dimma', name: 'Dimma på flaska', aim: 'Släpp ut dimma', fire: 'Kasta', ready: 'Dimma på flaska är din', intro: 'Släck en motståndares laser i två rundor, så fort någon har en', note: 'Släcker en motståndares laser i två rundor. Samma fyr kan bara dimmas vartannat dygn.' },
   ];
   weaponInfo(weapon: DuelWeapon) { return this.weapons.find((entry) => entry.key === weapon)!; }
@@ -1105,7 +1105,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     return state.seats.flatMap((seat) => {
       const ship = state.players[seat]?.bombShip;
-      const building = ship && state.grid[ship.row][ship.column].building;
+      const tile = ship && state.grid[ship.row][ship.column];
+      const building = tile?.owner === 'player' && tile.building;
       return ship?.target === 'player' && building
         ? [{ from: this.game.seatName(seat, state), name: this.buildingName(building), harbor: building.type === 'harbor', row: ship.row, column: ship.column }] : [];
     });
@@ -1126,10 +1127,22 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const strength = weapon === 'laser' ? this.game.laserHearts('player', state) : 1;
     const hit = health
       ? health.hearts <= strength ? 'Fyren faller och ägaren är ute!' : `Tar ${strength === 1 ? 'ett hjärta' : 'två hjärtan'}, ${health.hearts - strength} kvar.`
-      : destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.';
+      : this.bridgeForecast(tile, destroys) || (destroys ? 'Förstörs.' : 'Skadas och ger halv produktion.');
     const effect = stopped ? (weapon === 'laser' ? 'En spegelsköld stoppar strålen.' : 'Bomnätet stoppar bomben.') : hit;
     return { name: `${this.buildingName(tile.building)} · ${this.game.seatName(tile.owner!)}`, effect: relayed ? `${effect} Spegelbåken vinklar strålen förbi skölden.` : effect, stopped };
   });
+  /** Who gets how many buildings if a bridge is blown up, like "3 byggnader tillfaller dig". Empty when nothing hangs on it. */
+  bridgeStakes({ row, column }: BoardSpot): string {
+    const stakes = this.game.bridgeStakes(row, column, this.state());
+    return [...new Set(stakes.map(({ to }) => to))].map((to) => {
+      const count = stakes.filter((spot) => spot.to === to).length;
+      return `${count} ${count === 1 ? 'byggnad' : 'byggnader'} tillfaller ${to === 'player' ? 'dig' : this.game.seatName(to)}`;
+    }).join(' och ');
+  }
+  private bridgeForecast(tile: DuelTile, destroys: boolean): string {
+    const stakes = this.bridgeStakes(tile);
+    return stakes && (destroys ? `Rasar, och ${stakes}.` : `Skadas. Nästa träff spränger den, och ${stakes}.`);
+  }
   weaponBlocker(weapon: DuelWeapon): string { return this.game.weaponBlocker(weapon, 'player', this.state()); }
   /** Why the weapon has nothing to do right now, counting that every rival may still be off limits. */
   weaponReason(weapon: DuelWeapon): string {

@@ -527,6 +527,7 @@ export class IslandSceneService {
       via: shot.via ? new THREE.Vector3((shot.via.column - this.center) * 1.12, beam ? 0.95 : 0.2, (shot.via.row - this.center) * 1.12) : null,
       hits: shot.hits.map((spot) => lifted(spot, 0.05)),
       razed: (shot.razed ?? []).map((spot) => lifted(spot, 0.05)),
+      handed: (shot.handed ?? []).map((spot) => ({ at: lifted(spot, 0.05), color: SEAT_COLORS[spot.to] })),
       route: overLand ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
     };
