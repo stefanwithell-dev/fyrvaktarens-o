@@ -78,9 +78,14 @@ export interface AttackShot {
   hits: BoardSpot[];
   /** When a lighthouse fell: every other tile of the island that went with it. */
   razed?: BoardSpot[];
+  /** When a bridge fell: the buildings it cut off, and who has them now. */
+  handed?: HandedSpot[];
 }
 
 export interface BoardSpot { row: number; column: number }
+
+/** A building that changed hands, and the seat that got it. */
+export interface HandedSpot extends BoardSpot { to: DuelPlayerId }
 
 export interface BombShip { row: number; column: number; target: DuelPlayerId; launchedAt: number }
 

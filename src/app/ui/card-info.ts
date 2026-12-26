@@ -28,7 +28,7 @@ export function cardTips(type: DuelBuildingType, techs: DuelTechs): string[] {
     const risk = Math.round(towerRisk(1) * 100);
     tips.push(`${tall > 1 ? `Från nivå ${tall} är den så hög att den` : 'Är så hög att den'} lockar blixten: ${risk} % större risk att din fyr förlorar ett hjärta, varje gryning från dygn ${DOOM_DAY}.`);
   }
-  if (type === 'bridge') tips.push('Behöver en smedja och en egen byggnad vid kanalens strand. Holmarna går inte att bygga över.');
+  if (type === 'bridge') tips.push('Behöver en smedja och en egen byggnad vid kanalens strand. Holmarna går inte att bygga över.', 'Sprängs bron tillfaller byggnaderna i kedja från den öns ägare, om de inte hänger ihop med din egen ö på annat sätt.');
   if (NIGHT_FOCUS.includes(type)) tips.push(`Ger ${percent(OUTPUT_BONUS.nightFocus)} mer på natten om den står i ljuset.`);
   if (!FIXTURES.includes(type)) tips.push(`Äter ${BREAD_UPKEEP.perBuilding} bröd per runda. Bara öns ${BREAD_UPKEEP.freeBuildings} första byggnader äter inget.`);
   if (FOOD_CHAIN.includes(type)) tips.push('Arbetar för fullt även när brödet är slut.');
