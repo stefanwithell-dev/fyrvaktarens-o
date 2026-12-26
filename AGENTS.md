@@ -66,7 +66,7 @@ src/
 ### ADR-005: Procedurella 3D-modeller & WebAudio utan externa mediafiler
 - **Beslut**: Alla byggnader, träd, åkerstrån, hamnbåtar, roterande fyrstrålar och alkemikristaller byggs med Three.js-primitiver i `island-models.ts`. Ljudeffekter genereras via WebAudio `OscillatorNode` i `App.playTone()`.
 - **Konsekvens**: Appen är snabb, självförsörjande och har inga trasiga externa bild-/ljud-URL:er. Alla nya byggnader ska ha tydligt särskiljbara silhuetter i `island-models.ts` + `nightEmissives` så fönster/facklor tänds på natten.
-- **Undantag**: Filmscenernas bilder ligger som egna filer i `public/cutscenes/` (WebP) och laddas först när en scen spelas: nio målade 16:9-bilder, genomskinliga `*-figure.webp` som passar exakt ovanpå dem och sticker ut över ramarna, och tre fristående figurer. Rutornas form, bildernas läge och texterna finns i `src/app/cutscene/scenes.ts` (en sida för liggande och en för stående skärm), kameran i `camera.ts`.
+- **Undantag**: Filmscenernas bilder ligger som egna filer i `public/cutscenes/` (WebP) och laddas först när en scen spelas: nio målade 16:9-bilder, genomskinliga `*-figure.webp` som passar exakt ovanpå dem och sticker ut över ramarna, och tre fristående figurer. Rutornas form, bildernas läge och texterna finns i `src/app/cutscene/scenes.ts` (en sida för liggande och en för stående skärm), kameran i `camera.ts`. Hela sidan ritas på en enda canvas av `page-painter.ts`: med ett DOM-element per ruta skapade webbläsaren runt 40 lager, och då räckte inte grafikminnet på en Android-telefon (rutor och ramar föll bort). Spelet bakom göms medan scenen spelas (`scene-playing`).
 
 ### ADR-006: Klassiska Material Icons via CDN
 - **Beslut**: `src/index.html` laddar `https://fonts.googleapis.com/icon?family=Material+Icons`.

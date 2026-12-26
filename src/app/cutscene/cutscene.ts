@@ -1,6 +1,7 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, ViewEncapsulation, computed, effect, input, output, signal, viewChild } from '@angular/core';
 import { ResearchAct } from '../game/duel.models';
-import { Stop, View, bounds, distance, fit, glide, hold, onPage, pageView, starPath, transformOf, viewAt } from './camera';
+import { Stop, View, bounds, distance, fit, glide, hold, onPage, pageView, viewAt } from './camera';
+import { DrawnPanel, PagePainter, Picture } from './page-painter';
 import { CUTSCENES, CutscenePanel, PanelPlace } from './scenes';
 
 /** The way to the next panel takes this long, and a page length further away this much longer. */
@@ -14,6 +15,11 @@ const PICK_UP_MS = 800;
 const OPENING_MS = 1150;
 /** The ink reaches a panel when the camera is this far on its way there. */
 const INK_AT = 0.4;
+/** The small loops of a panel start and stop over this long. */
+const LIFE_MS = 250;
+/** Sharper than this is not seen on a phone, and more pixels than this are too slow to draw. */
+const MAX_RATIO = 2.5;
+const MAX_PIXELS = 6_000_000;
 
 /**
  * Plays one cutscene over the game: a comic page with slanted panels and figures that stick out of
@@ -33,41 +39,16 @@ const INK_AT = 0.4;
   },
   template: `
     <header><h2>{{ scene().title }}</h2><button type="button" (click)="finish($event)">Hoppa över</button></header>
+    <canvas #canvas aria-hidden="true"></canvas>
     <div #stage class="cut-stage">
-      <div #page class="cut-page" [class.tall]="tall()" [style.width.px]="layout().width" [style.height.px]="layout().height">
-        @for (panel of panels(); track panel.image) {
-          <div [class]="'cut-panel ' + (panel.backdrop ?? 'painted')" [class.waiting]="$index > shown()" [style.clip-path]="panel.clip">
-            @if (panel.backdrop) { <div class="cut-rays" [style.left.px]="panel.middle.x" [style.top.px]="panel.middle.y"></div> }
-            <img [src]="panel.image" alt="" [class]="alive($index) ? panel.life : ''" [style.left.px]="panel.place.art[0]" [style.top.px]="panel.place.art[1]" [style.width.px]="panel.place.art[2]" [style.height.px]="panel.height" (load)="ready($index)" (error)="ready($index)" />
-            <div class="cut-dots"></div>
-          </div>
-        }
-        <svg class="cut-frames" [attr.viewBox]="'0 0 ' + layout().width + ' ' + layout().height" aria-hidden="true">
-          @for (panel of panels(); track panel.image) { <polygon [attr.points]="panel.points" [class.waiting]="$index > shown()" /> }
-        </svg>
-        <div class="cut-loose">
-          @for (panel of panels(); track panel.image) {
-            @if (panel.figure) {
-              <img [src]="panel.figure" alt="" [class.waiting]="$index > shown()" [class.nod]="alive($index) && panel.life === 'nod'" [class.tremble]="alive($index) && panel.life === 'tremble'" [class.panic]="alive($index) && panel.life === 'panic'" [style.left.px]="panel.place.art[0]" [style.top.px]="panel.place.art[1]" [style.width.px]="panel.place.art[2]" [style.height.px]="panel.height" [style.clip-path]="panel.looseClip" />
-            }
-            @if (alive($index)) {
-              @for (light of panel.lights; track $index) {
-                <div class="cut-light" [style.clip-path]="light.free ? null : panel.clip"><i [class]="light.beat" [style.--light]="light.color" [style.left.px]="light.x" [style.top.px]="light.y" [style.width.px]="light.size"></i></div>
-              }
-            }
-          }
-        </div>
-        @for (panel of panels(); track panel.image) {
-          @if ($index <= shown()) {
-            @for (line of panel.texts; track line.text) {
-              <p [class]="'cut-text ' + line.kind + (line.tail ? ' tail-' + line.tail : '')" [style.left.px]="panel.place.words[$index][0]" [style.top.px]="panel.place.words[$index][1]" [style.max-width.px]="panel.place.words[$index][2]">
-                @if (line.kind === 'sfx') { <svg viewBox="-100 -100 200 200" preserveAspectRatio="none" aria-hidden="true"><path class="outer" [attr.d]="outerStar" /><path class="inner" [attr.d]="innerStar" /></svg> }
-                <span>{{ line.text }}</span>
-              </p>
-            }
-          }
-        }
+      <div hidden>
+        @for (file of files(); track file) { <img #art [src]="file" alt="" (load)="ready(file, art)" (error)="ready(file)" /> }
       </div>
+      @for (panel of panels(); track panel.image) {
+        @if ($index <= shown()) {
+          @for (line of panel.texts; track line.text) { <p class="cut-text">{{ line.text }}</p> }
+        }
+      }
     </div>
     <footer><button #forward type="button" (click)="next($event)">{{ shown() < panels().length ? 'Nästa' : 'Tillbaka till ön' }}</button></footer>
   `,
@@ -81,16 +62,25 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
 
   private readonly forward = viewChild.required<ElementRef<HTMLButtonElement>>('forward');
   private readonly stage = viewChild.required<ElementRef<HTMLElement>>('stage');
-  private readonly page = viewChild.required<ElementRef<HTMLElement>>('page');
+  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private timer?: ReturnType<typeof setTimeout>;
   private soundTimer?: ReturnType<typeof setTimeout>;
   private resizes?: ResizeObserver;
-  private move?: Animation;
-  private shake?: Animation;
+  private frame = 0;
+  private lastDraw = 0;
+  private painter?: PagePainter;
+  private closing = false;
+  /** The camera's way, and when it set off. */
   private path: Stop[] = [];
+  private setOff = 0;
   /** When the camera reaches the panel it is on its way to. */
   private arrival = 0;
-  private readonly loaded = new Set<number>();
+  private shake?: { start: number; force: number; jolts: number };
+  /** When the ink of each panel begins to show, and how lively its small loops are. */
+  private readonly inked: number[] = [];
+  private readonly life: number[] = [];
+  private readonly pictures = new Map<string, Picture>();
+  private readonly arrived = new Set<string>();
 
   /** The panel the camera is at. One past the last panel means the whole page. */
   readonly shown = signal(0);
@@ -98,8 +88,7 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
   readonly scene = computed(() => CUTSCENES[this.act()]);
   readonly layout = computed(() => this.tall() ? this.scene().tall : this.scene().wide);
   readonly panels = computed(() => this.scene().panels.map((panel, index) => drawn(panel, this.layout().panels[index])));
-  readonly outerStar = starPath(100, 100, 15);
-  readonly innerStar = starPath(80, 80, 15);
+  readonly files = computed(() => [...new Set(this.scene().panels.flatMap((panel) => panel.figure ? [panel.image, panel.figure] : [panel.image]))]);
 
   constructor() {
     effect(() => this.forward().nativeElement.focus({ preventScroll: true }));
@@ -117,6 +106,14 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
       this.resizes = new ResizeObserver(() => this.refit());
       this.resizes.observe(this.stage().nativeElement);
     }
+    this.prepare();
+    // The lettering is drawn, so nothing else asks the browser for its typefaces in time.
+    if (document.fonts) {
+      void Promise.allSettled(["700 48px 'Comic Neue'", '400 48px Bangers'].map((font) => document.fonts.load(font))).then(() => {
+        this.painter?.measureAgain();
+        this.redraw();
+      });
+    }
     // The magazine starts below the screen, a little crooked, as it is picked up.
     const whole = pageView(this.layout(), this.screen());
     this.path = [{ at: 0, view: { ...whole, y: whole.y - this.layout().height * 1.1, scale: whole.scale * 0.92, tilt: -7 } }];
@@ -124,8 +121,12 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.closing = true;
     this.stop();
+    cancelAnimationFrame(this.frame);
     this.resizes?.disconnect();
+    for (const picture of this.pictures.values()) if ('close' in picture) picture.close();
+    this.pictures.clear();
   }
 
   next(event?: Event): void {
@@ -145,17 +146,28 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
     else if (event.key === 'ArrowRight') this.next();
   }
 
-  /** The clock starts when the picture is there, so a slow connection never skips one. */
-  ready(index: number): void {
-    this.loaded.add(index);
-    if (index === this.shown()) this.schedule();
+  /** The clock starts when the pictures of a panel are there, so a slow connection never skips one. */
+  async ready(file: string, image?: HTMLImageElement): Promise<void> {
+    if (image && typeof createImageBitmap === 'function') {
+      // Unpacked now, off the main thread, so that the camera does not halt when the picture is first drawn.
+      const picture = await createImageBitmap(image).catch(() => image);
+      if (this.closing) { if ('close' in picture) picture.close(); return; }
+      this.pictures.set(file, picture);
+    } else if (image) this.pictures.set(file, image);
+    this.arrived.add(file);
+    this.redraw();
+    const panel = this.panels()[this.shown()];
+    if (panel && (file === panel.image || file === panel.figure) && this.isLoaded(panel)) this.schedule();
+  }
+
+  private isLoaded(panel: CutscenePanel): boolean {
+    return this.arrived.has(panel.image) && (!panel.figure || this.arrived.has(panel.figure));
   }
 
   private stop(): void {
     clearTimeout(this.timer);
     clearTimeout(this.soundTimer);
-    this.move?.cancel();
-    this.shake?.cancel();
+    this.shake = undefined;
   }
 
   private show(index: number): void {
@@ -163,13 +175,15 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
     this.stop();
     this.shown.set(index);
     this.travel(from, index);
-    const sound = this.panels()[index]?.sound;
+    this.inked[index] = this.calm() ? -Infinity : performance.now() + this.inkTime(index);
+    this.redraw();
+    const panel = this.panels()[index], sound = panel?.sound;
     if (sound !== undefined) {
       const wait = this.calm() ? 0 : this.inkTime(index);
       if (wait) this.soundTimer = setTimeout(() => this.frameShown.emit(sound), wait);
       else this.frameShown.emit(sound);
     }
-    if (this.loaded.has(index)) this.schedule();
+    if (panel && this.isLoaded(panel)) this.schedule();
   }
 
   /** Go on by itself after a while. The whole page at the end stays until it is tapped. */
@@ -207,14 +221,12 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private viewNow(): View {
-    const at = Number(this.move?.currentTime ?? Infinity);
-    return this.path.length ? viewAt(this.path, at) : this.target(this.shown());
+    return this.path.length ? viewAt(this.path, performance.now() - this.setOff) : this.target(this.shown());
   }
 
   private travel(from: View, index: number): void {
     const rest = this.target(index);
-    const page = this.page().nativeElement;
-    page.style.transform = transformOf(rest);
+    this.setOff = performance.now();
     this.path = [{ at: 0, view: rest }];
     this.arrival = 0;
     if (this.calm()) return;
@@ -225,8 +237,6 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
     const far = Math.min(distance(way, rest) / this.layout().width, 1);
     const glideMs = GLIDE_MS + FAR_MS * far;
     this.arrival = start + glideMs;
-    page.style.setProperty('--ink-delay', `${Math.round(this.inkTime(index))}ms`);
-    if (!page.animate) return;
 
     const panel = this.panels()[index];
     // A blast throws the paper at the reader. Otherwise it lands a touch away and comes closer while they read.
@@ -236,44 +246,73 @@ export class CutscenePlayer implements OnInit, AfterViewInit, OnDestroy {
     add(glide(way, landing, glideMs, panel && index ? 0.08 + 0.12 * far : 0), start);
     add(hold(landing, rest, panel ? this.rest(index) : 6000), this.arrival);
     this.path = stops;
-    const total = stops[stops.length - 1].at;
-    this.move = page.animate(stops.map(({ at, view }) => ({ offset: at / total, transform: transformOf(view) })), { duration: total });
+    if (panel?.camera === 'blast') this.shake = { start: this.setOff + this.inkTime(index), force: 13, jolts: 14 };
+    else if (panel?.camera === 'quake') this.shake = { start: this.setOff + this.arrival * 0.85, force: 4, jolts: 22 };
+  }
 
-    if (panel?.camera === 'quake' || panel?.camera === 'blast') {
-      const force = panel.camera === 'blast' ? 13 : 4;
-      const jolts = panel.camera === 'blast' ? 14 : 22;
-      this.shake = this.stage().nativeElement.animate(
-        Array.from({ length: jolts + 1 }, (_, i) => {
-          const left = force * (1 - i / jolts);
-          return { translate: `${(left * Math.sin(i * 2.4)).toFixed(1)}px ${(left * Math.cos(i * 3.1)).toFixed(1)}px` };
-        }), { duration: jolts * 60, delay: panel.camera === 'blast' ? this.inkTime(index) : this.arrival * 0.85 });
-    }
+  /** How far the paper is knocked aside, in pixels. The jolts grow weaker until they are gone. */
+  private jolt(now: number): { x: number; y: number } {
+    const at = this.shake ? (now - this.shake.start) / 60 : -1;
+    if (!this.shake || at < 0 || at >= this.shake.jolts) return { x: 0, y: 0 };
+    const left = this.shake.force * (1 - at / this.shake.jolts);
+    return { x: left * Math.sin(at * 2.4), y: left * Math.cos(at * 3.1) };
   }
 
   /** The window changed: take the page that suits it and look at the same panel again. */
   private refit(): void {
+    const before = this.layout(), size = this.prepare();
     this.tall.set(innerHeight > innerWidth);
-    const rest = this.target(this.shown());
     // The observer also reports the first size, which must not stop the opening move.
-    const last = this.path[this.path.length - 1]?.view;
-    if (last && transformOf(last) === transformOf(rest)) return;
-    this.move?.cancel();
-    this.page().nativeElement.style.transform = transformOf(rest);
-    this.path = [{ at: 0, view: rest }];
+    if (before === this.layout() && !size) return;
+    if (before !== this.layout()) this.prepare(true);
+    this.path = [{ at: 0, view: this.target(this.shown()) }];
+    this.redraw();
+  }
+
+  // The drawing ---------------------------------------------------------------
+
+  /** Fits the canvas to the window. Tells whether its size changed. */
+  private prepare(newPage = false): boolean {
+    const canvas = this.canvas().nativeElement, { clientWidth: width, clientHeight: height } = canvas;
+    const ratio = Math.min(devicePixelRatio || 1, MAX_RATIO, Math.sqrt(MAX_PIXELS / Math.max(width * height, 1)));
+    const wide = Math.round(width * ratio), high = Math.round(height * ratio);
+    const changed = canvas.width !== wide || canvas.height !== high;
+    if (changed) { canvas.width = wide; canvas.height = high; }
+    if (!this.painter || newPage) {
+      const ctx = canvas.getContext('2d');
+      this.painter = ctx ? new PagePainter(ctx, this.layout(), this.panels(), this.pictures) : undefined;
+    }
+    return changed;
+  }
+
+  /** Draws the page before the next frame, and goes on doing so for as long as something moves. */
+  private redraw(): void {
+    if (!this.painter || this.closing || this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.draw(performance.now());
+      if (!this.calm()) this.redraw();
+    });
+  }
+
+  private draw(now: number): void {
+    const canvas = this.canvas().nativeElement, stage = this.stage().nativeElement, jolt = this.jolt(now);
+    const step = Math.min((now - this.lastDraw) / LIFE_MS, 1);
+    this.lastDraw = now;
+    this.painter?.draw({
+      view: this.viewNow(),
+      middle: { x: stage.offsetLeft + stage.clientWidth / 2 + jolt.x, y: stage.offsetTop + stage.clientHeight / 2 + jolt.y },
+      ratio: canvas.width / (canvas.clientWidth || 1),
+      panels: this.panels().map((_, index) => {
+        const goal = this.alive(index) ? 1 : 0, life = this.life[index] ?? goal;
+        this.life[index] = life + Math.sign(goal - life) * Math.min(step, Math.abs(goal - life));
+        return { age: index > this.shown() ? -1 : now - (this.inked[index] ?? 0), life: this.life[index] };
+      }),
+    });
   }
 }
 
 /** A panel with everything the template needs to draw it. */
-function drawn(panel: CutscenePanel, place: PanelPlace) {
-  const box = bounds(place.shape), [left, top, width] = place.art, height = width * (panel.ratio ?? 9 / 16);
-  return {
-    ...panel,
-    place,
-    height,
-    lights: (panel.lights ?? []).map((light) => ({ ...light, x: left + light.at[0] * width, y: top + light.at[1] * height, size: light.at[2] * width })),
-    points: place.shape.map((point) => point.join(',')).join(' '),
-    clip: `polygon(${place.shape.map(([x, y]) => `${x}px ${y}px`).join(', ')})`,
-    middle: { x: box.x + box.width / 2, y: box.y + box.height * 0.55 },
-    looseClip: panel.loose === undefined ? null : `inset(0 0 ${(1 - panel.loose) * 100}% 0)`,
-  };
+function drawn(panel: CutscenePanel, place: PanelPlace): DrawnPanel {
+  return { ...panel, place, box: bounds(place.shape), height: place.art[2] * (panel.ratio ?? 9 / 16) };
 }

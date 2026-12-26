@@ -60,7 +60,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
+  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '[class.scene-playing]': 'cutscene() !== null', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;

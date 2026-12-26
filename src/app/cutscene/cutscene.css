@@ -1,4 +1,4 @@
-.cutscene { --ink: #17110c; --paper: #fffaf0; --ink-delay: 760ms; position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: radial-gradient(circle at 50% 45%, #3a1f3f, #0d0610 75%); color: #f6ecd8; outline: none; cursor: pointer; animation: cut-fade 260ms ease-out; }
+.cutscene { --ink: #17110c; position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: radial-gradient(circle at 50% 45%, #3a1f3f, #0d0610 75%); color: #f6ecd8; outline: none; cursor: pointer; animation: cut-fade 260ms ease-out; }
 .cutscene header, .cutscene footer { position: relative; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cutscene footer { justify-content: flex-end; }
 .cutscene h2 { margin: 0; padding: 4px 14px 3px; border: 3px solid var(--ink); background: #ffd84a; color: var(--ink); font: 400 26px/1.1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; rotate: -1.5deg; box-shadow: 4px 4px 0 var(--ink); }
@@ -6,66 +6,12 @@
 .cutscene footer button { border-color: #ffe6a8; background: linear-gradient(180deg, #ffe08a, #d9a742); color: #2a1c06; font-size: 16px; }
 .cutscene button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
-/* The stage is what is left between the title and the button, but the page may glide in under both. */
-.cut-stage { position: relative; flex: 1; min-height: 0; }
-/* The page's own corner lies in the middle of the stage; camera.ts moves it from there. */
-.cut-page { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; background: var(--paper); box-shadow: 5px 6px 0 -1px #d9cfb8, 10px 12px 0 -2px #b9ae96, 0 18px 60px #000; --letters: 34px; }
-.cut-page.tall { --letters: 48px; }
-/* The app keeps pictures inside their box; here they are placed by hand. */
-.cut-page img { position: absolute; max-width: none; }
-
-.cut-panel { position: absolute; inset: 0; background: #2a1c2b; animation: cut-ink 420ms var(--ink-delay) cubic-bezier(0.2, 0.9, 0.3, 1) both; }
-.cut-panel.sun { background: #ffb21f; --ray: #ffe14d; }
-.cut-panel.alarm { background: #e3201b; --ray: #ff8a1f; }
-.cut-panel.sea { background: #12a9b5; --ray: #7fe6dc; }
-.cut-rays { position: absolute; width: 2400px; height: 2400px; margin: -1200px 0 0 -1200px; background: repeating-conic-gradient(var(--ray) 0 7deg, transparent 7deg 18deg); }
-/* Printed dots: over the whole flat panels, and only in the lower corner of the painted ones. */
-.cut-dots { position: absolute; inset: 0; background: radial-gradient(circle, rgba(23, 17, 12, 0.3) 0 2.6px, transparent 3.1px) 0 0 / 12px 12px; mask-image: linear-gradient(160deg, transparent 45%, #000); }
-.cut-panel.painted .cut-dots { opacity: 0.55; mix-blend-mode: multiply; }
-.cut-panel:not(.painted) .cut-dots { z-index: 0; }
-.cut-panel:not(.painted) img { z-index: 1; }
-
-/* The fold down the middle and the light across the paper. */
-.cut-page::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 47%, rgba(23, 17, 12, 0.13) 49.7%, rgba(255, 255, 255, 0.2) 50.3%, transparent 53%), linear-gradient(115deg, rgba(255, 255, 255, 0.1), transparent 35%, rgba(23, 17, 12, 0.06)); }
-
-.cut-frames { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.cut-frames polygon { fill: transparent; stroke: var(--ink); stroke-width: 6; stroke-linejoin: miter; transition: fill 200ms var(--ink-delay); }
-.cut-frames polygon.waiting { fill: rgba(23, 17, 12, 0.05); }
-
-/* Figures that stick out over the frames, but not over the edge of the paper. */
-.cut-loose { position: absolute; inset: 0; overflow: hidden; }
-.cut-panel.waiting, .cut-loose img.waiting { animation: none; opacity: 0; }
-
-/* Small loops that keep the panel in front of the reader alive. */
-.cut-page img { transform-origin: 55% 95%; }
-.cut-page img.nod { --life: cut-nod 2.6s var(--ink-delay) ease-in-out infinite; }
-.cut-page img.tremble { --life: cut-tremble 1.5s var(--ink-delay) linear infinite; }
-.cut-page img.panic { --life: cut-panic 1.8s var(--ink-delay) linear infinite; }
-/* The inside of a panel inks with its panel; the part that sticks out inks by itself. */
-.cut-panel img { animation: var(--life, none); }
-.cut-loose img:not(.waiting) { animation: cut-ink 420ms var(--ink-delay) cubic-bezier(0.2, 0.9, 0.3, 1) both, var(--life, none); }
-.cut-rays { animation: cut-turn 5s linear infinite; }
-.cut-panel.waiting .cut-rays { animation: none; }
-.cut-light { position: absolute; inset: 0; animation: cut-fade 600ms calc(var(--ink-delay) + 300ms) both; }
-.cut-light i { position: absolute; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle, var(--light), transparent 68%); opacity: 0; }
-.cut-light .glow { animation: cut-glow 2.2s ease-in-out infinite; }
-.cut-light .lightning { animation: cut-lightning 3.1s linear infinite; }
-
-/* The lettering: the narrator's boxes, speech bubbles and sound effects. */
-.cut-text { position: absolute; z-index: 1; width: max-content; margin: 0; color: var(--ink); font: 700 var(--letters)/1.16 'Comic Neue', 'Source Sans 3', sans-serif; text-align: center; text-wrap: balance; animation: cut-letter 300ms calc(var(--ink-delay) + 520ms) cubic-bezier(0.2, 1.6, 0.5, 1) both; }
-.cut-text.box { padding: 0.3em 0.6em; border: 4px solid var(--ink); background: #ffe14d; text-align: left; box-shadow: 5px 5px 0 var(--ink); }
-.cut-text.speech { box-sizing: border-box; padding: 0.55em 0.95em; border: 4px solid var(--ink); border-radius: 50% / 48%; background: #fff; }
-.cut-text.speech::before, .cut-text.speech::after { content: ''; position: absolute; background: var(--ink); }
-.cut-text.speech::after { background: #fff; }
-.cut-text.tail-left::before { left: -1.5em; top: 30%; width: 2.2em; height: 1.1em; clip-path: polygon(0 0, 100% 15%, 88% 100%); }
-.cut-text.tail-left::after { left: -1em; top: calc(30% + 5px); width: 2em; height: calc(1.1em - 9px); clip-path: polygon(0 0, 100% 10%, 92% 100%); }
-.cut-text.tail-up::before { left: 52%; top: -1.4em; width: 1.2em; height: 1.8em; clip-path: polygon(70% 0, 0 90%, 100% 100%); }
-.cut-text.tail-up::after { left: calc(52% + 5px); top: -0.9em; width: calc(1.2em - 10px); height: 1.65em; clip-path: polygon(72% 0, 0 90%, 100% 100%); }
-.cut-text.sfx { max-width: none; padding: 0.45em 0.7em; font: 400 calc(var(--letters) * 2.4)/1 'Bangers', 'Barlow Semi Condensed', sans-serif; letter-spacing: 0.04em; rotate: -7deg; animation: cut-letter 300ms calc(var(--ink-delay) + 520ms) cubic-bezier(0.2, 1.6, 0.5, 1) both, cut-throb 1.4s calc(var(--ink-delay) + 900ms) ease-in-out infinite; }
-.cut-text.sfx svg { position: absolute; inset: -12% -6%; width: 112%; height: 124%; overflow: visible; }
-.cut-text.sfx .outer { fill: #e3201b; stroke: var(--ink); stroke-width: 5; vector-effect: non-scaling-stroke; }
-.cut-text.sfx .inner { fill: #fff; }
-.cut-text.sfx span { position: relative; color: #ffc91f; -webkit-text-stroke: 0.15em var(--ink); paint-order: stroke fill; text-shadow: 0.05em 0.07em 0 var(--ink); }
+/* The stage is what is left between the title and the button, but the page may glide in under both.
+   So the canvas covers the whole window, and page-painter.ts draws the page around the middle of the stage. */
+.cut-stage { position: relative; flex: 1; min-height: 0; pointer-events: none; }
+.cutscene canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The lettering is drawn; these are the same words for a screen reader. */
+.cut-text { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 480px) {
   .cutscene h2 { padding-inline: 10px; font-size: 21px; white-space: nowrap; }
@@ -81,21 +27,6 @@
 }
 
 @keyframes cut-fade { from { opacity: 0; } }
-@keyframes cut-ink { from { opacity: 0; filter: grayscale(1) contrast(1.6) brightness(1.5); } }
-@keyframes cut-letter { from { opacity: 0; scale: 0.4; } }
-@keyframes cut-throb { 0%, 100% { scale: 1; } 50% { scale: 1.05; } }
-@keyframes cut-nod { 0%, 30%, 100% { rotate: 0deg; } 45%, 60% { rotate: -2.4deg; } 75% { rotate: 1.2deg; } }
-/* A shiver, then a breath. */
-@keyframes cut-tremble { 0%, 50%, 100% { translate: 0; } 6%, 22%, 38% { translate: 3px -2px; } 14%, 30%, 45% { translate: -3px 2px; } }
-@keyframes cut-panic { 0%, 60%, 100% { translate: 0; rotate: 0deg; } 6%, 24%, 42% { translate: 5px -4px; rotate: 0.9deg; } 15%, 33%, 51% { translate: -5px 2px; rotate: -0.9deg; } }
-/* One step of the ray pattern, so the turn has no seam. */
-@keyframes cut-turn { to { rotate: 18deg; } }
-@keyframes cut-glow { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.5; } }
-@keyframes cut-lightning { 0%, 32%, 37%, 46%, 100% { opacity: 0; } 34%, 39% { opacity: 0.75; } }
 
-/* Calm: the camera cuts between the panels, and everything is simply there. */
-.cutscene.calm, .cutscene.calm .cut-panel, .cutscene.calm .cut-loose img:not(.waiting), .cutscene.calm .cut-text, .cutscene.calm .cut-rays { animation: none; }
-.cutscene.calm .cut-frames polygon { transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  .cutscene, .cut-panel, .cut-page img, .cut-rays, .cut-light, .cut-light i, .cut-text { animation: none !important; }
-}
+.cutscene.calm { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cutscene { animation: none; } }

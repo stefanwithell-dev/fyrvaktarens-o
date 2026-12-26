@@ -87,10 +87,6 @@ export function viewAt(stops: readonly Stop[], at: number): View {
   return between(a.view, b.view, (at - a.at) / (b.at - a.at || 1));
 }
 
-/** The transform of a page whose own origin sits in the middle of the screen. */
-export const transformOf = ({ x, y, scale, tilt }: View): string =>
-  `rotate(${tilt.toFixed(3)}deg) scale(${scale.toFixed(5)}) translate(${(-x).toFixed(2)}px, ${(-y).toFixed(2)}px)`;
-
 /** A jagged star, the burst behind a sound effect. The spikes are uneven, but the same every time. */
 export function starPath(rx: number, ry: number, spikes: number, depth = 0.62): string {
   const points = Array.from({ length: spikes * 2 }, (_, i) => {

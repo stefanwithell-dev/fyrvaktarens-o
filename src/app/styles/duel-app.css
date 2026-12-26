@@ -29,6 +29,9 @@ button:disabled { cursor: not-allowed; }
 .kicker { display: block; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
 .warn { color: var(--warn); }
 :host(.laser-playing) > :not(.stage, .laser-skip) { opacity: 0 !important; visibility: hidden !important; }
+/* A cutscene covers the game, so the game needs no graphics memory of its own meanwhile. */
+:host(.scene-playing) > :not(app-cutscene) { visibility: hidden !important; animation: none !important; }
+:host(.scene-playing) > :not(app-cutscene) * { visibility: hidden !important; }
 .laser-skip { position: absolute; inset: 0; z-index: 60; padding: 0 0 22px; border: 0; background: none; display: grid; place-items: end center; }
 .laser-skip span { padding: 8px 14px; border-radius: 99px; background: var(--panel); }
 .hud-hidden { opacity: 0 !important; pointer-events: none !important; transform: translateY(-6px); }

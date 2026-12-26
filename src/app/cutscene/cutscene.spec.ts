@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { View, bounds, fit, glide, hold, onPage, viewAt } from './camera';
 import { CutscenePlayer } from './cutscene';
+import { breakLines, keyed } from './page-painter';
 import { CUTSCENES, PageLayout } from './scenes';
 
 describe('CutscenePlayer', () => {
@@ -22,17 +23,17 @@ describe('CutscenePlayer', () => {
   };
 
   /** The test page loads no pictures, so say that they have all arrived. */
-  const picturesLoad = (fixture: ComponentFixture<CutscenePlayer>) => {
-    (fixture.nativeElement as HTMLElement).querySelectorAll('.cut-panel img').forEach((img) => img.dispatchEvent(new Event('load')));
-    vi.advanceTimersByTime(60_000);
+  const picturesLoad = async (fixture: ComponentFixture<CutscenePlayer>) => {
+    (fixture.nativeElement as HTMLElement).querySelectorAll('.cut-stage img').forEach((img) => img.dispatchEvent(new Event('load')));
+    await vi.advanceTimersByTimeAsync(60_000);
     fixture.detectChanges();
   };
 
-  it('glides through its panels by itself and waits on the whole page', () => {
+  it('glides through its panels by itself and waits on the whole page', async () => {
     const { fixture, frames, closed } = start(false);
     vi.advanceTimersByTime(60_000);
     expect(frames).toEqual([0]);
-    picturesLoad(fixture);
+    await picturesLoad(fixture);
     expect(frames).toEqual([0, 1, 2]);
     expect(fixture.componentInstance.shown()).toBe(4);
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('.cut-text')).toHaveLength(4);
@@ -41,9 +42,9 @@ describe('CutscenePlayer', () => {
     expect(closed()).toBe(1);
   });
 
-  it('waits for taps with reduced motion, and can be skipped at once', () => {
+  it('waits for taps with reduced motion, and can be skipped at once', async () => {
     const { fixture, frames, closed } = start(true);
-    picturesLoad(fixture);
+    await picturesLoad(fixture);
     expect(frames).toEqual([0]);
     fixture.componentInstance.next();
     fixture.componentInstance.next();
@@ -108,5 +109,21 @@ describe('the camera', () => {
     expect(view.scale).toBe(2);
     const page: PageLayout = { width: 1000, height: 1000, panels: [] };
     expect(onPage(view, page, screen, 0)).toMatchObject({ x: 200, y: 100 });
+  });
+});
+
+describe('the drawing', () => {
+  it('breaks a text into as few lines as fit, about equally long', () => {
+    const measure = (line: string) => line.length;
+    expect(breakLines('Allt är lugnt.', 20, measure)).toEqual(['Allt är lugnt.']);
+    expect(breakLines('Men måsen har hittat en skruv.', 26, measure)).toEqual(['Men måsen har', 'hittat en skruv.']);
+    expect(breakLines('Kaffemaskinen', 5, measure)).toEqual(['Kaffemaskinen']);
+  });
+
+  it('loops without a seam', () => {
+    const keys = [[0, 0], [0.5, 2], [1, 0]] as const;
+    expect(keyed(keys, 0)).toBe(0);
+    expect(keyed(keys, 1.5)).toBe(2);
+    expect(keyed(keys, 2.9999)).toBeCloseTo(0);
   });
 });
