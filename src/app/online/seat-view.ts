@@ -49,7 +49,7 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   const spot = (at: BoardSpot): BoardSpot => ({ row: at.row, column: column(at.column) });
   const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.razed ? { razed: one.razed.map(spot) } : {}), ...(one.shield ? { shield: spot(one.shield) } : {}), ...(one.via ? { via: spot(one.via) } : {}) });
   local.cpuShots = (server.cpuShots ?? []).map((one) => (one ? shot(one) : null));
-  if (server.doom) local.doom = { ...server.doom, hits: server.doom.hits.map((hit) => ({ ...hit, ...spot(hit), seat: seat(hit.seat)!, ...(hit.razed ? { razed: hit.razed.map(spot) } : {}) })) };
+  if (server.doom) local.doom = { ...server.doom, hits: server.doom.hits.map((hit) => ({ ...hit, ...spot(hit), seat: seat(hit.seat)! })) };
   if (server.lastShot) local.lastShot = shot(server.lastShot);
   local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));
   local.names = Object.fromEntries(server.seats.map((id, index) => [seat(id), names[index] ?? '']));

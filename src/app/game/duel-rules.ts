@@ -673,33 +673,26 @@ export class DuelRules {
     return [...seats].sort((a, b) => worth(b) - worth(a))[0];
   }
 
-  /** The risk that lightning strikes the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts. */
+  /** The risk that lightning takes a heart from the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts, and the last heart is never taken. */
   boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
-    if (this.seat(state, owner).out) return 0;
+    if (this.lighthouseHealth(owner, state).hearts <= 1) return 0;
     return towerRisk(state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0));
   }
 
-  /** Lightning at dawn: each island is struck, or not, by its own risk, and loses a heart. A lighthouse on its last heart falls. */
-  private doomsdayDawn(state: DuelGameState): string {
+  /** Lightning at dawn: each island is struck, or not, by its own risk, and loses a heart that cannot be mended. */
+  private lightningDawn(state: DuelGameState): string {
     if (state.turnNumber < DOOM_DAY) return '';
-    const standing = this.standing(state);
-    const struck = standing.filter((seat) => this.random() < this.boltRisk(seat, state));
-    const falling = struck.filter((seat) => this.lighthouseHealth(seat, state).hearts <= 1);
-    // Somebody has to be left to win.
-    const spared = falling.length === standing.length ? this.sturdiest(state, standing) : null;
-    const hits = struck.filter((seat) => seat !== spared).map((seat): DoomHit => {
+    const struck = this.standing(state).filter((seat) => this.random() < this.boltRisk(seat, state));
+    if (!struck.length) return '';
+    const hits = struck.map((seat): DoomHit => {
       const tile = this.lighthouseOf(state, seat)!;
       const building = tile.building!;
       building.wounds = (building.wounds ?? 0) + 1;
       building.weathered = (building.weathered ?? 0) + 1;
       return { seat, ...spotOf(tile), loss: 1 };
     });
-    if (!hits.length) return '';
-    const fallen = falling.filter((seat) => seat !== spared);
-    for (const seat of fallen) if (!state.winner) hits.find((hit) => hit.seat === seat)!.razed = this.eliminate(state, seat);
-    state.doom = { turn: state.turnNumber, hits, final: !!state.winner };
-    const names = hits.map(({ seat }) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ');
-    return ` Blixten slog ner och tog ett hjärta från ${names}.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
+    state.doom = { turn: state.turnNumber, hits };
+    return ` Blixten slog ner och tog ett hjärta från ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')}.`;
   }
 
   /** True when a charged, whole mirror shield of the tile's owner reaches it. */
@@ -1147,8 +1140,7 @@ export class DuelRules {
     let doomNote = '';
     if (state.cycleStep === 1) {
       state.turnNumber += 1;
-      doomNote = this.doomsdayDawn(state);
-      if (state.winner) return doomNote;
+      doomNote = this.lightningDawn(state);
       for (const tile of state.grid.flat()) if (tile.building?.spent) tile.building.spent = 0;
       for (const islet of state.islets) islet.spent = false;
       if (state.turnNumber >= CONTRACT_START_DAY) {

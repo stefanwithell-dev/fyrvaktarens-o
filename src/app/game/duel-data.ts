@@ -81,7 +81,7 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1, crowdProduction: { 3: 0.86, 4: 0.67 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1.1, crowdProduction: { 3: 0.92, 4: 0.67 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
   normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };

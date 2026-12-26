@@ -118,15 +118,13 @@ export type IsletStation = 'salvage' | 'mines' | 'relay';
 /** What lightning at dawn did to one lighthouse. */
 export interface DoomHit extends BoardSpot {
   seat: DuelPlayerId;
-  /** Hearts it took. The last lighthouse standing can lose fewer than the rest. */
+  /** Hearts it took. */
   loss: number;
-  /** The whole island, when the lighthouse fell. */
-  razed?: BoardSpot[];
 }
 
 export interface DuelGameState {
-  /** The latest lightning at dawn, so it can be shown. final: it ended the match. */
-  doom?: { turn: number; hits: DoomHit[]; final: boolean };
+  /** The latest lightning at dawn, so it can be shown. */
+  doom?: { turn: number; hits: DoomHit[] };
   cycleStep: DuelCycleStep;
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';

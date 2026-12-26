@@ -40,7 +40,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, även det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, men aldrig det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -165,7 +165,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     return this.game.cpuSeats(state).map((id, index) => ({
       id, index, name: this.game.seatName(id, state), goal: state.players[id]?.goalIndex ?? 0,
-      level: this.game.lighthouseLevelOf(id), health: this.shownHealth(id, state), out: !!state.players[id]?.out && !this.doomWaiting().some((hit) => hit.seat === id), contracts: state.contractsWon[id] ?? 0,
+      level: this.game.lighthouseLevelOf(id), health: this.shownHealth(id, state), out: !!state.players[id]?.out, contracts: state.contractsWon[id] ?? 0,
     }));
   });
   /** The CPU log, with the mover's name in front when there are several CPUs. */
@@ -206,7 +206,6 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private laserSound?: GainNode;
   /** Lighthouses doomsday weather has struck in the rules but not yet on the screen. Until then they look as they did. */
   private readonly doomWaiting = signal<DoomHit[]>([]);
-  private doomBefore: DuelTile[][] | null = null;
   private doomTimers: ReturnType<typeof setTimeout>[] = [];
   /** True while the bolts of doomsday weather fall. */
   readonly doomStriking = signal(false);
@@ -235,11 +234,12 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   riskOf(seat: DuelPlayerId): number { return this.doom() === null ? 0 : Math.round(this.game.boltRisk(seat, this.state()) * 100); }
   /** The storm gathers the night before, and stays until the last bolt has fallen. */
   private readonly doomSky = computed(() => this.doomStriking() || (!this.state().winner && isDoomNight(this.shownPhase().turnNumber, this.shownPhase().cycleStep)));
+  private lastHeart(): boolean { return this.game.lighthouseHealth('player', this.state()).hearts === 1; }
   doomLabel(): string {
     const rounds = this.doom();
     const when = rounds === 1 ? 'när den här rundan är slut' : `om ${rounds} rundor`;
     const risk = this.boltRisk();
-    return `Blixten kan slå ner i gryningen ${when}. ${risk ? `Dina höga torn ger ${risk} % risk att den tar ett hjärta från din fyr` : 'Din ö har inga höga torn, så din fyr går säker'}`;
+    return `Blixten kan slå ner i gryningen ${when}. ${risk ? `Dina höga torn ger ${risk} % risk att den tar ett hjärta från din fyr` : this.lastHeart() ? 'Din fyr har ett hjärta kvar, och det tar blixten aldrig' : 'Din ö har inga höga torn, så din fyr går säker'}`;
   }
   /** Tapping the countdown spells it out. */
   explainDoom(): void { this.explain('Blixtrisk', `${this.doomLabel()}. Hjärtan som blixten tar går inte att laga.`, 'doom'); }
@@ -269,7 +269,6 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       if (held.shot.kind === 'fog' || (held.shot.kind === 'landing' && run)) unseen.push(held.shot);
     }
     for (const hit of this.doomWaiting()) {
-      for (const spot of hit.razed ?? []) if (this.doomBefore) pending.set(spotKey(spot), this.doomBefore[spot.row][spot.column]);
       const tile = state.grid[hit.row][hit.column];
       if (!tile.building || pending.has(spotKey(hit))) continue;
       const { wounds = 0, weathered = 0 } = tile.building;
@@ -534,15 +533,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
     if (step === 5 && isDoomNight(state.turnNumber, step)) {
       const risk = this.boltRisk();
-      banner = { title: 'Domedagsnatt', sub: risk ? `${risk} % risk att blixten slår ner i din fyr i gryningen` : 'Blixten söker höga torn i gryningen · din ö har inga', tone: 'doom' };
+      banner = { title: 'Domedagsnatt', sub: risk ? `${risk} % risk att blixten slår ner i din fyr i gryningen` : `Blixten söker höga torn i gryningen · ${this.lastHeart() ? 'ditt sista hjärta tar den aldrig' : 'din ö har inga'}`, tone: 'doom' };
       this.playBoom(0.2, true);
     } else if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
     else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
     if (step === 1 && state.doom?.turn === state.turnNumber) {
       const { hits } = state.doom;
       const struck = hits.map((hit) => (hit.seat === 'player' ? 'din fyr' : `fyren hos ${this.game.seatName(hit.seat, state)}`)).join(' och ');
-      const fallen = hits.filter((hit) => hit.razed).map((hit) => this.game.seatName(hit.seat, state));
-      banner = { title: 'Blixten slog ner', sub: `Den tog ett hjärta från ${struck}${fallen.length ? ` · ${fallen.join(' och ')} är ute` : ''}`, tone: 'doom' };
+      banner = { title: 'Blixten slog ner', sub: `Den tog ett hjärta från ${struck}`, tone: 'doom' };
     } else if (step === 1 && state.turnNumber >= DOOM_DAY) banner.sub = 'Blixten missade alla fyrar den här gången';
     else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Från nästa gryning kan blixten slå ner i höga torn';
     this.showBanner(banner);
@@ -553,14 +551,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else this.showPhaseBanner();
   }
   /** Holds back what the weather did at dawn until it can be shown. */
-  private holdDoom(before: DuelTile[][]): void {
+  private holdDoom(): void {
     this.cancelDoom();
     const { doom, turnNumber, cycleStep } = this.state();
     if (!doom || doom.turn !== turnNumber || cycleStep !== 1) return;
-    this.doomBefore = before;
     this.doomWaiting.set(doom.hits);
   }
-  /** A bolt for every lighthouse, a heart that breaks over it, and then whatever comes next. */
+  /** A bolt for every lighthouse struck, a heart that breaks over it, and then whatever comes next. */
   private strikeDoom(then: () => void): void {
     const hits = this.doomWaiting();
     this.doomStriking.set(true);
@@ -579,7 +576,6 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private cancelDoom(): void {
     this.doomTimers.forEach(clearTimeout);
     this.doomTimers = [];
-    this.doomBefore = null;
     this.doomWaiting.set([]);
     this.doomMarks.set([]);
     this.doomStriking.set(false);
@@ -597,13 +593,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   /** Plays the CPU's moves back one line at a time, then announces the new phase. */
   private startReplay(before: DuelTile[][], ownLanding: AttackShot | null = null, ahead: DuelPlayerId[] = []): void {
     const state = this.state();
-    this.holdDoom(before);
-    if (state.winner && state.doom?.final) {
-      this.endingShot.set(true);
-      this.refreshScene();
-      this.strikeDoom(() => this.endingShot.set(false));
-      return;
-    }
+    this.holdDoom();
     if (state.winner) {
       // The blow that ended the match is worth seeing before the last word.
       const last = state.lastShot;
@@ -1015,7 +1005,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   private shownHealth(seat: DuelPlayerId, state: DuelGameState): LighthouseHealth {
     const health = this.game.lighthouseHealth(seat, state);
     const coming = this.doomWaiting().find((hit) => hit.seat === seat);
-    // A fallen lighthouse is gone from the board already. The bolt takes its last hearts.
+    // A lighthouse that has fallen since then is gone from the board already.
     if (coming && !health.most) return { hearts: coming.loss, most: coming.loss, gone: 0 };
     return coming ? { ...health, hearts: health.hearts + coming.loss, gone: Math.max(0, health.gone - coming.loss) } : health;
   }

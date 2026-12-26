@@ -174,7 +174,7 @@ describe('knocking out a lighthouse', () => {
     dawn(DOOM_DAY, 0.29, { player: 5 });
     expect(game.boltRisk('player')).toBeCloseTo(0.3);
     expect(game.lighthouseHealth('player')).toMatchObject({ hearts: lighthouseHearts(5) - 1, gone: 1 });
-    expect(game.state().doom).toMatchObject({ turn: DOOM_DAY, final: false, hits: [{ seat: 'player', loss: 1 }] });
+    expect(game.state().doom).toMatchObject({ turn: DOOM_DAY, hits: [{ seat: 'player', loss: 1 }] });
     // An island with nothing tall is never struck, however late it is.
     setUp(2);
     dawn(DOOM_DAY + 9, 0.31, { player: 5 });
@@ -183,15 +183,14 @@ describe('knocking out a lighthouse', () => {
     expect(game.state().doom).toBeUndefined();
   });
 
-  it('fells a lighthouse on its last heart, but always leaves one', () => {
+  it('never takes the last heart of a lighthouse', () => {
     setUp(2);
-    dawn(DOOM_DAY, 0, { player: 4, cpu: 3 }, { player: lighthouseHearts(4) - 1, cpu: lighthouseHearts(3) - 1 });
-    expect(game.state().winner).toBe('player');
-    expect(game.lighthouseHealth('player').hearts).toBe(1);
-    // What the screen needs to show the strike: who was hit, and the island that fell.
-    const { doom } = game.state();
-    expect(doom).toMatchObject({ turn: DOOM_DAY, final: true, hits: [{ seat: 'cpu', loss: 1 }] });
-    expect(doom!.hits[0].razed!.length).toBeGreaterThan(0);
+    dawn(DOOM_DAY + 5, 0, { player: 4, cpu: 6 }, { player: lighthouseHearts(4) - 1, cpu: lighthouseHearts(6) - 2 });
+    expect(game.lighthouseHealth('player')).toMatchObject({ hearts: 1, gone: 0 });
+    expect(game.lighthouseHealth('cpu')).toMatchObject({ hearts: 1, gone: 1 });
+    expect([game.boltRisk('player'), game.boltRisk('cpu')]).toEqual([0, 0]);
+    expect(game.state().doom!.hits.map((hit) => hit.seat)).toEqual(['cpu']);
+    expect(game.state().winner).toBeNull();
   });
 
   it('counts down to the lightning from two dygn before', () => {
