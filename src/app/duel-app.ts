@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
-import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomForecast, doomLoss, isDoomNight } from './game/duel-data';
+import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomRounds, isDoomNight } from './game/duel-data';
 import { DuelPhase, replayPhases } from './game/replay-phase';
 import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
@@ -40,7 +40,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från dygn 7 tar domedagsvädret allt fler hjärtan från alla fyrar varje gryning, och de går inte att laga. Redan från dygn 4 kan höga torn locka ner blixten över den egna fyren. Fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ökar risken med 10 procent var. Åskmolnet bredvid dygnet visar risken och räknar ner.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, även det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -225,25 +225,24 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     return (run ? run.phases[Math.max(0, run.shown - 1)] : this.heldPhase()) ?? this.state();
   });
   readonly shownNight = computed(() => this.shownPhase().cycleStep >= 5);
-  /** The next doomsday dawn: rounds left and hearts it takes. Null before dygn 5 and once the match is over. */
+  /** Rounds left until the next dawn when lightning can strike. Null before dygn 4 and once the match is over. */
   readonly doom = computed(() => {
     const { turnNumber, cycleStep } = this.shownPhase();
-    return this.state().winner ? null : doomForecast(turnNumber, cycleStep);
+    return this.state().winner ? null : doomRounds(turnNumber, cycleStep);
   });
-  /** The risk in percent that your own towers draw a bolt at the coming dawn. */
+  /** The risk in percent that lightning strikes your own lighthouse at that dawn. */
   readonly boltRisk = computed(() => this.riskOf('player'));
-  riskOf(seat: DuelPlayerId): number { return this.state().winner ? 0 : Math.round(this.game.boltRisk(seat, this.state()) * 100); }
+  riskOf(seat: DuelPlayerId): number { return this.doom() === null ? 0 : Math.round(this.game.boltRisk(seat, this.state()) * 100); }
   /** The storm gathers the night before, and stays until the last bolt has fallen. */
   private readonly doomSky = computed(() => this.doomStriking() || (!this.state().winner && isDoomNight(this.shownPhase().turnNumber, this.shownPhase().cycleStep)));
   doomLabel(): string {
-    const doom = this.doom();
-    const risk = this.boltRisk() ? `Dina höga torn ger ${this.boltRisk()} % risk att blixten tar ett hjärta från din fyr i gryningen` : '';
-    if (!doom) return risk;
-    const when = doom.rounds === 1 ? 'när den här rundan är slut' : `om ${doom.rounds} rundor`;
-    return `Domedagsvädret slår till i gryningen ${when} och tar ${doom.loss} ${doom.loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr${risk && `. ${risk}`}`;
+    const rounds = this.doom();
+    const when = rounds === 1 ? 'när den här rundan är slut' : `om ${rounds} rundor`;
+    const risk = this.boltRisk();
+    return `Blixten kan slå ner i gryningen ${when}. ${risk ? `Dina höga torn ger ${risk} % risk att den tar ett hjärta från din fyr` : 'Din ö har inga höga torn, så din fyr går säker'}`;
   }
   /** Tapping the countdown spells it out. */
-  explainDoom(): void { this.explain(this.doom() ? 'Domedagsväder' : 'Blixtrisk', `${this.doomLabel()}. Hjärtan som ovädret tar går inte att laga.`, 'doom'); }
+  explainDoom(): void { this.explain('Blixtrisk', `${this.doomLabel()}. Hjärtan som blixten tar går inte att laga.`, 'doom'); }
   readonly shownCycleLabel = computed(() => DUEL_CYCLE_LABELS[this.shownPhase().cycleStep - 1]);
   /** What the 3D board shows: the live state, minus CPU moves the replay has not reached yet. */
   readonly sceneView = computed<DuelGameState>(() => {
@@ -534,19 +533,18 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     else if (step === 4) banner = { title: 'Skymning', sub: `Natten kräver ${this.formatCost(this.upkeep())} per runda`, tone: 'dusk' };
     else banner = { title: step === 1 ? `Dygn ${state.turnNumber}` : `Dag ${step}`, sub: step === 1 ? (state.contract?.postedTurn === state.turnNumber ? `Kungligt uppdrag: ${state.contract.name}` : 'Gryningen bryter · ny dag på ön') : `${3 - step + 2} rundor kvar till natten`, tone: 'day' };
     if (step === 5 && isDoomNight(state.turnNumber, step)) {
-      const { loss } = doomForecast(state.turnNumber, step)!;
-      banner = { title: 'Domedagsnatt', sub: `I gryningen tar ovädret ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr`, tone: 'doom' };
+      const risk = this.boltRisk();
+      banner = { title: 'Domedagsnatt', sub: risk ? `${risk} % risk att blixten slår ner i din fyr i gryningen` : 'Blixten söker höga torn i gryningen · din ö har inga', tone: 'doom' };
       this.playBoom(0.2, true);
     } else if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
     else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
-    if (step === 1 && state.turnNumber >= DOOM_DAY) {
-      const loss = doomLoss(state.turnNumber);
-      const fallen = (state.doom?.turn === state.turnNumber ? state.doom.hits : []).filter((hit) => hit.razed).map((hit) => this.game.seatName(hit.seat, state));
-      banner = { title: 'Domedagsväder', sub: `Varje fyr förlorade ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} · ${fallen.length ? `${fallen.join(' och ')} är ute` : `nästa gryning ${loss + 1}`}`, tone: 'doom' };
-    } else if (step === 1 && state.doom?.towers && state.doom.turn === state.turnNumber) {
-      const struck = state.doom.hits.map((hit) => (hit.seat === 'player' ? 'din fyr' : `fyren hos ${this.game.seatName(hit.seat, state)}`)).join(' och ');
-      banner = { title: 'Blixten slog ner', sub: `Höga torn lockade den till ${struck}`, tone: 'doom' };
-    } else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Domedagsvädret kommer nästa gryning och tar hjärtan som inte går att laga';
+    if (step === 1 && state.doom?.turn === state.turnNumber) {
+      const { hits } = state.doom;
+      const struck = hits.map((hit) => (hit.seat === 'player' ? 'din fyr' : `fyren hos ${this.game.seatName(hit.seat, state)}`)).join(' och ');
+      const fallen = hits.filter((hit) => hit.razed).map((hit) => this.game.seatName(hit.seat, state));
+      banner = { title: 'Blixten slog ner', sub: `Den tog ett hjärta från ${struck}${fallen.length ? ` · ${fallen.join(' och ')} är ute` : ''}`, tone: 'doom' };
+    } else if (step === 1 && state.turnNumber >= DOOM_DAY) banner.sub = 'Blixten missade alla fyrar den här gången';
+    else if (step === 1 && state.turnNumber === DOOM_DAY - 1) banner.sub = 'Från nästa gryning kan blixten slå ner i höga torn';
     this.showBanner(banner);
   }
   /** Your turn begins: the weather strikes first when it is due, and then the banner says what happened. */

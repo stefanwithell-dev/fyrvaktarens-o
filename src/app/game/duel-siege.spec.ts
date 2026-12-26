@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DOOM_DAY, MEND_COST, TOWER_RISK_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, doomForecast, isDoomNight, lighthouseHearts } from './duel-data';
+import { DOOM_DAY, MEND_COST, TECH_CHAIN, TRUCE_ENDS_DAY, doomRounds, isDoomNight, lighthouseHearts } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
 import { DuelGameState, DuelPlayerId } from './duel.models';
@@ -154,71 +154,64 @@ describe('knocking out a lighthouse', () => {
     expect(game.state().cpuActors).not.toContain('cpu');
   });
 
-  it('wears every lighthouse down in the end, but always leaves one', () => {
+  /** Plays the dawn that opens a dygn, with the same roll for every island, on islands with nothing tall but the given lighthouses. */
+  const dawn = (turn: number, roll: number, levels: Partial<Record<DuelPlayerId, number>>, wounds: Partial<Record<DuelPlayerId, number>> = {}) => {
     change((state) => {
-      Object.assign(state, { cycleStep: 6, turnNumber: DOOM_DAY + 4 });
-      for (const seat of state.seats) state.players[seat]!.hand = [];
-      fyr('player').building!.level = 2;
-      state.players.cpu.resources = Object.fromEntries(Object.keys(state.players.cpu.resources).map((key) => [key, 0])) as typeof state.players.cpu.resources;
+      Object.assign(state, { cycleStep: 6, turnNumber: turn - 1 });
+      for (const seat of state.seats) {
+        Object.assign(state.players[seat]!, { hand: [], techs: {}, resources: Object.fromEntries(Object.keys(state.players[seat]!.resources).map((key) => [key, 0])) });
+        Object.assign(fyr(seat).building!, { level: levels[seat] ?? 2, wounds: wounds[seat] ?? 0 });
+      }
     });
+    (game as unknown as { random: () => number }).random = () => roll;
     game.endTurn();
+  };
+
+  it('lets lightning strike by the risk of each island alone, from the dawn of dygn 6', () => {
+    setUp(2);
+    dawn(DOOM_DAY - 1, 0, { player: 6 });
+    expect(game.state().doom).toBeUndefined();
+    dawn(DOOM_DAY, 0.29, { player: 5 });
+    expect(game.boltRisk('player')).toBeCloseTo(0.3);
+    expect(game.lighthouseHealth('player')).toMatchObject({ hearts: lighthouseHearts(5) - 1, gone: 1 });
+    expect(game.state().doom).toMatchObject({ turn: DOOM_DAY, final: false, hits: [{ seat: 'player', loss: 1 }] });
+    // An island with nothing tall is never struck, however late it is.
+    setUp(2);
+    dawn(DOOM_DAY + 9, 0.31, { player: 5 });
+    dawn(DOOM_DAY + 10, 0, {});
+    expect(game.boltRisk('cpu')).toBe(0);
+    expect(game.state().doom).toBeUndefined();
+  });
+
+  it('fells a lighthouse on its last heart, but always leaves one', () => {
+    setUp(2);
+    dawn(DOOM_DAY, 0, { player: 4, cpu: 3 }, { player: lighthouseHearts(4) - 1, cpu: lighthouseHearts(3) - 1 });
     expect(game.state().winner).toBe('player');
     expect(game.lighthouseHealth('player').hearts).toBe(1);
-    // What the screen needs to show the strike: who lost how much, and the island that fell.
+    // What the screen needs to show the strike: who was hit, and the island that fell.
     const { doom } = game.state();
-    expect(doom).toMatchObject({ turn: DOOM_DAY + 5, final: true });
-    expect(doom!.hits.find((hit) => hit.seat === 'player')).toMatchObject({ loss: lighthouseHearts(2) - 1 });
-    expect(doom!.hits.find((hit) => hit.seat === 'cpu')!.razed!.length).toBeGreaterThan(0);
+    expect(doom).toMatchObject({ turn: DOOM_DAY, final: true, hits: [{ seat: 'cpu', loss: 1 }] });
+    expect(doom!.hits[0].razed!.length).toBeGreaterThan(0);
   });
 
-  it('lets tall towers draw a bolt to their own island before the weather comes for all', () => {
-    const dawn = (roll: number, wounds = 0) => {
-      setUp(2);
-      change((state) => {
-        Object.assign(state, { cycleStep: 6, turnNumber: TOWER_RISK_DAY });
-        for (const seat of state.seats) Object.assign(state.players[seat]!, { hand: [], techs: {} });
-        Object.assign(fyr('player').building!, { level: 5, wounds });
-      });
-      const risk = game.boltRisk('player');
-      (game as unknown as { random: () => number }).random = () => roll;
-      game.endTurn();
-      return risk;
-    };
-    expect(dawn(0.29)).toBeCloseTo(0.3);
-    expect(game.lighthouseHealth('player')).toMatchObject({ hearts: lighthouseHearts(5) - 1, gone: 1 });
-    expect(game.lighthouseHealth('cpu').gone).toBe(0);
-    expect(game.state().doom).toMatchObject({ towers: true, final: false, hits: [{ seat: 'player', loss: 1 }] });
-    dawn(0.31);
-    expect(game.lighthouseHealth('player').gone).toBe(0);
-    // The last heart is spared, and nobody's towers matter before the first risky dawn.
-    expect(dawn(0, lighthouseHearts(5) - 1)).toBe(0);
-    expect(game.lighthouseHealth('player').hearts).toBe(1);
-    change((state) => { state.turnNumber = TOWER_RISK_DAY - 2; fyr('player').building!.wounds = 0; });
-    expect(game.boltRisk('player')).toBe(0);
-  });
-
-  it('counts down to the weather from two dygn before', () => {
-    expect(doomForecast(DOOM_DAY - 3, 6)).toBeNull();
-    expect(doomForecast(DOOM_DAY - 2, 1)).toEqual({ rounds: 12, loss: 1 });
-    expect(doomForecast(DOOM_DAY - 1, 6)).toEqual({ rounds: 1, loss: 1 });
-    expect(doomForecast(DOOM_DAY, 1)).toEqual({ rounds: 6, loss: 2 });
+  it('counts down to the lightning from two dygn before', () => {
+    expect(doomRounds(DOOM_DAY - 3, 6)).toBeNull();
+    expect(doomRounds(DOOM_DAY - 2, 1)).toBe(12);
+    expect(doomRounds(DOOM_DAY - 1, 6)).toBe(1);
+    expect(doomRounds(DOOM_DAY, 1)).toBe(6);
     expect([4, 5].map((step) => isDoomNight(DOOM_DAY - 1, step))).toEqual([false, true]);
     expect(isDoomNight(DOOM_DAY - 2, 6)).toBe(false);
   });
 
-  it('keeps the hearts the weather took, and lets the rest be mended', () => {
-    change((state) => {
-      Object.assign(state, { cycleStep: 6, turnNumber: DOOM_DAY - 1 });
-      for (const seat of state.seats) Object.assign(state.players[seat]!, { hand: [], techs: {} });
-      Object.assign(fyr('player').building!, { level: 4, wounds: 1 });
-    });
-    game.endTurn();
+  it('keeps the hearts the lightning took, and lets the rest be mended', () => {
+    setUp(2);
+    dawn(DOOM_DAY, 0, { player: 4 }, { player: 1 });
     expect(game.lighthouseHealth('player')).toEqual({ hearts: lighthouseHearts(4) - 2, most: lighthouseHearts(4), gone: 1 });
     change((state) => { Object.assign(state.players.player.resources, { stone: 200, planks: 200, steel: 200 }); });
     const { row, column } = fyr('player');
     expect(game.repairAt(row, column)).toBe(true);
     expect(game.repairAt(row, column)).toBe(false);
-    expect(game.mendBlocker()).toContain('domedagsvädret');
+    expect(game.mendBlocker()).toContain('blixten');
     expect(game.lighthouseHealth('player').hearts).toBe(lighthouseHearts(4) - 1);
   });
 

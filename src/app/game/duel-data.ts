@@ -81,7 +81,7 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTIES: Record<DuelDifficulty, DifficultyProfile> = {
-  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1, crowdProduction: { 3: 0.9, 4: 0.82 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
+  easy: { label: 'Lätt', description: 'CPU gör fler misstag och saktar in så fort den leder.', production: 1, crowdProduction: { 3: 0.86, 4: 0.67 }, mistakeChance: 0.15, catchUpAction: false, brakeLead: 1 },
   normal: { label: 'Normal', description: 'En jämn kamp. CPU tar igen försprång och saktar in vid stor ledning.', production: 1.04, crowdProduction: { 3: 1.04, 4: 1 }, mistakeChance: 0.1, catchUpAction: true, brakeLead: 2 },
   hard: { label: 'Svår', description: 'CPU spelar sitt bästa drag, producerar mer och ger aldrig efter.', production: 1.15, crowdProduction: { 3: 1.12, 4: 1.08 }, mistakeChance: 0, catchUpAction: true, brakeLead: 0 },
 };
@@ -259,29 +259,22 @@ export const HEARTS_BASE = 1;
 export const MEND_COST: ResourceAmounts = { stone: 32, planks: 12, steel: 6 };
 /** Seats without the shield research are left alone until this dygn, so nobody can hide behind not knowing. */
 export const TRUCE_ENDS_DAY = 5;
-/** From this dygn doomsday weather takes hearts from every lighthouse at dawn: one the first time, then one more each dygn. */
-export const DOOM_DAY = 7;
-export const doomLoss = (turnNumber: number): number => Math.max(0, turnNumber - DOOM_DAY + 1);
-/** The countdown to the weather shows from this many dygn before it first strikes. */
+/** From this dygn lightning can strike a lighthouse every dawn and take a heart that cannot be mended. Only the island's own risk decides. */
+export const DOOM_DAY = 6;
+/** The countdown to the lightning shows from this many dygn before the first dawn it can strike. */
 const DOOM_NOTICE = 2;
-/** Rounds left until the next doomsday dawn and the hearts it takes, or null while it is far off. */
-export function doomForecast(turnNumber: number, cycleStep: number): { rounds: number; loss: number } | null {
-  if (turnNumber < DOOM_DAY - DOOM_NOTICE) return null;
-  const strikes = Math.max(DOOM_DAY, turnNumber + 1);
-  return { rounds: (strikes - turnNumber) * 6 - cycleStep + 1, loss: doomLoss(strikes) };
-}
-/** Before the doomsday weather comes every dawn, tall towers can draw a bolt to their own island: from this dygn's dawn. */
-export const TOWER_RISK_DAY = 4;
+/** Rounds left until the next dawn when lightning can strike, or null while it is far off. */
+export const doomRounds = (turnNumber: number, cycleStep: number): number | null =>
+  turnNumber < DOOM_DAY - DOOM_NOTICE ? null : (Math.max(DOOM_DAY, turnNumber + 1) - turnNumber) * 6 - cycleStep + 1;
 /** The risk each point of height adds. */
 const TOWER_RISK = 0.1;
 /** How much a building sticks up: a lighthouse from level 3, one point a level, and every tower beside it. */
 export const towerPoints = (type: DuelBuildingType, level: number): number =>
   type === 'lighthouse' ? Math.max(0, level - 2) : type === 'alchemy_tower' || (type === 'mirror_shield' && level > 1) ? 1 : 0;
-/** The risk that a bolt strikes an island this high at the dawn that opens a dygn. */
-export const towerRisk = (height: number, dawn: number): number =>
-  dawn >= TOWER_RISK_DAY && dawn < DOOM_DAY ? Math.min(1, height * TOWER_RISK) : 0;
+/** The risk that lightning strikes an island this high at a dawn. */
+export const towerRisk = (height: number): number => Math.min(1, height * TOWER_RISK);
 
-/** True on the nights before a dawn with doomsday weather. */
+/** True on the nights before a dawn when lightning can strike. */
 export const isDoomNight = (turnNumber: number, cycleStep: number): boolean => cycleStep >= 5 && turnNumber >= DOOM_DAY - 1;
 
 /** Hits a shield or a net takes: one, or two under the dome. */
