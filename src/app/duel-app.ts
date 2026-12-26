@@ -40,7 +40,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Håll byggnaderna mätta', text: 'De fem första byggnaderna klarar sig själva, men sedan äter varje ny byggnad 1 bröd per runda. Räcker inte brödet går allt utom åkrar, kvarnar och bagerier på halvfart. Bygg därför veteåkrar och bagerier i takt med resten av ön. Tryck på brödet i förrådet så ser du hur mycket som går åt.' },
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör.' },
-  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser en natt med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, men aldrig det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
+  { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser i två rundor med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, men aldrig det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
   { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
@@ -280,7 +280,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     for (const shot of unseen.reverse()) {
       if (shot.kind === 'fog') {
         const victim = before?.[shot.at.row][shot.at.column].owner ?? held?.before[shot.at.row][shot.at.column].owner;
-        if (victim && players[victim]) players[victim] = { ...players[victim], foggedTurn: undefined };
+        if (victim && players[victim]) players[victim] = { ...players[victim], foggedUntil: undefined };
         continue;
       }
       const player = players[shot.by];
@@ -330,6 +330,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   });
 
   constructor() {
+    // First, so that nothing else looks for a tile of the old match on the new board, which may be smaller.
+    let swaps = this.game.matchSwaps();
+    effect(() => {
+      const now = this.game.matchSwaps();
+      if (now === swaps) return;
+      swaps = now;
+      untracked(() => this.showOtherMatch());
+    });
     effect(() => {
       const visible = this.lightVisible();
       this.state();
@@ -536,7 +544,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
       banner = { title: 'Domedagsnatt', sub: risk ? `${risk} % risk att blixten slår ner i din fyr i gryningen` : `Blixten söker höga torn i gryningen · ${this.lastHeart() ? 'ditt sista hjärta tar den aldrig' : 'din ö har inga'}`, tone: 'doom' };
       this.playBoom(0.2, true);
     } else if (step >= 4 && !this.weaponReason('laser')) banner.sub = 'Fyrlasern är laddad · tryck på Laser och välj ett mål';
-    else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = 'Dimman ligger över din fyr · lasern är släckt till gryningen';
+    else if (this.player.techs.beacon_laser && this.game.isFogged('player', state)) banner.sub = `Dimman ligger över din fyr · lasern är släckt ${this.game.fogSpan('player', state)}`;
     if (step === 1 && state.doom?.turn === state.turnNumber) {
       const { hits } = state.doom;
       const struck = hits.map((hit) => (hit.seat === 'player' ? 'din fyr' : `fyren hos ${this.game.seatName(hit.seat, state)}`)).join(' och ');
@@ -1081,7 +1089,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly weapons: { key: DuelWeapon; tech: DuelTechKey; icon: string; label: string; name: string; aim: string; fire: string; ready: string; note: string; intro: string }[] = [
     { key: 'laser', tech: 'beacon_laser', icon: '☀', label: 'Laser', name: 'Fyrlaser', aim: 'Sikta med lasern', fire: 'Skjut', ready: 'Fyrlasern är din', intro: 'Skjut i skymning och natt med knappen Laser på kartan', note: 'Skjuter direkt, i skymning och natt. Från fyrnivå 6 även på dagen, men då tar den bara ett hjärta. Ett skott per runda.' },
     { key: 'bomb', tech: 'bomb_ship', icon: '✹', label: 'Bomb', name: 'Bombskepp', aim: 'Skicka bombskepp', fire: 'Skicka', ready: 'Bombskeppen är dina', intro: 'Skicka skepp med knappen Bomb på kartan', note: 'Når hamnar, broar och kust. Framme när din nästa tur börjar.' },
-    { key: 'fog', tech: 'storm_catcher', icon: '☁', label: 'Dimma', name: 'Dimma på flaska', aim: 'Släpp ut dimma', fire: 'Kasta', ready: 'Dimma på flaska är din', intro: 'Släck en motståndares laser en natt, så fort någon har en', note: 'Släcker en motståndares laser till gryningen. Samma fyr kan bara ligga i dimma varannan natt.' },
+    { key: 'fog', tech: 'storm_catcher', icon: '☁', label: 'Dimma', name: 'Dimma på flaska', aim: 'Släpp ut dimma', fire: 'Kasta', ready: 'Dimma på flaska är din', intro: 'Släck en motståndares laser i två rundor, så fort någon har en', note: 'Släcker en motståndares laser i två rundor. Samma fyr kan bara dimmas vartannat dygn.' },
   ];
   weaponInfo(weapon: DuelWeapon) { return this.weapons.find((entry) => entry.key === weapon)!; }
   /** True when a weapon has its place on the board. Fog has nothing to do before a rival has a laser. */
@@ -1110,7 +1118,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     const state = this.state();
     const tile = at && state.grid[at.row][at.column];
     if (!weapon || !tile?.building) return null;
-    if (weapon === 'fog') return { name: `Fyren · ${this.game.seatName(tile.owner!)}`, effect: 'Lasern släcks till gryningen.', stopped: false };
+    if (weapon === 'fog') return { name: `Fyren · ${this.game.seatName(tile.owner!)}`, effect: this.game.isFogWasted(tile.owner!, 'player', state) ? 'Lättar före mörkret. Vänta tills det skymmer.' : 'Lasern släcks i två rundor.', stopped: false };
     const destroys = tile.building.damaged || (weapon === 'laser' && !!state.players.player.techs.laser_overload);
     const shielded = weapon === 'laser' && this.game.isShieldedAt(tile.row, tile.column);
     const relayed = shielded && this.game.hasRelay('player', state);
@@ -1356,6 +1364,28 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.selectedCardIndex.set(null);
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
+    this.refreshScene();
+  }
+
+  /** An online match took over the screen, or gave it back: lets go of everything that belongs to the old board. */
+  private showOtherMatch(): void {
+    this.scene.dropLaserScene();
+    for (const timer of [this.replayTimer, this.impactTimer, this.heldTimer, this.announceTimer]) clearTimeout(timer);
+    this.releasePhase();
+    this.cancelDoom();
+    this.replay.set(null);
+    this.replayBefore.set(null);
+    this.heldShot.set(null);
+    this.endingShot.set(false);
+    this.cpuPing.set(null);
+    this.previous = undefined;
+    this.aiming.set(null);
+    this.aimTarget.set(null);
+    this.selectedCardIndex.set(null);
+    this.showDiscardDialog.set(false);
+    this.discardSelection.set([]);
+    this.tileSheetOpen.set(false);
+    this.selectedTile.set(this.game.homeTile());
     this.refreshScene();
   }
 

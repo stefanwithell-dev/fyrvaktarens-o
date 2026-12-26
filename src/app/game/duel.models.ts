@@ -43,8 +43,10 @@ export interface DuelPlayer {
   laserAt?: number;
   /** The bomb ship at sea. It arrives when its owner's next turn begins. */
   bombShip?: BombShip | null;
-  /** The latest dygn someone let fog out over this seat's lighthouse. Its laser is out until that dygn ends. */
+  /** The latest dygn someone let fog out over this seat's lighthouse. The next fog has to wait (see FOG_EVERY). */
   foggedTurn?: number;
+  /** The first round (see roundStamp) when that fog is gone and the laser works again. */
+  foggedUntil?: number;
   /** How many attacks this seat has taken in a round, so three rivals cannot flatten one island at once. */
   hits?: { round: number; count: number };
   /** Shots and ships sent in a dygn. The easy computer holds back. */
@@ -53,7 +55,7 @@ export interface DuelPlayer {
   out?: boolean;
 }
 
-/** The fog harms nothing: it only puts out a rival's laser until dawn. */
+/** The fog harms nothing: it only puts out a rival's laser for a couple of rounds. */
 export type DuelWeapon = 'laser' | 'bomb' | 'fog';
 
 /**

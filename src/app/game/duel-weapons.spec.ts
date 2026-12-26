@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PRISM_COST, TECH_CHAIN } from './duel-data';
+import { PRISM_COST, TECH_CHAIN, fogLeft } from './duel-data';
 import { duelEngine } from './duel-engine';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelPlayerId, IsletStation } from './duel.models';
+import { DuelCycleStep, DuelGameState, DuelPlayerId, IsletStation } from './duel.models';
 import { BuildingType } from './game.models';
 import { seatMap, toLocalState } from '../online/seat-view';
 import { waterRoute } from '../scene/water-route';
@@ -184,16 +184,31 @@ describe('weapons and defences', () => {
     const fog = () => { const tile = game.state().grid.flat().find((spot) => spot.owner === 'cpu' && spot.building?.type === 'lighthouse')!; return [tile.row, tile.column] as const; };
     beforeEach(() => change((state) => { state.players.cpu.techs = upTo('beacon_laser'); Object.assign(state.players.cpu.resources, { science: 500, tools: 500 }); state.players.cpu.actionsRemaining = 3; }));
 
-    it('puts out a rival laser until dawn, for materials and an action', () => {
+    it('puts out a rival laser for two rounds, for materials and an action, so a night always leaves one shot', () => {
       expect(game.weaponBlocker('laser', 'cpu')).toBe('');
       expect(game.releaseFog(...fog())).toBe(true);
       expect(game.state().players.player).toMatchObject({ actionsRemaining: 2, resources: { glass: 490, chemicals: 494 } });
       expect(game.state().lastShot).toMatchObject({ kind: 'fog', by: 'player', hits: [] });
-      expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
+      expect(game.weaponBlocker('laser', 'cpu')).toContain('den här rundan och nästa');
+      change((state) => { state.cycleStep = 5; });
+      expect(game.weaponBlocker('laser', 'cpu')).toContain('släckt den här rundan.');
       change((state) => { state.cycleStep = 6; });
-      expect(game.weaponBlocker('laser', 'cpu')).toContain('Dimman');
-      change((state) => { state.turnNumber += 1; state.cycleStep = 4; });
       expect(game.weaponBlocker('laser', 'cpu')).toBe('');
+    });
+
+    it('costs a rival who has already played this round just as many turns', () => {
+      const [row, column] = (() => { const tile = game.state().grid.flat().find((spot) => spot.owner === 'player' && spot.building?.type === 'lighthouse')!; return [tile.row, tile.column]; })();
+      change((state) => {
+        state.players.player.techs = upTo('beacon_laser');
+        state.players.cpu.techs = upTo('storm_catcher');
+        Object.assign(state.players.cpu.resources, { glass: 50, chemicals: 50 });
+      });
+      game.actor = 'cpu';
+      expect(game.releaseFog(row, column)).toBe(true);
+      change((state) => { state.cycleStep = 6; });
+      expect(game.isFogged('player')).toBe(true);
+      change((state) => { state.turnNumber += 1; state.cycleStep = 1; });
+      expect(game.isFogged('player')).toBe(false);
     });
 
     it('hides a level 6 lighthouse by day too, but not its owner’s other weapons or your own laser', () => {
@@ -206,11 +221,21 @@ describe('weapons and defences', () => {
       expect(game.fireLaser(2, 8)).toBe(true);
     });
 
+    it('warns when the fog would be gone before dark, unless the laser fires by day', () => {
+      const [row, column] = fog();
+      const wasted = (cycleStep: DuelCycleStep) => { change((state) => { state.cycleStep = cycleStep; }); return game.isFogWasted('cpu'); };
+      expect(([1, 2, 3, 4, 5, 6] as const).map(wasted)).toEqual([true, true, false, false, false, false]);
+      change((state) => { state.grid[row][column].building!.level = 6; });
+      expect(wasted(1)).toBe(false);
+    });
+
     it('leaves every other night clear', () => {
       expect(game.releaseFog(...fog())).toBe(true);
       expect(game.releaseFog(...fog())).toBe(false);
+      change((state) => { state.cycleStep = 6; });
+      expect(game.targetBlocker('fog', ...fog())).toContain('nyss legat i dimma');
       change((state) => { state.turnNumber += 1; });
-      expect(game.targetBlocker('fog', ...fog())).toContain('förra natten');
+      expect(game.targetBlocker('fog', ...fog())).toContain('nyss legat i dimma');
       change((state) => { state.turnNumber += 1; });
       expect(game.targetBlocker('fog', ...fog())).toBe('');
     });
@@ -231,8 +256,8 @@ describe('weapons and defences', () => {
       const at = online.duel.grid.flat().find((tile) => tile.owner === 'cpu' && tile.building?.type === 'lighthouse')!;
       expect(duelEngine.apply(online, 0, { type: 'fog', row: at.row, column: at.column })).toBeNull();
       const local = toLocalState(duelEngine.view(online, 1).duel, seatMap(online.duel.seats, 1, 'duel'), ['Ada', 'Bo']);
-      expect(local.cpuLog.at(-1)).toBe('Dimma släckte lasern hos dig till gryningen.');
-      expect(local.players.player.foggedTurn).toBe(local.turnNumber);
+      expect(local.cpuLog.at(-1)).toBe('Dimma släckte lasern hos dig i två rundor.');
+      expect(fogLeft(local.players.player.foggedUntil, local)).toBe(2);
     });
   });
 
