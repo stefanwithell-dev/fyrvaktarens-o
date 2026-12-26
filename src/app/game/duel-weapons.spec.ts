@@ -163,6 +163,21 @@ describe('weapons and defences', () => {
       expect([owner(4, 3), owner(3, 3)]).toEqual(['cpu', 'cpu']);
     });
 
+    it.each([true, false])('hands the chain over when its owner tears the bridge down, and undo takes it back (damaged: %s)', (damaged) => {
+      put(6, 3, 'woodcutter', 'player');
+      bridge(6, 4, 'player');
+      put(6, 6, 'quarry', 'player');
+      change((state) => { state.grid[6][4].building!.damaged = damaged; });
+      game.demolishAt(6, 4);
+      expect([owner(6, 6), owner(6, 3), owner(6, 4)]).toEqual(['cpu', 'player', null]);
+      expect(game.status()).toContain('1 byggnad på andra sidan bron tillföll CPU.');
+      expect(game.undo()).toBe(true);
+      expect(owner(6, 6)).toBe('player');
+      change((state) => { state.humans = ['player', 'cpu']; });
+      game.demolishAt(6, 4);
+      expect(game.state().cpuLog.at(-1)).toBe('Rev sin bro. 1 byggnad på andra sidan bron tillföll {cpu}.');
+    });
+
     it('works for a bomb too, and against the player', () => {
       put(5, 9, 'harbor', 'cpu');
       put(6, 3, 'woodcutter', 'player');

@@ -230,7 +230,7 @@
       <div><span class="kicker">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }} · {{ selectedLightStatus }}</span>
         <h2>{{ buildingName(building) }}</h2></div></div>
     <p class="hint">{{ selectedForm?.description }}</p>
-    @if (bridgeStakes(selectedTile()); as stakes) {<p class="hint">Sprängs bron: {{ stakes }}.</p>}
+    @if (bridgeStakes(selectedTile()); as stakes) {<p class="hint">Sprängs eller rivs bron: {{ stakes }}.</p>}
     <div class="level-track" [attr.aria-label]="'Nivå ' + building.level + ' av ' + maxLevel(building.type)">
       @for (lv of levelSteps(building.type); track lv) {<i [class.on]="lv <= building.level" [class.next]="lv === building.level + 1"></i>}
       <span>Nivå {{ building.level }}/{{ maxLevel(building.type) }}</span>

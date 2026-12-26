@@ -422,9 +422,11 @@ export class DuelRules {
     if (!tile?.building || tile.owner !== this.actor || tile.building.type === 'lighthouse' || tile.building.type === 'cottage') return;
     const { type, level } = tile.building;
     this.refund(this.seat(state, this.actor), type);
-    this.clearBuilding(state, tile);
+    const blow = this.remove(state, tile);
+    // Online the others should see why buildings changed hands.
+    if (state.humans && blow.handed?.length) this.logCpu(state, `Rev sin bro.${this.handedNote(state, blow)}`, tile, this.actor as DuelCpuId);
     this.seat(state, this.actor).actionsRemaining -= 1;
-    this.status.set(`${buildingForm(type, level).name} revs.`);
+    this.status.set(`${buildingForm(type, level).name} revs.${this.handedNote(state, blow, this.actor)}`);
     this.commit(state, before);
   }
 
@@ -965,14 +967,19 @@ export class DuelRules {
       head.building!.damagedBy = source;
       return { destroyed: false };
     }
-    const handed = building.type === 'bridge' ? this.cutOff(state, tile) : [];
+    return this.remove(state, tile);
+  }
+
+  /** Takes a building off the board. What hung on a bridge goes to the keepers of the islands it stands on, whether the bridge was shot down or torn down. */
+  private remove(state: DuelGameState, tile: DuelTile): Blow {
+    const handed = tile.building?.type === 'bridge' ? this.cutOff(state, tile) : [];
     this.clearBuilding(state, tile);
     for (const { row, column, to } of handed) state.grid[row][column].owner = to;
     // A second bridge covers several tiles, but the note and the board count it as one building.
     return { destroyed: true, handed: handed.filter(({ row, column }) => !state.grid[row][column].building?.bridgeTail) };
   }
 
-  /** The buildings that change hands if the bridge on a tile is blown up, one spot each. */
+  /** The buildings that change hands if the bridge on a tile is blown up or torn down, one spot each. */
   bridgeStakes(row: number, column: number, state: DuelGameState = this.state()): HandedSpot[] {
     const tile = state.grid[row]?.[column];
     if (tile?.building?.type !== 'bridge') return [];
