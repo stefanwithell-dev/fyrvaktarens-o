@@ -24,7 +24,7 @@ export interface BattleShot {
 export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number }
 
 /** Fog lying over a lighthouse until dawn. The id is the seat whose lighthouse it hides. */
-export interface FogBank { id: string; at: THREE.Vector3 }
+export interface FogBank { id: string; at: THREE.Vector3; /** From the ground to the lantern. */ height: number }
 
 /** How far along its route a ship lies and waits. */
 const WAIT_AT = 0.62;
@@ -36,6 +36,7 @@ const BEAM_BOUNCE = 200;
 const BOMB_FALLS = 1150;
 const FLASK_FLIES = 900;
 const FOG_RISES = 1100;
+const FOG_COLORS = [0x7f93a6, 0xb4c3cf, 0x98a9ba];
 /** The sky holds its breath before the first doomsday bolt. */
 const DOOM_GATHERS = 700;
 const DOOM_BETWEEN = 320;
@@ -174,12 +175,12 @@ export class BattleEffects {
   showFogs(banks: FogBank[]): void {
     const wanted = new Set(banks.map((bank) => bank.id));
     for (const [id, fog] of this.fogs) if (!wanted.has(id)) { this.remove(fog.group); this.fogs.delete(id); }
-    for (const { id, at } of banks) {
-      const signature = `${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
+    for (const { id, at, height } of banks) {
+      const signature = `${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)},${height.toFixed(2)}`;
       const known = this.fogs.get(id);
       if (known?.signature === signature) continue;
       if (known) this.remove(known.group);
-      const group = this.buildFog();
+      const group = this.buildFog(height);
       group.position.copy(at);
       this.layer.add(group);
       this.fogs.set(id, { group, since: performance.now(), signature });
@@ -280,6 +281,7 @@ export class BattleEffects {
     const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.07, 8), paint(0x875835));
     cork.position.y = 0.28;
     flask.add(glass, neck, cork);
+    flask.scale.setScalar(1.8);
     this.add(flask, 0, flies, (t) => {
       flask.position.lerpVectors(from, shot.at, t);
       flask.position.y += Math.sin(t * Math.PI) * 2;
@@ -476,15 +478,20 @@ export class BattleEffects {
     }
   }
 
-  /** Puffs around a lighthouse, thickest at the lantern. They get their places in update. */
-  private buildFog(): THREE.Group {
+  /**
+   * Puffs around a lighthouse, from a wide bank on the ground to above the lantern. They get their places in update.
+   * They are darker than the white tower and the sea by day, and are drawn over the tower, or neither would hide it.
+   */
+  private buildFog(height: number): THREE.Group {
     const group = new THREE.Group();
     const texture = getSmokeTexture();
     if (!texture) return group;
     for (let index = 0; index < 34; index += 1) {
-      const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: index % 3 ? 0xe6eff2 : 0xaebfcb, transparent: true, opacity: 0, depthWrite: false }));
-      puff.userData = { angle: index * 2.4, reach: 0.15 + (index % 5) * 0.14, height: 0.2 + (index % 9) * 0.24, size: 1.3 + (index % 3) * 0.3 };
-      puff.renderOrder = 7;
+      const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: FOG_COLORS[index % 3], transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+      const level = (index % 9) / 8;
+      puff.userData = { angle: index * 2.4, reach: (0.15 + (index % 5) * 0.14) * (1.7 - level * 0.9), height: 0.2 + level * height, size: 1.6 + (index % 3) * 0.35 };
+      // Under the hearts, which must stay readable.
+      puff.renderOrder = 5;
       group.add(puff);
     }
     return group;

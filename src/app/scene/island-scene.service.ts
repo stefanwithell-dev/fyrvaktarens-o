@@ -73,6 +73,9 @@ interface EffectBurst {
 /** How many pixels from a crosshair a tap may land. */
 const TARGET_REACH = 30;
 
+/** From the ground to the lantern of a lighthouse. */
+const lanternHeight = (level: number): number => (1.35 + level * 0.06) * (1 + (level - 1) * 0.08);
+
 @Injectable({ providedIn: 'root' })
 export class IslandSceneService {
   private scene?: THREE.Scene;
@@ -508,7 +511,7 @@ export class IslandSceneService {
     const lantern = lighthouse ? this.spotTop(lighthouse) : null;
     if (lantern) {
       const level = lighthouse!.building!.level;
-      lantern.y += (1.35 + level * 0.06) * (1 + (level - 1) * 0.08);
+      lantern.y += lanternHeight(level);
     }
     const lifted = (spot: BoardSpot, height: number) => {
       const point = this.spotTop(spot);
@@ -547,7 +550,7 @@ export class IslandSceneService {
   private showFogs(state: SceneState): void {
     if (!('players' in state)) return;
     this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && state.players[tile.owner]?.foggedTurn === state.turnNumber
-      ? [{ id: tile.owner, at: this.spotTop(tile) }] : []));
+      ? [{ id: tile.owner, at: this.spotTop(tile), height: lanternHeight(tile.building.level) }] : []));
   }
 
   private shipRoute(state: DuelGameState, by: DuelPlayerId, target: BoardSpot): THREE.Vector3[] {
