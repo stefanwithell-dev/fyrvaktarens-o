@@ -560,7 +560,7 @@ export class IslandSceneService {
   /** The middle of a tile's surface, in scene coordinates. */
   /** Strikes the lighthouses with doomsday weather. Returns the milliseconds until each one is hit. */
   playDoom(strikes: DoomHit[], calm = false): number[] {
-    return this.battle.playDoom(strikes.map((hit) => ({ at: this.spotTop(hit), razed: (hit.razed ?? []).map((spot) => this.spotTop(spot)) })), calm);
+    return this.battle.playDoom(strikes.map((hit) => this.spotTop(hit)), calm);
   }
 
   /** Turns on the purple storm sky of the nights when doomsday weather is coming. */

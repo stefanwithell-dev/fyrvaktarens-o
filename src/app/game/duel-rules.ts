@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, DOOM_DAY, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -626,7 +626,7 @@ export class DuelRules {
     const player = this.seat(state, owner);
     const { hearts, most } = this.lighthouseHealth(owner, state);
     if (hearts >= most) return 'Fyren är hel.';
-    if (!this.canMendMore(state, owner)) return 'Hjärtan som domedagsvädret tog går inte att laga.';
+    if (!this.canMendMore(state, owner)) return 'Hjärtan som blixten tog går inte att laga.';
     if (!this.hasFunds(player, MEND_COST)) return `Kräver ${this.formatCost(MEND_COST)}.`;
     return '';
   }
@@ -673,22 +673,16 @@ export class DuelRules {
     return [...seats].sort((a, b) => worth(b) - worth(a))[0];
   }
 
-  /** The risk that the owner's tall towers draw a bolt to its lighthouse at the coming dawn. A last heart is always spared. */
+  /** The risk that lightning takes a heart from the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts, and the last heart is never taken. */
   boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
-    return this.boltRiskAt(state, owner, state.turnNumber + 1);
-  }
-  private boltRiskAt(state: DuelGameState, owner: DuelPlayerId, dawn: number): number {
     if (this.lighthouseHealth(owner, state).hearts <= 1) return 0;
-    const height = state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0);
-    return towerRisk(height, dawn);
+    return towerRisk(state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0));
   }
 
-  /** Before the weather comes for everyone, each island with tall towers may lose a heart at dawn. */
-  private towerDawn(state: DuelGameState): string {
-    const struck = this.standing(state).filter((seat) => {
-      const risk = this.boltRiskAt(state, seat, state.turnNumber);
-      return risk > 0 && this.random() < risk;
-    });
+  /** Lightning at dawn: each island is struck, or not, by its own risk, and loses a heart that cannot be mended. */
+  private lightningDawn(state: DuelGameState): string {
+    if (state.turnNumber < DOOM_DAY) return '';
+    const struck = this.standing(state).filter((seat) => this.random() < this.boltRisk(seat, state));
     if (!struck.length) return '';
     const hits = struck.map((seat): DoomHit => {
       const tile = this.lighthouseOf(state, seat)!;
@@ -697,31 +691,8 @@ export class DuelRules {
       building.weathered = (building.weathered ?? 0) + 1;
       return { seat, ...spotOf(tile), loss: 1 };
     });
-    state.doom = { turn: state.turnNumber, hits, final: false, towers: true };
-    return ` Höga torn lockade ner blixten: ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')} förlorade ett hjärta.`;
-  }
-
-  /** Late in a match the weather wears every lighthouse down, a little more each dawn, so no match goes on for ever. */
-  private doomsdayDawn(state: DuelGameState): string {
-    const loss = doomLoss(state.turnNumber);
-    if (!loss) return this.towerDawn(state);
-    const standing = this.standing(state);
-    const falling = standing.filter((seat) => this.lighthouseHealth(seat, state).hearts <= loss);
-    // Somebody has to be left to win.
-    const spared = falling.length === standing.length ? this.sturdiest(state, standing) : null;
-    const hits: DoomHit[] = [];
-    for (const seat of standing) {
-      const tile = this.lighthouseOf(state, seat)!;
-      const building = tile.building!;
-      const before = this.lighthouseHealth(seat, state).hearts;
-      building.wounds = Math.min((building.wounds ?? 0) + loss, lighthouseHearts(building.level) - (falling.includes(seat) && seat !== spared ? 0 : 1));
-      building.weathered = Math.min((building.weathered ?? 0) + loss, building.wounds);
-      hits.push({ seat, ...spotOf(tile), loss: before - this.lighthouseHealth(seat, state).hearts });
-    }
-    const fallen = falling.filter((seat) => seat !== spared);
-    for (const seat of fallen) if (!state.winner) hits.find((hit) => hit.seat === seat)!.razed = this.eliminate(state, seat);
-    state.doom = { turn: state.turnNumber, hits, final: !!state.winner };
-    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
+    state.doom = { turn: state.turnNumber, hits };
+    return ` Blixten slog ner och tog ett hjärta från ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')}.`;
   }
 
   /** True when a charged, whole mirror shield of the tile's owner reaches it. */
@@ -1169,8 +1140,7 @@ export class DuelRules {
     let doomNote = '';
     if (state.cycleStep === 1) {
       state.turnNumber += 1;
-      doomNote = this.doomsdayDawn(state);
-      if (state.winner) return doomNote;
+      doomNote = this.lightningDawn(state);
       for (const tile of state.grid.flat()) if (tile.building?.spent) tile.building.spent = 0;
       for (const islet of state.islets) islet.spent = false;
       if (state.turnNumber >= CONTRACT_START_DAY) {

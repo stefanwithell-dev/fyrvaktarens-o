@@ -126,18 +126,17 @@ export class BattleEffects {
   }
 
   /**
-   * Doomsday weather: a heavy bolt strikes each lighthouse in turn, and one that falls takes its island with it.
+   * Doomsday weather: a heavy bolt strikes each of the given lighthouses in turn.
    * Returns the milliseconds until each one is struck.
    */
-  playDoom(strikes: { at: THREE.Vector3; razed: THREE.Vector3[] }[], calm = false): number[] {
-    return strikes.map(({ at, razed }, index) => {
+  playDoom(strikes: THREE.Vector3[], calm = false): number[] {
+    return strikes.map((at, index) => {
       const delay = calm ? 0 : DOOM_GATHERS + index * DOOM_BETWEEN;
       if (!calm) {
         const bolt = lightningBolt(at, 0xa06bff, 9, 2.1);
         this.add(bolt, delay, 620, (t) => { bolt.visible = t < 0.35 || (t > 0.45 && t < 0.9); });
       }
       this.explode(at, delay + 40, true, calm, 0xc79bff);
-      razed.slice(0, 7).forEach((spot, step) => this.explode(spot, delay + (calm ? 0 : 180 + step * 190), step % 3 === 0, calm, 0xc79bff));
       return delay;
     });
   }

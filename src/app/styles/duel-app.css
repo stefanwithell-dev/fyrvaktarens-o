@@ -80,7 +80,6 @@ button:disabled { cursor: not-allowed; }
 .doom-cloud { fill: #a884e8; }
 .doom-bolt { fill: #ffe27a; stroke: #33205a; stroke-width: 1; }
 .doom-clock b { display: block; color: #ff8d82; font: 700 18px/1 'Barlow Semi Condensed', sans-serif; }
-.doom-clock b i { margin-left: 6px; color: #ffe27a; font-style: normal; }
 .doom-clock small { display: block; margin-top: 3px; font: 600 13px/1 'Barlow Semi Condensed', sans-serif; }
 .doom-clock.near { border-color: #ff8d82; animation: doom-near 1.3s ease-in-out infinite; }
 @keyframes doom-near { 50% { box-shadow: 0 0 16px 3px rgba(190, 120, 255, 0.85); } }
@@ -453,7 +452,7 @@ button:disabled { cursor: not-allowed; }
   .placement-banner span { display: none; }
   .intro-backdrop { padding-bottom: 180px; }
 }
-@media (max-width: 390px) { .doom-clock { padding: 2px 8px; } .doom-clock b { font-size: 16px; } .doom-clock b i { margin-left: 4px; } .doom-clock svg { display: none; } }
+@media (max-width: 390px) { .doom-clock { padding: 2px 8px; } .doom-clock b { font-size: 16px; } .doom-clock svg { display: none; } }
 /* Phones on their side: little height, so everything shrinks toward the edges. */
 @media (max-height: 520px) and (min-width: 600px) {
   .hud-top { grid-template-columns: auto 1fr auto; top: 6px; left: 8px; right: 8px; gap: 8px; }

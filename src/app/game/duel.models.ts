@@ -115,18 +115,16 @@ export interface CanalIslet {
 /** One station for each act: salvage from wrecks, mines against bomb ships, a mirror that aims the laser past shields. */
 export type IsletStation = 'salvage' | 'mines' | 'relay';
 
-/** What doomsday weather did to one lighthouse. */
+/** What lightning at dawn did to one lighthouse. */
 export interface DoomHit extends BoardSpot {
   seat: DuelPlayerId;
-  /** Hearts it took. The last lighthouse standing can lose fewer than the rest. */
+  /** Hearts it took. */
   loss: number;
-  /** The whole island, when the lighthouse fell. */
-  razed?: BoardSpot[];
 }
 
 export interface DuelGameState {
-  /** The latest doomsday weather, so it can be shown. final: it ended the match. towers: only the islands whose tall towers drew it were struck. */
-  doom?: { turn: number; hits: DoomHit[]; final: boolean; towers?: boolean };
+  /** The latest lightning at dawn, so it can be shown. */
+  doom?: { turn: number; hits: DoomHit[] };
   cycleStep: DuelCycleStep;
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';
