@@ -18,7 +18,7 @@ export const LIMITS = {
   turnSeconds: 90,
   /** Seconds a dropped person keeps their turn before the computer takes it. */
   dropSeconds: 60,
-  /** A match is closed this long after it was created. */
+  /** A match is closed this long after it was created. The seat with the most hearts wins then too. */
   maxMatchMs: 3 * 60 * 60 * 1000,
   /** A finished match is deleted this long after it ended. */
   keepEndedMs: 24 * 60 * 60 * 1000,

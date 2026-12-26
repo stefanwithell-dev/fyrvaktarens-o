@@ -8,7 +8,7 @@ import {
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
   AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
-  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract, Verdict, VerdictRow,
+  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, MatchLimit, RoyalContract, Verdict, VerdictRow,
 } from './duel.models';
 import { BuildingInstance, BuildingType, DamageSource, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
@@ -677,13 +677,13 @@ export class DuelRules {
     return rows.sort((a, b) => b.hearts - a.hearts || b.level - a.level || b.buildings - a.buildings || order(b) - order(a));
   }
 
-  /** Ends a match that has run out of rounds. The best placed seat wins, and the verdict says why. */
-  settle(rounds: number, state: DuelGameState = this.state()): void {
+  /** Ends a match that has run out of rounds or time. The best placed seat wins, and the verdict says why. */
+  settle(limit: MatchLimit, state: DuelGameState = this.state()): void {
     if (state.winner) return;
     const standings = this.ranked(state);
     const [first, second] = standings;
     const by = (['hearts', 'level', 'buildings'] as const).find((key) => first[key] !== second[key]) ?? 'order';
-    state.verdict = { rounds, by, standings } satisfies Verdict;
+    state.verdict = { limit, by, standings } satisfies Verdict;
     state.winner = first.seat;
     state.phase = 'ended';
   }

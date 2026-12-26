@@ -122,7 +122,7 @@ export interface DoomHit extends BoardSpot {
   loss: number;
 }
 
-/** Where one seat stood when the match stopped at the last round. */
+/** Where one seat stood when the match stopped at one of its limits. */
 export interface VerdictRow {
   seat: DuelPlayerId;
   hearts: number;
@@ -134,9 +134,12 @@ export interface VerdictRow {
   buildings: number;
 }
 
-/** How a match that ran out of rounds was decided. */
+/** What stopped a match that nobody had won: so many rounds, or so many hours. */
+export interface MatchLimit { unit: 'rounds' | 'hours'; count: number }
+
+/** How a match that ran out of rounds or time was decided. */
 export interface Verdict {
-  rounds: number;
+  limit: MatchLimit;
   /** The first thing that told the winner and the runner-up apart. 'order' means they were equal in everything. */
   by: 'hearts' | 'level' | 'buildings' | 'order';
   /** Every seat, best first. Seats without a lighthouse have most 0. */
@@ -150,7 +153,7 @@ export interface DuelGameState {
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';
   winner: DuelPlayerId | null;
-  /** Set when the match stopped at the last round instead of with one lighthouse left. */
+  /** Set when the match stopped at a limit instead of with one lighthouse left. */
   verdict?: Verdict;
   difficulty: DuelDifficulty;
   /** Which board the match is played on. Saves from before the round island have none (a duel). */
