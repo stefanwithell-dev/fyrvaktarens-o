@@ -127,6 +127,10 @@ export const duelEngine = {
     return winner ? game.duel.seats.indexOf(winner) : null;
   },
 
+  settle(game: OnlineDuel, rounds: number): void {
+    withRules(game, 0, (rules) => rules.settle(rounds));
+  },
+
   out(game: OnlineDuel, seat: number): boolean {
     return !!game.duel.players[game.duel.seats[seat]]?.out;
   },

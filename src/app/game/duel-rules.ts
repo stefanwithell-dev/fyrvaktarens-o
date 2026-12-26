@@ -8,7 +8,7 @@ import {
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
   AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
-  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract,
+  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract, Verdict, VerdictRow,
 } from './duel.models';
 import { BuildingInstance, BuildingType, DamageSource, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
@@ -658,7 +658,7 @@ export class DuelRules {
     const standing = this.standing(state);
     const people = standing.filter((other) => this.isHuman(state, other));
     if (standing.length === 1 || !people.length) {
-      state.winner = standing.length === 1 ? standing[0] : by ?? this.sturdiest(state, standing);
+      state.winner = standing.length === 1 ? standing[0] : by ?? this.ranked(state)[0].seat;
       state.phase = 'ended';
     }
     return ruins.map(spotOf);
@@ -667,10 +667,25 @@ export class DuelRules {
   /** The seats still in the match. */
   standing(state: DuelGameState = this.state()): DuelPlayerId[] { return state.seats.filter((seat) => !this.seat(state, seat).out); }
 
-  private sturdiest(state: DuelGameState, seats: DuelPlayerId[]): DuelPlayerId {
-    const worth = (seat: DuelPlayerId) => this.lighthouseHealth(seat, state).hearts * 100 + this.lighthouseLevel(state, seat) * 10
-      + state.grid.flat().filter((tile) => tile.owner === seat && tile.building && !tile.building.damaged).length / 10;
-    return [...seats].sort((a, b) => worth(b) - worth(a))[0];
+  /** Every seat, best first: most hearts, then the highest lighthouse, then the most whole buildings, then the later turn, since going first is an advantage. */
+  private ranked(state: DuelGameState): VerdictRow[] {
+    const rows = state.seats.map((seat): VerdictRow => ({
+      seat, ...this.lighthouseHealth(seat, state), level: this.lighthouseOf(state, seat)?.building?.level ?? 0,
+      buildings: state.grid.flat().filter((tile) => tile.owner === seat && tile.building && !tile.building.damaged).length,
+    }));
+    const order = (row: VerdictRow) => state.seats.indexOf(row.seat);
+    return rows.sort((a, b) => b.hearts - a.hearts || b.level - a.level || b.buildings - a.buildings || order(b) - order(a));
+  }
+
+  /** Ends a match that has run out of rounds. The best placed seat wins, and the verdict says why. */
+  settle(rounds: number, state: DuelGameState = this.state()): void {
+    if (state.winner) return;
+    const standings = this.ranked(state);
+    const [first, second] = standings;
+    const by = (['hearts', 'level', 'buildings'] as const).find((key) => first[key] !== second[key]) ?? 'order';
+    state.verdict = { rounds, by, standings } satisfies Verdict;
+    state.winner = first.seat;
+    state.phase = 'ended';
   }
 
   /** The risk that lightning takes a heart from the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts, and the last heart is never taken. */

@@ -10,7 +10,7 @@ export const LIMITS = {
   lobbySockets: 50,
   /** Invites one person may send per minute. */
   invitesPerMinute: 4,
-  /** A match stops after this many rounds, whatever happens. */
+  /** A match stops after this many rounds, whatever happens. The seat with the most hearts wins then. */
   maxRounds: 110,
   /** Moves one seat may make in one turn. */
   movesPerTurn: 20,

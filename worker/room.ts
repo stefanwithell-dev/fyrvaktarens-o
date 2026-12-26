@@ -224,14 +224,19 @@ export class GameRoom extends DurableObject<Env> {
   private finishTurn(room: RoomRecord, engine: RoomEngine, mode: TurnEnd, discards: number[] = []): void {
     engine.endTurn(room.game, room.turn, mode, discards);
     if (this.checkWinner(room, engine)) return;
-    this.advance(room);
+    this.advance(room, engine);
     this.startTurn(room, engine);
   }
 
-  private advance(room: RoomRecord): void {
+  private advance(room: RoomRecord, engine: RoomEngine): void {
     room.turn = (room.turn + 1) % room.seats.length;
     if (room.turn === 0) room.round += 1;
-    if (room.round > LIMITS.maxRounds) this.end(room, null, `Partiet stannade efter ${LIMITS.maxRounds} rundor.`);
+    if (room.round <= LIMITS.maxRounds) return;
+    // The last round is over, and everyone has had as many turns: the best placed seat wins.
+    room.round = LIMITS.maxRounds;
+    engine.settle?.(room.game, LIMITS.maxRounds);
+    const winner = engine.winner(room.game);
+    this.end(room, winner, `Partiet stannade efter ${LIMITS.maxRounds} rundor.${winner === null ? '' : ` ${room.seats[winner].name} vann.`}`);
   }
 
   /** Plays computer seats and long-gone people at once, then starts a person's clock. */
@@ -249,7 +254,7 @@ export class GameRoom extends DurableObject<Env> {
       }
       engine.endTurn(room.game, room.turn, seat.kind === 'cpu' || out ? 'cpu' : 'timeout');
       if (this.checkWinner(room, engine)) return;
-      this.advance(room);
+      this.advance(room, engine);
     }
     // Every person has left, so nobody is watching: stop rather than spend the quota.
     if (room.phase === 'playing') this.end(room, null, 'Alla spelare lämnade partiet.');
