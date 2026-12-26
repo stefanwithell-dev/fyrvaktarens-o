@@ -114,9 +114,10 @@ export function cleanId(raw: unknown): string | null {
   return /^[A-Za-z0-9_-]{8,40}$/.test(id) ? id : null;
 }
 
+/** Every seat starts open, so whoever has the code can walk in. Seats still open at the start go to computers. */
 export function newRoom(body: { code: string; seatCount: number; engine: string; hostId: string; hostName: string }): RoomRecord {
   const seats: Seat[] = Array.from({ length: body.seatCount }, (_, index) =>
-    index === 0 ? { kind: 'host', playerId: body.hostId, name: cleanName(body.hostName), goneSince: Date.now() } : { kind: 'cpu', playerId: null, name: 'Dator', goneSince: null });
+    index === 0 ? { kind: 'host', playerId: body.hostId, name: cleanName(body.hostName), goneSince: Date.now() } : { kind: 'open', playerId: null, name: 'Ledig', goneSince: null });
   return {
     code: body.code, engine: body.engine, phase: 'lobby', seats, createdAt: Date.now(), endedAt: null,
     round: 1, turn: 0, turnDeadline: null, movesThisTurn: 0, winner: null, endReason: null, game: null,

@@ -33,6 +33,7 @@ describe('a room', () => {
     const { room, join } = setup();
     const host = await join('host-1234');
     if (typeof host === 'string') throw new Error(host);
+    await room.receive(host, { t: 'seat', index: 1, kind: 'cpu' });
     expect(await join('bob-12345')).toBe('Det finns ingen ledig plats.');
     await room.receive(host, { t: 'seat', index: 1, kind: 'open' });
     const bob = await join('bob-12345');
@@ -54,7 +55,7 @@ describe('a room', () => {
     const { room, join } = setup();
     const host = await join('host-1234');
     if (typeof host === 'string') throw new Error(host);
-    await room.receive(host, { t: 'seat', index: 1, kind: 'open' });
+    // Seats are open from the start, so the code is all it takes.
     const bob = await join('bob-12345');
     if (typeof bob === 'string') throw new Error(bob);
     await room.receive(host, { t: 'start' });

@@ -18,8 +18,10 @@ export interface DirectGuestOptions {
   returning: boolean;
 }
 
-/** From the offer until the connection is up. */
-const CONNECT_MS = 15_000;
+/** From the offer until the host answers. */
+const ANSWER_MS = 10_000;
+/** From the answer until the connection is up. It takes a second when there is a way at all. */
+const CONNECT_MS = 7000;
 /** Waits between tries, and the last one over and over. */
 const WAITS = [1000, 2000, 4000, 8000, 15_000];
 /** How long to look for a host that went away in the middle of the match. */
@@ -54,7 +56,10 @@ export class DirectGuest {
   signalled(signal: DirectSignal): void {
     if (this.over) return;
     if (signal.k === 'refused' && signal.n === this.number) { this.finish(signal.text); return; }
-    if (signal.k === 'answer' && signal.n === this.number) this.link?.accept(signal.sdp).catch(() => this.failed());
+    if (signal.k !== 'answer' || signal.n !== this.number || !this.link) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.failed(), CONNECT_MS);
+    this.link.accept(signal.sdp).catch(() => this.failed());
   }
 
   /** The lobby knows nobody with this code. */
@@ -86,7 +91,7 @@ export class DirectGuest {
     });
     this.link = link;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.failed(), CONNECT_MS);
+    this.timer = setTimeout(() => this.failed(), ANSWER_MS);
     try {
       const sdp = await link.offer();
       if (this.over || number !== this.number) return;
