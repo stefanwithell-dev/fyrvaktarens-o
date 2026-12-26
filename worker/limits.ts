@@ -1,3 +1,5 @@
+import { MAX_ROUNDS } from '../src/app/game/duel-data';
+
 /**
  * Every cap that keeps online play inside the Cloudflare free tier.
  * The account's quotas are shared with other apps, so this app may use at most
@@ -11,14 +13,14 @@ export const LIMITS = {
   /** Invites one person may send per minute. */
   invitesPerMinute: 4,
   /** A match stops after this many rounds, whatever happens. The seat with the most hearts wins then. */
-  maxRounds: 110,
+  maxRounds: MAX_ROUNDS,
   /** Moves one seat may make in one turn. */
   movesPerTurn: 20,
   /** Seconds a person has for one turn before the computer plays the rest of it. */
   turnSeconds: 90,
   /** Seconds a dropped person keeps their turn before the computer takes it. */
   dropSeconds: 60,
-  /** A match is closed this long after it was created. */
+  /** A match is closed this long after it was created. The seat with the most hearts wins then too. */
   maxMatchMs: 3 * 60 * 60 * 1000,
   /** A finished match is deleted this long after it ended. */
   keepEndedMs: 24 * 60 * 60 * 1000,

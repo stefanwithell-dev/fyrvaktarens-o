@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { engineFor, type RoomEngine, type TurnEnd } from './engines';
+import type { MatchLimit } from '../src/app/game/duel.models';
 import type { Env } from './env';
 import { allowRate, LIMITS } from './limits';
 import { cleanId, cleanName, json } from './util';
@@ -212,7 +213,9 @@ export class GameRoom extends DurableObject<Env> {
       return;
     }
     if (now >= room.createdAt + LIMITS.maxMatchMs) {
-      this.end(room, null, 'Tiden för partiet tog slut.');
+      const reason = 'Tiden för partiet tog slut.';
+      if (room.phase === 'playing') this.settle(room, this.engine(room), { unit: 'hours', count: LIMITS.maxMatchMs / 3_600_000 }, reason);
+      else this.end(room, null, reason);
     } else if (room.phase === 'playing' && room.turnDeadline && now >= room.turnDeadline - 250) {
       this.finishTurn(room, this.engine(room), 'timeout');
     }
@@ -234,9 +237,14 @@ export class GameRoom extends DurableObject<Env> {
     if (room.round <= LIMITS.maxRounds) return;
     // The last round is over, and everyone has had as many turns: the best placed seat wins.
     room.round = LIMITS.maxRounds;
-    engine.settle?.(room.game, LIMITS.maxRounds);
+    this.settle(room, engine, { unit: 'rounds', count: LIMITS.maxRounds }, `Partiet stannade efter ${LIMITS.maxRounds} rundor.`);
+  }
+
+  /** Stops a match at one of its limits. The best placed seat wins. */
+  private settle(room: RoomRecord, engine: RoomEngine, limit: MatchLimit, reason: string): void {
+    engine.settle?.(room.game, limit);
     const winner = engine.winner(room.game);
-    this.end(room, winner, `Partiet stannade efter ${LIMITS.maxRounds} rundor.${winner === null ? '' : ` ${room.seats[winner].name} vann.`}`);
+    this.end(room, winner, winner === null ? reason : `${reason} ${room.seats[winner].name} vann.`);
   }
 
   /** Plays computer seats and long-gone people at once, then starts a person's clock. */

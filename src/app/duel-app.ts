@@ -1031,12 +1031,13 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     if (verdict) return this.verdictText(verdict);
     return winner === 'player' ? 'Din fyr är den enda som lyser över skärgården.' : `Din fyr har fallit. ${this.game.seatName(winner)} härskar över skärgården.`;
   }
-  /** Why the winner won when the match ran out of rounds. */
-  private verdictText({ rounds, by, standings }: Verdict): string {
+  /** Why the winner won when the match ran out of rounds or time. */
+  private verdictText({ limit, by, standings }: Verdict): string {
     const [first, second] = standings;
     const name = (row: VerdictRow) => this.game.seatName(row.seat);
     const hearts = (count: number) => `${count} ${count === 1 ? 'hjärta' : 'hjärtan'}`;
-    const intro = `Runda ${rounds} var den sista. Då vinner den som har flest hjärtan kvar.`;
+    const stop = limit.unit === 'hours' ? `Tiden tog slut efter ${limit.count} timmar.` : `Runda ${limit.count} var den sista.`;
+    const intro = `${stop} Då vinner den som har flest hjärtan kvar.`;
     if (by === 'hearts') return `${intro} ${name(first)} hade ${hearts(first.hearts)} och ${second.seat === 'player' ? 'du' : name(second)} ${second.hearts}.`;
     const tied = standings.filter((row) => row.hearts === first.hearts);
     // "du" goes first, so the sentence starts with a capital letter whoever is in it.

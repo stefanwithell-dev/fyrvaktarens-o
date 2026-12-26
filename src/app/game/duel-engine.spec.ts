@@ -84,7 +84,7 @@ describe('duelEngine (online)', () => {
     const settled = (change: (game: OnlineDuel) => void, seats = 3) => {
       const game = duelEngine.create(seats, 5, [0, 1]);
       change(game);
-      duelEngine.settle(game, 110);
+      duelEngine.settle(game, { unit: 'rounds', count: 110 });
       expect(game.duel.phase).toBe('ended');
       return { by: game.duel.verdict?.by, winner: game.duel.winner, order: game.duel.verdict?.standings.map((row) => row.seat) };
     };
@@ -120,7 +120,7 @@ describe('duelEngine (online)', () => {
     it('leaves a match that already has a winner alone', () => {
       const game = duelEngine.create(2, 5, [0, 1]);
       game.duel.winner = 'player';
-      duelEngine.settle(game, 110);
+      duelEngine.settle(game, { unit: 'rounds', count: 110 });
       expect(game.duel).toMatchObject({ winner: 'player' });
       expect(game.duel.verdict).toBeUndefined();
     });
