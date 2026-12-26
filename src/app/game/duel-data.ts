@@ -53,8 +53,10 @@ export const ISLET_STATIONS: Record<IsletStation, { name: string; icon: string; 
 export const SALVAGE: Record<ResearchAct, ResourceAmounts> = {
   1: { planks: 2 }, 2: { glass: 2, steel: 1 }, 3: { steel: 1, chemicals: 2 },
 };
-/** Faces of the four-sided battle die that win an attack on a held islet. */
-export const ISLET_WIN_FACES = [3, 4];
+/** Sides of the battle die, an ordinary cube. */
+export const BATTLE_DIE_SIDES = 6;
+/** Rolls that win an attack on a held islet: the three sides with a crown. The other three show a cross. */
+export const ISLET_WIN_FACES = [4, 5, 6];
 /** Cost of claiming an islet. Grows by half for every earlier claim. */
 export const ISLET_CLAIM_COST: Partial<Record<ResourceKey, number>> = { wood: 10, stone: 8, coins: 8 };
 

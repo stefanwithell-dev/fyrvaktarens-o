@@ -247,3 +247,30 @@ describe('switching between the match on the phone and one online', () => {
     expect(app.replay()).toBeNull();
   });
 });
+
+describe('the battle die', () => {
+  beforeEach(async () => { await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents(); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the old flag on the islet until the die lies still', () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const thrown = vi.spyOn(IslandSceneService.prototype, 'throwDie').mockReturnValue(true);
+    const app = TestBed.createComponent(DuelApp).componentInstance;
+    app.game.startNewMatch('normal', 2);
+    const state = app.game.state();
+    state.islets[0].owner = 'cpu';
+    vi.spyOn(app.game, 'claimIslet').mockImplementation(() => {
+      app.game.state.set({ ...state, islets: state.islets.map((islet, index) => (index ? islet : { ...islet, owner: 'player' as const })) });
+      return { roll: 5, won: true };
+    });
+    app.claimIslet(0);
+    expect(thrown.mock.calls[0][0]).toBe(true);
+    expect(app.sceneView().islets[0].owner).toBe('cpu');
+    app.closeDice();
+    expect(app.dice()).not.toBeNull();
+    thrown.mock.calls[0][1].done();
+    expect(app.sceneView().islets[0].owner).toBe('player');
+    app.closeDice();
+    expect(app.dice()).toBeNull();
+  });
+});

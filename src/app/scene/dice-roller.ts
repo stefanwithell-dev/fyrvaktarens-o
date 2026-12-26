@@ -1,182 +1,129 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { DiceThrow, dieTurnedTo, FACES, FACE_WINS, POSES_PER_SECOND, throwDie } from './dice-throw';
 
-/** What each of the four faces shows. Two faces win, two lose. */
-const FACE_WINS = [true, false, true, false];
-/** Circumradius of the die. */
-const RADIUS = 0.62;
-/** A side face of a tetrahedron resting on its base leans back by this angle. */
-const SIDE_ELEVATION = Math.asin(1 / 3);
-const DURATION = 2100;
+/** The edge of the die, as a share of the shorter side of the screen. */
+const SCREEN_SHARE = 0.19;
+/** The height of the ground the die lands on. */
+const GROUND = 0.3;
+/** Where on the screen it lands: in the middle, a little up from the text at the bottom. */
+const LANDING = new THREE.Vector2(0, 0.08);
+
+export interface DiceCues {
+  /** The die hits the board, harder the closer to 1. */
+  bounce(strength: number): void;
+  /** The die lies still. */
+  done(): void;
+}
 
 /**
- * A small 3D scene with a four-sided battle die. The die is thrown in from the side,
- * tumbles and bounces on a wooden table, and settles with the result face turned
- * straight to the camera: a crown for victory, a cross for defeat.
+ * The six-sided battle die, thrown right on top of the board. It has a scene of its own that is
+ * drawn over the finished picture of the board, so nothing on the island is changed or lit by it,
+ * and no building can hide it. Only the camera is shared.
  */
-export class DiceRoller {
-  private readonly renderer: THREE.WebGLRenderer;
+export class BoardDie {
   private readonly scene = new THREE.Scene();
-  private readonly camera: THREE.PerspectiveCamera;
-  private readonly die = new THREE.Group();
-  private readonly shadow: THREE.Mesh;
-  private readonly materials: THREE.MeshStandardMaterial[];
-  private frame = 0;
-  private disposed = false;
+  private readonly die: THREE.Group;
+  private readonly thrown: DiceThrow = throwDie();
+  private heard = 0;
+  // The clock starts on the first drawn frame, so a slow first frame never skips the throw.
+  private started = -1;
+  private settled = false;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  /** With calm on, the die lies on the board from the start. */
+  constructor(won: boolean, camera: THREE.PerspectiveCamera, look: THREE.Vector3, private readonly cues: DiceCues, private readonly calm = false) {
+    camera.updateMatrixWorld();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(LANDING, camera);
+    const landing = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND), new THREE.Vector3()) ?? look.clone().setY(GROUND);
+    const tall = 2 * camera.position.distanceTo(landing) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+    const edge = SCREEN_SHARE * tall * Math.min(1, camera.aspect);
 
-    const width = canvas.clientWidth || 240;
-    const height = canvas.clientHeight || 190;
-    this.renderer.setSize(width, height, false);
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
-    // The camera looks straight at a side face of a die resting on its base.
-    const inradius = RADIUS / 3;
-    const toCamera = new THREE.Vector3(0, Math.sin(SIDE_ELEVATION) + 0.18, Math.cos(SIDE_ELEVATION)).normalize();
-    this.camera.position.copy(toCamera.multiplyScalar(3.1)).add(new THREE.Vector3(0, inradius, 0));
-    this.camera.lookAt(0, inradius + 0.05, 0);
-
-    this.scene.add(new THREE.HemisphereLight(0xfff4dc, 0x3a2a18, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-    sun.position.set(-2, 4, 3);
-    this.scene.add(sun);
-
-    // A round wooden table top the die lands on.
-    const table = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.85 }));
-    table.rotation.x = -Math.PI / 2;
+    // One unit on the table is one edge of the die, and its +z points to the viewer.
+    const table = new THREE.Group();
+    table.position.copy(landing);
+    table.scale.setScalar(edge);
+    table.rotation.y = Math.atan2(camera.position.x - landing.x, camera.position.z - landing.z);
     this.scene.add(table);
-    const rim = new THREE.Mesh(new THREE.RingGeometry(2.25, 2.4, 40), new THREE.MeshStandardMaterial({ color: 0xc9a25a, roughness: 0.5, metalness: 0.4 }));
-    rim.rotation.x = -Math.PI / 2;
-    rim.position.y = 0.002;
-    this.scene.add(rim);
 
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }));
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = 0.004;
-    this.scene.add(this.shadow);
+    table.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a48, 1.7));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.3);
+    sun.position.set(-3, 8, 3);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -8 * edge, right: 8 * edge, top: 8 * edge, bottom: -8 * edge, near: 0.1 * edge, far: 24 * edge });
+    sun.shadow.normalBias = 0.02 * edge;
+    table.add(sun, sun.target);
 
-    this.materials = FACE_WINS.map((wins) => new THREE.MeshStandardMaterial({ map: faceTexture(wins), roughness: 0.42, metalness: 0.05, flatShading: true }));
-    this.scene.add(this.die);
+    // Only the shadow of the floor is seen; the board shows through it.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.ShadowMaterial({ opacity: 0.42 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    table.add(floor);
+
+    const body = new THREE.Mesh(dieGeometry(), FACE_WINS.map((wins) => new THREE.MeshStandardMaterial({ map: faceTexture(wins), roughness: 0.4, metalness: 0.05 })));
+    body.castShadow = true;
+    // Turn the printed cube inside the throw, so the right symbol ends up on top.
+    body.quaternion.copy(dieTurnedTo(won, this.thrown.poses[this.thrown.poses.length - 1].turn));
+    this.die = new THREE.Group();
+    this.die.add(body);
+    table.add(this.die);
   }
 
-  /**
-   * Throws the die. onBounce fires each time it hits the table (for a sound),
-   * onDone once it has settled.
-   */
-  roll(won: boolean, onBounce: (strength: number) => void, onDone: () => void): void {
-    const candidates = FACE_WINS.map((wins, index) => ({ wins, index })).filter((face) => face.wins === won);
-    const front = candidates[Math.floor(Math.random() * candidates.length)].index;
-    const others = [0, 1, 2, 3].filter((index) => index !== front);
-    const bottom = others[Math.floor(Math.random() * others.length)];
+  /** Moves the die and draws it over what the renderer has just drawn. */
+  draw(now: number, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    if (this.started < 0) this.started = now;
+    const { poses, bounces, length } = this.thrown;
+    const seconds = this.calm ? length : Math.min(length, (now - this.started) / 1000);
+    const at = Math.min(poses.length - 1, seconds * POSES_PER_SECOND);
+    const from = poses[Math.floor(at)];
+    const to = poses[Math.ceil(at)];
+    this.die.position.lerpVectors(from.place, to.place, at % 1);
+    this.die.quaternion.slerpQuaternions(from.turn, to.turn, at % 1);
 
-    const { geometry, normals } = buildDie(front, bottom);
-    this.die.clear();
-    const mesh = new THREE.Mesh(geometry, this.materials);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: 0x7a5a22 }));
-    this.die.add(mesh, edges);
+    const { autoClear, toneMappingExposure } = renderer;
+    renderer.autoClear = false;
+    // The board darkens at night; the die must still be easy to read.
+    renderer.toneMappingExposure = 1.05;
+    renderer.clearDepth();
+    renderer.render(this.scene, camera);
+    renderer.autoClear = autoClear;
+    renderer.toneMappingExposure = toneMappingExposure;
 
-    // Final pose: the bottom face lies on the table, the result face looks at the camera.
-    const target = new THREE.Quaternion().setFromRotationMatrix(frameMatrix(
-      normals[bottom], normals[front],
-      new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, Math.sin(SIDE_ELEVATION), Math.cos(SIDE_ELEVATION)),
-    ));
-    const spinAxis = new THREE.Vector3(0.35 + Math.random() * 0.3, 0.25 - Math.random() * 0.5, -1).normalize();
-    const spinTurns = Math.PI * 2 * (2.2 + Math.random() * 0.8);
-    const restY = RADIUS / 3;
-    // Bounce arcs: start, end (as a share of the throw) and how high the die flies.
-    const arcs = [[0, 0.34, 1.1], [0.34, 0.6, 0.45], [0.6, 0.78, 0.18], [0.78, 0.88, 0.06]];
-    let bounced = 0;
-    // The clock starts on the first drawn frame, so a slow first frame never skips the throw.
-    let started = -1;
-    this.renderer.compile(this.scene, this.camera);
-
-    const step = () => {
-      if (this.disposed) return;
-      if (started < 0) started = performance.now();
-      const t = Math.min(1, (performance.now() - started) / DURATION);
-      const travel = 1 - Math.pow(1 - Math.min(1, t / 0.9), 3);
-      let lift = 0;
-      for (const [index, [from, to, height]] of arcs.entries()) {
-        if (t < from || t > to) continue;
-        const local = (t - from) / (to - from);
-        // The first arc starts at the top of a fall; later arcs are full hops.
-        lift = index === 0 ? height * Math.cos(local * Math.PI / 2) : height * Math.sin(local * Math.PI);
-      }
-      while (bounced < arcs.length && t >= arcs[bounced][1]) { onBounce(1 - bounced * 0.28); bounced += 1; }
-      this.die.position.set(-2.1 * (1 - travel), restY + lift, 0.5 * (1 - travel));
-      const spin = new THREE.Quaternion().setFromAxisAngle(spinAxis, spinTurns * Math.pow(1 - Math.min(1, t / 0.92), 2.2));
-      this.die.quaternion.copy(spin.multiply(target));
-      this.shadow.position.set(this.die.position.x, 0.004, this.die.position.z);
-      this.shadow.scale.setScalar(1 - Math.min(0.55, lift * 0.35));
-      (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.75 - Math.min(0.5, lift * 0.3);
-      this.renderer.render(this.scene, this.camera);
-      if (t < 1) this.frame = requestAnimationFrame(step);
-      else onDone();
-    };
-    cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(step);
+    for (; this.heard < bounces.length && bounces[this.heard].at <= seconds; this.heard += 1) {
+      if (!this.calm) this.cues.bounce(bounces[this.heard].strength);
+    }
+    if (seconds >= length && !this.settled) {
+      this.settled = true;
+      this.cues.done();
+    }
   }
 
   dispose(): void {
-    this.disposed = true;
-    cancelAnimationFrame(this.frame);
     this.scene.traverse((object) => {
-      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-        object.geometry.dispose();
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        for (const material of materials) { (material as THREE.MeshStandardMaterial).map?.dispose(); material.dispose(); }
-      }
+      if (object instanceof THREE.DirectionalLight) object.dispose();
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      for (const material of [object.material].flat() as THREE.MeshStandardMaterial[]) { material.map?.dispose(); material.dispose(); }
     });
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
   }
 }
 
-/**
- * A regular tetrahedron with one material group per face. Face i is the face opposite
- * corner i. The front face's symbol is drawn upright: its apex is the corner that ends
- * up on top, which is the corner opposite the bottom face.
- */
-function buildDie(front: number, bottom: number): { geometry: THREE.BufferGeometry; normals: THREE.Vector3[] } {
-  const corners = [
-    new THREE.Vector3(1, 1, 1), new THREE.Vector3(-1, -1, 1), new THREE.Vector3(-1, 1, -1), new THREE.Vector3(1, -1, -1),
-  ].map((corner) => corner.normalize().multiplyScalar(RADIUS));
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const normals: THREE.Vector3[] = [];
-  const geometry = new THREE.BufferGeometry();
-  for (let face = 0; face < 4; face += 1) {
-    const normal = corners[face].clone().negate().normalize();
-    normals.push(normal);
-    const apex = face === front ? bottom : [0, 1, 2, 3].find((index) => index !== face)!;
-    const base = [0, 1, 2, 3].filter((index) => index !== face && index !== apex);
-    // Wind the triangle so it faces outwards (counter-clockwise seen from outside).
-    let [left, right] = base;
-    const cross = new THREE.Vector3().subVectors(corners[left], corners[apex]).cross(new THREE.Vector3().subVectors(corners[right], corners[apex]));
-    if (cross.dot(normal) < 0) [left, right] = [right, left];
-    for (const corner of [apex, left, right]) positions.push(corners[corner].x, corners[corner].y, corners[corner].z);
-    uvs.push(0.5, 0.95, 0.03, 0.12, 0.97, 0.12);
-    geometry.addGroup(face * 3, 3, face);
+/** A cube with rounded edges, where every face has its symbol pointing the way FACES says. */
+function dieGeometry(): THREE.BufferGeometry {
+  const geometry = new RoundedBoxGeometry(1, 1, 1, 4, 0.1);
+  const places = geometry.getAttribute('position');
+  const prints = geometry.getAttribute('uv');
+  const place = new THREE.Vector3();
+  for (const { start, count, materialIndex } of geometry.groups) {
+    const { out, up } = FACES[materialIndex!];
+    const right = new THREE.Vector3().crossVectors(up, out);
+    for (let index = start; index < start + count; index += 1) {
+      place.fromBufferAttribute(places, index);
+      prints.setXY(index, 0.5 + place.dot(right), 0.5 + place.dot(up));
+    }
   }
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.computeVertexNormals();
-  return { geometry, normals };
-}
-
-/** Rotation that turns the pair (a1, b1) onto (a2, b2). Both pairs are at the same angle. */
-function frameMatrix(a1: THREE.Vector3, b1: THREE.Vector3, a2: THREE.Vector3, b2: THREE.Vector3): THREE.Matrix4 {
-  const basis = (a: THREE.Vector3, b: THREE.Vector3) => {
-    const x = a.clone().normalize();
-    const z = new THREE.Vector3().crossVectors(x, b).normalize();
-    const y = new THREE.Vector3().crossVectors(z, x);
-    return new THREE.Matrix4().makeBasis(x, y, z);
-  };
-  const from = basis(a1, b1);
-  return basis(a2, b2).multiply(from.transpose());
+  return geometry;
 }
 
 /** An ivory face with a gold border and its symbol: a crown for victory, a cross for defeat. */
@@ -191,18 +138,18 @@ function faceTexture(wins: boolean): THREE.Texture {
   gradient.addColorStop(1, wins ? '#e8cf8c' : '#e9c2b0');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
-  // Gold inner border along the triangle (uv apex 0.5,0.95 and base 0.03/0.97,0.12; canvas y is flipped).
-  ctx.beginPath();
-  ctx.moveTo(size * 0.5, size * 0.1);
-  ctx.lineTo(size * 0.12, size * 0.83);
-  ctx.lineTo(size * 0.88, size * 0.83);
-  ctx.closePath();
+  // Gold inner border, inside the rounded edges.
   ctx.lineWidth = 6;
   ctx.strokeStyle = '#b8892f';
+  ctx.beginPath();
+  ctx.roundRect(size * 0.11, size * 0.11, size * 0.78, size * 0.78, size * 0.08);
   ctx.stroke();
 
   const cx = size * 0.5;
-  const cy = size * 0.6;
+  const cy = size * 0.5;
+  ctx.translate(cx, cy);
+  ctx.scale(1.35, 1.35);
+  ctx.translate(-cx, -cy);
   if (wins) {
     // Crown: a band with three points and jewels.
     ctx.beginPath();
@@ -221,7 +168,7 @@ function faceTexture(wins: boolean): THREE.Texture {
     ctx.stroke();
     ctx.fillStyle = '#17543d';
     ctx.fillRect(cx - 50, cy + 20, 100, 12);
-    ctx.fillStyle = '#ffe08a';
+    ctx.fillStyle = '#dfa02c';
     for (const [x, y] of [[cx - 54, cy - 24], [cx, cy - 40], [cx + 54, cy - 24]]) { ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); }
   } else {
     // Cross: two thick red strokes.
@@ -242,17 +189,4 @@ function faceTexture(wins: boolean): THREE.Texture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
-}
-
-function shadowTexture(): THREE.Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.55)');
-  gradient.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(canvas);
 }

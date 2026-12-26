@@ -208,7 +208,7 @@
             }
           }
         }
-        <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
+        <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Då kastas en sexsidig tärning: tre sidor visar ♛ seger och tre ✕ förlust. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
         }
       }
       @case ('cpu') {
@@ -371,13 +371,13 @@
 <!-- Phase banner & CPU replay ------------------------------------------------ -->
 @if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" [style.animation-duration.ms]="phase.ms" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}
 
-@if (dice(); as roll) {<div class="dice-backdrop" role="status" aria-live="polite">
-  <div class="dice-card frame" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
-    <span class="kicker">Anfall mot {{ roll.name }}</span>
-    @for (throwId of [roll.id]; track throwId) {<canvas #diceCanvas class="dice-canvas" aria-hidden="true"></canvas>}
+<!-- The die itself rolls on the 3D board; this is only the text below it -->
+@if (dice(); as roll) {<div class="dice-throw">
+  <div class="dice-card frame" role="status" aria-live="polite" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
+    <span class="kicker">Anfall mot {{ roll.before.name }}</span>
     <h2>{{ roll.rolling ? 'Tärningen rullar…' : roll.won ? '♛ Seger! Holmen är din.' : '✕ Anfallet slogs tillbaka.' }}</h2>
-    <p>Två sidor visar <b class="sym-win">♛ seger</b> och två <b class="sym-loss">✕ förlust</b></p>
-    @if (!roll.rolling) {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
+    @if (roll.rolling) {<p>Tre sidor visar <b class="sym-win">♛ seger</b> och tre <b class="sym-loss">✕ förlust</b></p>}
+    @else {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
   </div>
 </div>}
 

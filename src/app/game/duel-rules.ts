@@ -1,7 +1,7 @@
 import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
-  GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
+  BATTLE_DIE_SIDES, GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
   BLACK_MARKET, DOOM_DAY, MAX_ROUNDS, FOG_EVERY, FOG_ROUNDS, fogLeft, roundStamp, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
@@ -493,8 +493,8 @@ export class DuelRules {
   }
 
   /**
-   * Claims a free islet, or attacks one the rival holds. An attack rolls a four-sided die and
-   * wins on 3 or 4; the cost and the action are spent either way. Returns the roll (null when
+   * Claims a free islet, or attacks one the rival holds. An attack rolls a six-sided die and
+   * wins on the three sides with a crown; the cost and the action are spent either way. Returns the roll (null when
    * no die was needed), or false when the claim could not be made.
    */
   claimIslet(index: number): { roll: number | null; won: boolean } | false {
@@ -1081,7 +1081,7 @@ export class DuelRules {
   }
 
   /** Chance that an attack on a held islet succeeds: 2 of 4 die faces. */
-  readonly isletAttackOdds = ISLET_WIN_FACES.length / 4;
+  readonly isletAttackOdds = ISLET_WIN_FACES.length / BATTLE_DIE_SIDES;
 
   /** Ships only dock where there is a trading harbour. */
   canTrade(owner: DuelPlayerId = this.actor): boolean {
@@ -1407,8 +1407,8 @@ export class DuelRules {
     return { roll, won };
   }
 
-  /** A four-sided die, 1 to 4. */
-  private rollDie(): number { return 1 + Math.floor(this.random() * 4); }
+  /** A six-sided die, 1 to 6. */
+  private rollDie(): number { return 1 + Math.floor(this.random() * BATTLE_DIE_SIDES); }
 
   private createPlayer(): DuelPlayer {
     const techs = {};

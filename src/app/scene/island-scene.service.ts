@@ -8,6 +8,7 @@ import { chargesLeft, fogLeft, researchAct, lighthouseHearts } from '../game/due
 import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects, BattleShot, firstStop } from './battle-effects';
 import { DoomSky } from './doom-sky';
+import { BoardDie, DiceCues } from './dice-roller';
 import { CameraView, LaserCues, LaserScene } from './laser-scene';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
@@ -110,6 +111,8 @@ export class IslandSceneService {
   private doomWanted = { active: false, calm: false };
   /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
   private laser?: LaserScene;
+  /** The die lying or rolling on top of the board. */
+  private die?: BoardDie;
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
   /** The crosshairs over buildings while a weapon aims. */
@@ -230,6 +233,7 @@ export class IslandSceneService {
       this.laser?.update(performance.now());
       if (this.scaffold) this.scaffold.scale.setScalar(1 + Math.sin(time * 0.006) * 0.025);
       this.renderer?.render(this.scene!, this.camera!);
+      this.die?.draw(performance.now(), this.renderer!, this.camera!);
     });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -494,6 +498,20 @@ export class IslandSceneService {
     return true;
   }
 
+  /** Throws the battle die on top of the board, which stays as it is. Returns false when it cannot be shown. */
+  throwDie(won: boolean, cues: DiceCues, calm = false): boolean {
+    this.dropDie();
+    if (!this.camera || !this.controls) return false;
+    this.die = new BoardDie(won, this.camera, this.controls.target, cues, calm);
+    return true;
+  }
+
+  /** Takes the die off the board. */
+  dropDie(): void {
+    this.die?.dispose();
+    this.die = undefined;
+  }
+
   /** Goes straight to where the beam hits. */
   skipLaserScene(): void { this.laser?.skip(); }
 
@@ -612,6 +630,7 @@ export class IslandSceneService {
 
   dispose(): void {
     this.dropLaserScene();
+    this.dropDie();
     this.showScaffold(null);
     this.resizeObserver?.disconnect();
     if (this.canvas) {
