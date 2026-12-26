@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { DuelAction } from './duel-engine';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelPlayerId, DuelTile, DuelTechKey, IsletStation } from './duel.models';
+import { CanalIslet, DuelGameState, DuelPlayerId, DuelTile, DuelTechKey, IsletStation } from './duel.models';
 import { ResourceKey } from './game.models';
 
 /** Where moves go while an online match is open. */
@@ -29,12 +29,12 @@ export class DuelGameService extends DuelRules {
   /** Ask the app to replay what the others did since you pressed Klar. */
   readonly onlineReplay = signal<{ id: number; before: DuelTile[][]; ahead: DuelPlayerId[] } | null>(null);
   /** An attack on an islet that the server rolled for. */
-  readonly onlineDice = signal<{ id: number; roll: number; won: boolean; name: string } | null>(null);
+  readonly onlineDice = signal<{ won: boolean; before: CanalIslet } | null>(null);
   /** Goes up each time an online match takes over the screen, or gives it back to the match on the phone. */
   readonly matchSwaps = signal(0);
   private boardAtDone: DuelTile[][] | null = null;
   private awaitingMove = false;
-  private pendingIslet: { index: number; name: string } | null = null;
+  private pendingIslet: { index: number; before: CanalIslet } | null = null;
   /** Absolute index of the first log line this phone has not replayed yet. */
   private logSeen = 0;
   /** Absolute index just past the newest log line the server has sent. */
@@ -90,7 +90,7 @@ export class DuelGameService extends DuelRules {
       this.pendingIslet = null;
       if (islet && /Tärningen visade/.test(next.lastMove ?? '')) {
         const won = next.islets[islet.index]?.owner === 'player';
-        this.onlineDice.set({ id: Date.now(), roll: won ? 4 : 1, won, name: islet.name });
+        this.onlineDice.set({ won, before: islet.before });
       }
     }
     const before = this.boardAtDone;
@@ -193,7 +193,7 @@ export class DuelGameService extends DuelRules {
     if (state.phase !== 'player') return false;
     const blocker = this.isletBlocker(index, 'player', state);
     if (blocker) { this.status.set(blocker); return false; }
-    this.pendingIslet = { index, name: state.islets[index]?.name ?? '' };
+    this.pendingIslet = { index, before: { ...state.islets[index] } };
     this.status.set('Tärningen kastas…');
     this.send(true, { type: 'islet', index });
     return false;

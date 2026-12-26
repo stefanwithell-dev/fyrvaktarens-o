@@ -137,8 +137,8 @@ describe('DuelGameService', () => {
     expect(game.player.actionsRemaining).toBe(2);
     expect(game.undoCount()).toBe(0);
 
-    random.mockReturnValue(0.8); // rolls a 4
-    expect(game.claimIslet(0)).toEqual({ roll: 4, won: true });
+    random.mockReturnValue(0.8); // rolls a 5
+    expect(game.claimIslet(0)).toEqual({ roll: 5, won: true });
     expect(game.state().islets[0].owner).toBe('player');
     expect(game.player.resources.coins).toBe(276);
     random.mockRestore();

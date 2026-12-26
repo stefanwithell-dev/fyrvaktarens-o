@@ -1,15 +1,14 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, PLATFORM_ID, ViewChild, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, PLATFORM_ID, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomRounds, isDoomNight } from './game/duel-data';
 import { DuelPhase, replayPhases } from './game/replay-phase';
-import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct, Verdict, VerdictRow } from './game/duel.models';
+import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct, Verdict, VerdictRow } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
 import { playLaserCharge, playLaserFire } from './scene/laser-sounds';
-import { DiceRoller } from './scene/dice-roller';
 import { CardInfo } from './ui/card-info';
 import { Hearts, LighthouseHealth } from './ui/hearts';
 import { Cost, ResourceIcon } from './ui/resource-icon';
@@ -41,7 +40,7 @@ const INTRO_STEPS: { title: string; text: string }[] = [
   { title: 'Förbered natten', text: 'Var sjätte runda är två nattrundor. Då arbetar bara byggnader i fyrens ljus, och ön behöver ved för att hålla igång. Från dygn 3 skadar stormen oupplysta byggnader. Knappen ☼ visar fyrljuset på ön.' },
   { title: 'Akta dig för vetenskapen', text: 'Sent i forskningen blir fyrvaktaren galen vetenskapsman. Fyren får laser och skeppen lastas med bomber. Den som har forskat Spegelsköld kan bli beskjuten, men kan också bygga sköldar och nät. Första träffen skadar, den andra förstör. Sprängs en bro tillfaller byggnaderna i kedja från den öns ägare.' },
   { title: 'Fäll en fyr', text: 'En fyr har hjärtan, ett till för varje nivå. Du kan skjuta på den direkt, men ägaren lagar den med sten, plankor och stål. Skjut därför sönder produktionen först: en träffad byggnad brinner och ger inget förrän i gryningen. Skydda din egen med spegelsköldar, eller släck motståndarens laser i två rundor med Dimma på flaska. Från gryningen dygn 6 kan blixten slå ner i en fyr och ta ett hjärta som inte går att laga, men aldrig det sista. Bara höga torn på den egna ön lockar den: fyrnivåer från 3 och uppåt, alkemistorn, spegeltorn och prismasköldar ger 10 procents risk var. Åskmolnet bredvid dygnet visar din risk och räknar ner.' },
-  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: slå tärningen och få 3 eller 4. Anfallet kostar även om det misslyckas.' },
+  { title: 'Tävla om kungens gunst', text: 'Under ♛ Kamp finns kungens uppdrag (från dygn 3), där den som levererar först tar belöningen, och två kanalholmar som ger mynt och forskning varje runda. Mynten räcker till varor på svarta marknaden, under ⚓ Handel, men varje köp höjer priserna. På en holme du håller kan du bygga en station. En holme som CPU håller tar du genom att anfalla: kasta tärningen och få ♛ seger, som finns på tre av de sex sidorna. Anfallet kostar även om det misslyckas.' },
   { title: 'Avsluta rundan', text: 'Tryck Avsluta runda (eller E). Du kan byta upp till två kort, och CPU gör sedan sitt drag. Ångra (Z) tar tillbaka din senaste handling inom rundan. Lycka till!' },
 ];
 
@@ -60,7 +59,7 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
   templateUrl: './views/duel-app.html',
   styleUrl: './styles/duel-app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '[class.scene-playing]': 'cutscene() !== null', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
+  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '[class.dice-playing]': 'dice() !== null', '[class.scene-playing]': 'cutscene() !== null', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
@@ -248,6 +247,9 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly sceneView = computed<DuelGameState>(() => {
     const { cycleStep, turnNumber } = this.shownPhase();
     const state: DuelGameState = { ...this.state(), cycleStep, turnNumber };
+    const roll = this.dice();
+    // The flag must not give the result away while the die rolls.
+    if (roll?.rolling) state.islets = state.islets.map((islet) => (islet.name === roll.before.name ? roll.before : islet));
     const run = this.replay();
     const before = this.replayBefore();
     const held = this.heldShot();
@@ -297,10 +299,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly contractStartDay = CONTRACT_START_DAY;
   readonly isletIncome = ISLET_INCOME;
   /** The battle die while it rolls and shows its result. */
-  readonly dice = signal<{ id: number; rolling: boolean; won: boolean; name: string } | null>(null);
-  private readonly diceCanvas = viewChild<ElementRef<HTMLCanvasElement>>('diceCanvas');
-  private readonly injector = inject(Injector);
-  private diceRoller?: DiceRoller;
+  readonly dice = signal<{ rolling: boolean; won: boolean; before: CanalIslet } | null>(null);
   private replayTimer?: ReturnType<typeof setTimeout>;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   private announceTimer?: ReturnType<typeof setTimeout>;
@@ -352,7 +351,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     // Untracked, or every step of the replay would count as a reason to start it over.
     effect(() => { const run = this.game.onlineReplay(); if (run) untracked(() => this.startReplay(run.before, null, run.ahead)); });
     effect(() => { const refusal = this.game.onlineRefusal(); if (refusal) untracked(() => this.explain('Det gick inte', refusal.text, 'dusk')); });
-    effect(() => { const roll = this.game.onlineDice(); if (roll) untracked(() => this.rollDice(roll.roll, roll.won, roll.name)); });
+    effect(() => { const roll = this.game.onlineDice(); if (roll) untracked(() => this.rollDice(roll.won, roll.before)); });
     effect(() => {
       const state = this.sceneView();
       const selected = this.selectedTile();
@@ -414,7 +413,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     }
   }
 
-  ngOnDestroy(): void { this.cancelDoom(); this.scene.dispose(); this.diceRoller?.dispose(); }
+  ngOnDestroy(): void { this.cancelDoom(); this.scene.dispose(); }
   chooseTile(row: number, column: number): void {
     this.phoneMenu.set(null);
     this.selectedTile.set({ row, column });
@@ -775,39 +774,30 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   }
   deliverContract(): void { if (this.game.deliverContract()) this.playTones([523, 659, 784, 1047], 0.08, 'triangle'); }
   claimIslet(index: number): void {
-    const name = this.state().islets[index]?.name ?? '';
+    const before = { ...this.state().islets[index] };
     const result = this.game.claimIslet(index);
-    if (result && result.roll !== null) this.rollDice(result.roll, result.won, name);
+    if (result && result.roll !== null) this.rollDice(result.won, before);
     else if (result) this.playTones([392, 523, 659], 0.08, 'triangle');
     this.refreshScene();
   }
-  /** Throws the 3D four-sided die. It tumbles, bounces and lands on a crown (victory) or a cross (defeat). */
-  private rollDice(_face: number, won: boolean, name: string): void {
-    this.diceRoller?.dispose();
-    this.diceRoller = undefined;
-    const id = Date.now();
-    this.dice.set({ id, rolling: true, won, name });
+  /** Throws the six-sided die on top of the board. It lands on a crown (victory) or a cross (defeat). */
+  private rollDice(won: boolean, before: CanalIslet): void {
+    const roll = { rolling: true, won, before };
+    this.dice.set(roll);
+    this.refreshScene();
     const settle = () => {
-      if (this.dice()?.id !== id) return;
-      this.dice.set({ id, rolling: false, won, name });
+      if (this.dice() !== roll) return;
+      this.dice.set({ ...roll, rolling: false });
+      this.refreshScene();
       this.playTones(won ? [392, 523, 659, 784] : [330, 262, 196], 0.09, won ? 'triangle' : 'sawtooth');
     };
-    afterNextRender({ read: () => {
-      const canvas = this.diceCanvas()?.nativeElement;
-      if (!canvas) { settle(); return; }
-      try {
-        this.diceRoller = new DiceRoller(canvas);
-        this.diceRoller.roll(won, (strength) => this.playTones([150 + strength * 120, 110], 0.03 + strength * 0.03, 'square'), settle);
-      } catch {
-        // Without WebGL the result is shown straight away.
-        settle();
-      }
-    } }, { injector: this.injector });
+    const bounce = (strength: number) => this.playTones([150 + strength * 120, 110], 0.03 + strength * 0.03, 'square');
+    // Without 3D the result is shown straight away.
+    if (!this.scene.throwDie(won, { bounce, done: settle }, this.reducedMotion())) settle();
   }
   closeDice(): void {
     if (this.dice()?.rolling) return;
-    this.diceRoller?.dispose();
-    this.diceRoller = undefined;
+    this.scene.dropDie();
     this.dice.set(null);
   }
   // Stations on the islets
@@ -1309,6 +1299,7 @@ export class DuelApp implements AfterViewInit, OnDestroy {
 
   onKeydown(event: KeyboardEvent): void {
     if (this.cutscene() !== null) return;
+    if (this.dice()) { if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); this.closeDice(); } return; }
     if (this.laserScene()) { if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); this.skipLaserScene(); } return; }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
