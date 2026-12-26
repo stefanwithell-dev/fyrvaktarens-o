@@ -240,7 +240,7 @@
         <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
         @if (fyr.gone) {<p>Blixten har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }}. {{ fyr.gone === 1 ? 'Det' : 'De' }} går inte att laga.</p>}
         @let risk = riskOf(selectedTileData.owner!);
-        @if (risk) {<p>⚡ Höga torn på ön ger {{ risk }} % risk att blixten tar ett hjärta varje gryning från dygn 6.</p>}
+        @if (risk) {<p>⚡ {{ risk }} % risk att blixten tar ett hjärta {{ state().turnNumber < 5 ? 'i gryningen dygn 6' : 'i nästa gryning' }}. Höga torn ökar risken, och den växer varje dygn.</p>}
         @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most - fyr.gone) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>

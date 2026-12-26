@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, DOOM_DAY, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, DOOM_DAY, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, boltChance, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -673,16 +673,16 @@ export class DuelRules {
     return [...seats].sort((a, b) => worth(b) - worth(a))[0];
   }
 
-  /** The risk that lightning takes a heart from the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts, and the last heart is never taken. */
-  boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
+  /** The risk that lightning takes a heart from the owner's lighthouse at a dawn, by default the next. The height of its island and the dygn count, and the last heart is never taken. */
+  boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state(), dawn = state.turnNumber + 1): number {
     if (this.lighthouseHealth(owner, state).hearts <= 1) return 0;
-    return towerRisk(state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0));
+    return boltChance(state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0), dawn);
   }
 
   /** Lightning at dawn: each island is struck, or not, by its own risk, and loses a heart that cannot be mended. */
   private lightningDawn(state: DuelGameState): string {
     if (state.turnNumber < DOOM_DAY) return '';
-    const struck = this.standing(state).filter((seat) => this.random() < this.boltRisk(seat, state));
+    const struck = this.standing(state).filter((seat) => this.random() < this.boltRisk(seat, state, state.turnNumber));
     if (!struck.length) return '';
     const hits = struck.map((seat): DoomHit => {
       const tile = this.lighthouseOf(state, seat)!;

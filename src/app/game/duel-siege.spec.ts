@@ -172,15 +172,19 @@ describe('knocking out a lighthouse', () => {
     dawn(DOOM_DAY - 1, 0, { player: 6 });
     expect(game.state().doom).toBeUndefined();
     dawn(DOOM_DAY, 0.29, { player: 5 });
-    expect(game.boltRisk('player')).toBeCloseTo(0.3);
+    expect(game.boltRisk('player')).toBeCloseTo(0.4);
     expect(game.lighthouseHealth('player')).toMatchObject({ hearts: lighthouseHearts(5) - 1, gone: 1 });
     expect(game.state().doom).toMatchObject({ turn: DOOM_DAY, hits: [{ seat: 'player', loss: 1 }] });
-    // An island with nothing tall is never struck, however late it is.
+    // An island with nothing tall is safe the first time. Then the risk grows by a tenth every dygn, for everyone.
     setUp(2);
-    dawn(DOOM_DAY + 9, 0.31, { player: 5 });
-    dawn(DOOM_DAY + 10, 0, {});
-    expect(game.boltRisk('cpu')).toBe(0);
+    dawn(DOOM_DAY, 0, {});
     expect(game.state().doom).toBeUndefined();
+    dawn(DOOM_DAY + 2, 0.21, {});
+    expect(game.state().doom).toBeUndefined();
+    dawn(DOOM_DAY + 2, 0.19, {});
+    expect(game.state().doom!.hits.map((hit) => hit.seat)).toEqual(['player', 'cpu']);
+    dawn(DOOM_DAY + 20, 0.99, { player: 6 });
+    expect(game.boltRisk('player')).toBe(1);
   });
 
   it('never takes the last heart of a lighthouse', () => {
