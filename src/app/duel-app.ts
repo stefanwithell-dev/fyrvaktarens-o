@@ -4,7 +4,7 @@ import { RESOURCES } from './game/game-data';
 import { DuelGameService } from './game/duel-game.service';
 import { BLACK_MARKET, BREAD_UPKEEP, CONTRACT_START_DAY, DIFFICULTIES, DUEL_BUILDINGS, DUEL_GOALS, DUEL_TECHS, ISLET_INCOME, ISLET_STATIONS, NET_COST, RESEARCH_ACTS, STORM_START_DAY, TECH_CHAIN, WEAPON_COSTS, buildingForm, DOOM_DAY, DUEL_CYCLE_LABELS, MEND_COST, doomRounds, isDoomNight } from './game/duel-data';
 import { DuelPhase, replayPhases } from './game/replay-phase';
-import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct } from './game/duel.models';
+import { AttackShot, BoardSpot, DoomHit, DuelCpuId, DuelDifficulty, DuelGameState, DuelPlayerId, DuelRequirement, DuelTechKey, DuelTile, DuelWeapon, IsletStation, ResearchAct, Verdict, VerdictRow } from './game/duel.models';
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
@@ -1018,9 +1018,25 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   mendBlocker(): string { return this.game.mendBlocker('player', this.state()); }
   /** How the match ended, in one line. */
   finaleText(): string {
-    const { winner } = this.state();
+    const { winner, verdict } = this.state();
     if (!winner) return '';
+    if (verdict) return this.verdictText(verdict);
     return winner === 'player' ? 'Din fyr är den enda som lyser över skärgården.' : `Din fyr har fallit. ${this.game.seatName(winner)} härskar över skärgården.`;
+  }
+  /** Why the winner won when the match ran out of rounds. */
+  private verdictText({ rounds, by, standings }: Verdict): string {
+    const [first, second] = standings;
+    const name = (row: VerdictRow) => this.game.seatName(row.seat);
+    const hearts = (count: number) => `${count} ${count === 1 ? 'hjärta' : 'hjärtan'}`;
+    const intro = `Runda ${rounds} var den sista. Då vinner den som har flest hjärtan kvar.`;
+    if (by === 'hearts') return `${intro} ${name(first)} hade ${hearts(first.hearts)} och ${second.seat === 'player' ? 'du' : name(second)} ${second.hearts}.`;
+    const tied = standings.filter((row) => row.hearts === first.hearts);
+    // "du" goes first, so the sentence starts with a capital letter whoever is in it.
+    const names = tied.map(name).sort((a, b) => Number(b === 'Du') - Number(a === 'Du'));
+    const equal = `${intro} ${names.slice(0, -1).join(', ')} och ${names.at(-1)} hade lika många, ${first.hearts} var.`;
+    if (by === 'level') return `${equal} Då avgör högsta fyren: ${name(first)} vann med nivå ${first.level} mot ${second.level}.`;
+    if (by === 'buildings') return `${equal} Fyrarna var också lika höga. Då avgör flest hela byggnader: ${name(first)} vann med ${first.buildings} mot ${second.buildings}.`;
+    return `${equal} Fyrarna var lika höga och de hela byggnaderna lika många. Då vinner den som spelar senast i rundan, för den som börjar har en fördel: ${name(first)} vann.`;
   }
   /** What damaged a building, and what would have stopped it. */
   damageStory(building: BuildingInstance): string {

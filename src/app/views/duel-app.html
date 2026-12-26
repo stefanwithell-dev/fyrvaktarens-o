@@ -429,6 +429,14 @@
     <span class="kicker">Expeditionen avslutad</span>
     <h2 id="finale-title">{{ state().winner === 'player' ? 'Seger!' : 'Förlust' }}</h2>
     <p>{{ finaleText() }}</p>
+    @if (state().verdict; as verdict) {<ol class="verdict">
+      @for (row of verdict.standings; track row.seat; let first = $first) {<li [class.first]="first">
+        <span class="verdict-name">{{ game.seatName(row.seat) }}@if (first) {<small>Vinnare</small>}</span>
+        @if (row.most) {<app-hearts class="hearts" [health]="row" />
+          @if (verdict.by !== 'hearts') {<span class="verdict-more">Fyrnivå {{ row.level }}@if (verdict.by !== 'level') { · {{ row.buildings }} hela byggnader}</span>}
+        } @else {<span class="hearts">utslagen</span>}
+      </li>}
+    </ol>}
     <p class="kicker">{{ state().turnNumber }} dygn · nivå {{ difficulties[state().difficulty].label }} · {{ player.shipsFulfilled }} leveranser</p>
     <div class="dialog-actions"><button class="btn btn-ghost" type="button" (click)="openTitle(); newMatchSeats.set(state().seats.length); titleStage.set('difficulty')">Byt nivå</button><button class="btn btn-gold" type="button" (click)="newMatch()">Spela igen</button></div>
   </section>

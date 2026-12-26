@@ -122,6 +122,27 @@ export interface DoomHit extends BoardSpot {
   loss: number;
 }
 
+/** Where one seat stood when the match stopped at the last round. */
+export interface VerdictRow {
+  seat: DuelPlayerId;
+  hearts: number;
+  most: number;
+  gone: number;
+  /** Lighthouse level. */
+  level: number;
+  /** Buildings that are not damaged. */
+  buildings: number;
+}
+
+/** How a match that ran out of rounds was decided. */
+export interface Verdict {
+  rounds: number;
+  /** The first thing that told the winner and the runner-up apart. 'order' means they were equal in everything. */
+  by: 'hearts' | 'level' | 'buildings' | 'order';
+  /** Every seat, best first. Seats without a lighthouse have most 0. */
+  standings: VerdictRow[];
+}
+
 export interface DuelGameState {
   /** The latest lightning at dawn, so it can be shown. */
   doom?: { turn: number; hits: DoomHit[] };
@@ -129,6 +150,8 @@ export interface DuelGameState {
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';
   winner: DuelPlayerId | null;
+  /** Set when the match stopped at the last round instead of with one lighthouse left. */
+  verdict?: Verdict;
   difficulty: DuelDifficulty;
   /** Which board the match is played on. Saves from before the round island have none (a duel). */
   layout?: DuelLayout;

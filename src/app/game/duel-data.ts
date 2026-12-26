@@ -238,9 +238,9 @@ export const marketPrice = (key: ResourceKey, bought: number): number =>
 
 /** What one shot or one bomb ship costs, on top of an action. */
 export const WEAPON_COSTS: Record<DuelWeapon, ResourceAmounts> = {
-  laser: { science: 25, iron: 4 },
+  laser: { science: 25, tools: 4 },
   bomb: { science: 20, tools: 4 },
-  fog: { glass: 10, steel: 5 },
+  fog: { glass: 10, chemicals: 6 },
 };
 /** Dygn from one fog over a lighthouse to the next: every other night is clear, so no laser is shut out for good. */
 export const FOG_EVERY = 2;

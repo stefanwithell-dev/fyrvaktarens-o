@@ -1,3 +1,4 @@
+import { DuelRules } from './duel-rules';
 import { duelEngine, OnlineDuel } from './duel-engine';
 
 function playOut(game: OnlineDuel, people: number[], maxRounds = 200): number {
@@ -76,5 +77,52 @@ describe('duelEngine (online)', () => {
     const game = duelEngine.create(2, 12, [0, 1]);
     playOut(game, [0, 1]);
     expect(duelEngine.winner(game)).not.toBeNull();
+  });
+
+  describe('when the rounds run out', () => {
+    const lighthouse = (game: OnlineDuel, seat: string) => game.duel.grid.flat().find((tile) => tile.owner === seat && tile.building?.type === 'lighthouse')!.building!;
+    const settled = (change: (game: OnlineDuel) => void, seats = 3) => {
+      const game = duelEngine.create(seats, 5, [0, 1]);
+      change(game);
+      duelEngine.settle(game, 110);
+      expect(game.duel.phase).toBe('ended');
+      return { by: game.duel.verdict?.by, winner: game.duel.winner, order: game.duel.verdict?.standings.map((row) => row.seat) };
+    };
+
+    it('gives the match to the seat with the most hearts, even over a higher lighthouse', () => {
+      expect(settled((game) => {
+        for (const seat of ['player', 'cpu', 'cpu2']) lighthouse(game, seat).level = 5;
+        lighthouse(game, 'player').wounds = 2;
+        lighthouse(game, 'cpu').wounds = 1;
+        Object.assign(lighthouse(game, 'cpu2'), { level: 6, wounds: 4 });
+      })).toEqual({ by: 'hearts', winner: 'cpu', order: ['cpu', 'player', 'cpu2'] });
+    });
+
+    it('lets the higher lighthouse decide between equal hearts', () => {
+      const result = settled((game) => {
+        for (const seat of ['player', 'cpu', 'cpu2']) lighthouse(game, seat).level = 5;
+        const { hearts, most } = new DuelRules({ storage: null, state: game.duel }).lighthouseHealth('player', game.duel);
+        expect(hearts).toBe(most);
+        lighthouse(game, 'player').level = 6;
+        const more = new DuelRules({ storage: null, state: game.duel }).lighthouseHealth('player', game.duel).hearts;
+        lighthouse(game, 'player').wounds = more - hearts;
+      });
+      expect(result).toMatchObject({ by: 'level', winner: 'player' });
+    });
+
+    it('then counts whole buildings, and at last favours the later turn', () => {
+      expect(settled(() => undefined)).toEqual({ by: 'order', winner: 'cpu2', order: ['cpu2', 'cpu', 'player'] });
+      expect(settled((game) => {
+        for (const seat of ['cpu', 'cpu2'] as const) game.duel.grid.flat().find((tile) => tile.owner === seat && tile.building && tile.building.type !== 'lighthouse')!.building!.damaged = true;
+      })).toMatchObject({ by: 'buildings', winner: 'player' });
+    });
+
+    it('leaves a match that already has a winner alone', () => {
+      const game = duelEngine.create(2, 5, [0, 1]);
+      game.duel.winner = 'player';
+      duelEngine.settle(game, 110);
+      expect(game.duel).toMatchObject({ winner: 'player' });
+      expect(game.duel.verdict).toBeUndefined();
+    });
   });
 });

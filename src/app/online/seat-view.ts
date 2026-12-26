@@ -39,6 +39,7 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.seats = server.seats.map((id) => seat(id)!).sort((a, b) => LOCAL_SEATS.indexOf(a) - LOCAL_SEATS.indexOf(b));
   local.humans = (server.humans ?? []).map((id) => seat(id)!);
   local.winner = seat(server.winner);
+  if (server.verdict) local.verdict = { ...server.verdict, standings: server.verdict.standings.map((row) => ({ ...row, seat: seat(row.seat)! })) };
   local.players = Object.fromEntries(Object.entries(server.players).map(([id, player]) => [seat(id as DuelPlayerId), player])) as DuelGameState['players'];
   for (const player of Object.values(local.players)) {
     if (player.bombShip) player.bombShip = { ...player.bombShip, column: column(player.bombShip.column), target: seat(player.bombShip.target)! };
