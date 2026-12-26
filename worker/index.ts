@@ -1,5 +1,6 @@
 import type { Env } from './env';
-import { json, ROOM_CODE } from './util';
+import { ROOM_CODE } from '../src/app/online/room-core';
+import { json } from './util';
 export { Lobby } from './lobby';
 export { GameRoom } from './room';
 

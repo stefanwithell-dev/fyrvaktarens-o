@@ -1,20 +1,30 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env';
 import { allowRate, LIMITS, utcDay } from './limits';
-import { cleanId, cleanName, json, newRoomCode } from './util';
+import { cleanId, cleanName, newRoomCode, ROOM_CODE } from '../src/app/online/room-core';
+import { json } from './util';
 
 /** What the lobby remembers about one connection. It lives on the socket, not in storage. */
-interface Visitor { id: string | null; name: string; room: string | null; invites: number[]; messages: number[] }
+interface Visitor { id: string | null; name: string; room: string | null; hosting: string | null; invites: number[]; messages: number[] }
 
 type LobbyMessage =
   | { t: 'hello'; id: string; name: string }
   | { t: 'invite'; to: string; code: string }
   | { t: 'decline'; to: string; code: string }
   | { t: 'create-room'; seats: number; engine?: string }
-  | { t: 'status'; room: string | null };
+  | { t: 'status'; room: string | null }
+  /** This phone's browser runs the match with this code, or null when it no longer does. */
+  | { t: 'host'; code: string | null }
+  /** Helps two phones find each other. Goes to whoever hosts the code, or to one person. */
+  | { t: 'signal'; code: string; to?: string; data: unknown };
+
+/** Two connection descriptions fit many times over. */
+const MAX_MESSAGE = 32_000;
 
 /**
- * One lobby for the whole app: who is online, invites, and the daily cap on new matches.
+ * One lobby for the whole app: who is online, invites, and the daily cap on matches the server
+ * runs. Matches that run in the host's browser only pass through here while the phones find each
+ * other, which stores nothing, so they have no cap.
  * Sockets hibernate, so an idle lobby costs nothing. Pings get an automatic "pong" that
  * does not wake the object.
  */
@@ -33,7 +43,7 @@ export class Lobby extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length >= LIMITS.lobbySockets) return json({ error: 'Lobbyn är full just nu.' }, 503);
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment({ id: null, name: '', room: null, invites: [], messages: [] } satisfies Visitor);
+    pair[1].serializeAttachment({ id: null, name: '', room: null, hosting: null, invites: [], messages: [] } satisfies Visitor);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -41,8 +51,9 @@ export class Lobby extends DurableObject<Env> {
     const me = ws.deserializeAttachment() as Visitor;
     if (!allowRate(me.messages, LIMITS.messagesPer10s, 10_000)) { ws.close(4008, 'För många meddelanden.'); return; }
     ws.serializeAttachment(me);
+    if (raw instanceof ArrayBuffer || raw.length > MAX_MESSAGE) return;
     let message: LobbyMessage;
-    try { message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
+    try { message = JSON.parse(raw); } catch { return; }
 
     if (message.t === 'hello') {
       const id = cleanId(message.id);
@@ -70,6 +81,29 @@ export class Lobby extends DurableObject<Env> {
         }
         ws.serializeAttachment(me);
         for (const other of this.sockets(message.to)) this.send(other, { t: message.t, from: { id: me.id, name: me.name }, code: String(message.code).slice(0, 4) });
+        return;
+      }
+      case 'host': {
+        const code = String(message.code ?? '');
+        const taken = this.hosts(code).filter((other) => other !== ws);
+        if (code && (!ROOM_CODE.test(code) || taken.some((other) => (other.deserializeAttachment() as Visitor).id !== me.id))) {
+          this.send(ws, { t: 'host-refused', code });
+          return;
+        }
+        // The same person opened the match in a newer tab, which takes over.
+        for (const old of taken) {
+          old.serializeAttachment({ ...(old.deserializeAttachment() as Visitor), hosting: null });
+          this.send(old, { t: 'host-replaced', code });
+        }
+        me.hosting = code || null;
+        ws.serializeAttachment(me);
+        return;
+      }
+      case 'signal': {
+        const code = String(message.code).slice(0, 4);
+        const target = (message.to ? this.sockets(message.to) : this.hosts(code)).at(-1);
+        if (target) this.send(target, { t: 'signal', from: { id: me.id, name: me.name }, code, data: message.data });
+        else if (!message.to) this.send(ws, { t: 'no-host', code });
         return;
       }
       case 'create-room': {
@@ -112,6 +146,10 @@ export class Lobby extends DurableObject<Env> {
       return { t: 'room-created', code };
     }
     return { t: 'room-refused', text: 'Kunde inte skapa partiet. Försök igen.' };
+  }
+
+  private hosts(code: string): WebSocket[] {
+    return code ? this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Visitor).hosting === code) : [];
   }
 
   private sockets(id: string): WebSocket[] {

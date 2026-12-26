@@ -139,19 +139,26 @@ export class OnlineSocket {
   private status(status: OnlineStatus): void { this.options.onStatus?.(status); }
 }
 
+/** What online.json allows right now. */
+export interface OnlineFlags {
+  enabled: boolean;
+  /** Matches run in the host's browser when they can. False sends every match to the server. */
+  direct: boolean;
+}
+
 /**
  * Reads the free kill switch. online.json is a static file, so reading it costs nothing.
  * With "enabled": false no phone makes a single request to the server, except with `?online=1`
  * while "testing" is true. Setting both false stops everything.
  */
-export async function onlineEnabled(fetcher: typeof fetch = fetch, testing = false): Promise<boolean> {
+export async function onlineFlags(fetcher: typeof fetch = fetch, testing = false): Promise<OnlineFlags> {
   try {
     const response = await fetcher('/online.json', { cache: 'no-store' });
-    if (!response.ok) return false;
-    const flags = await response.json() as { enabled?: unknown; testing?: unknown };
+    if (!response.ok) return { enabled: false, direct: false };
+    const flags = await response.json() as { enabled?: unknown; testing?: unknown; direct?: unknown };
     // "testing" lets `?online=1` in the address in while it is closed to everyone else.
-    return flags.enabled === true || (testing && flags.testing === true);
+    return { enabled: flags.enabled === true || (testing && flags.testing === true), direct: flags.direct === true };
   } catch {
-    return false;
+    return { enabled: false, direct: false };
   }
 }

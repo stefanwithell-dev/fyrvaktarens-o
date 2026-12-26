@@ -1,4 +1,4 @@
-import { MAX_ROUNDS } from '../src/app/game/duel-data';
+import { ROOM_LIMITS } from '../src/app/online/room-core';
 
 /**
  * Every cap that keeps online play inside the Cloudflare free tier.
@@ -12,16 +12,7 @@ export const LIMITS = {
   lobbySockets: 50,
   /** Invites one person may send per minute. */
   invitesPerMinute: 4,
-  /** A match stops after this many rounds, whatever happens. The seat with the most hearts wins then. */
-  maxRounds: MAX_ROUNDS,
-  /** Moves one seat may make in one turn. */
-  movesPerTurn: 20,
-  /** Seconds a person has for one turn before the computer plays the rest of it. */
-  turnSeconds: 90,
-  /** Seconds a dropped person keeps their turn before the computer takes it. */
-  dropSeconds: 60,
-  /** A match is closed this long after it was created. The seat with the most hearts wins then too. */
-  maxMatchMs: 3 * 60 * 60 * 1000,
+  ...ROOM_LIMITS,
   /** A finished match is deleted this long after it ended. */
   keepEndedMs: 24 * 60 * 60 * 1000,
   /** Messages one socket may send per 10 seconds before it is closed. */
