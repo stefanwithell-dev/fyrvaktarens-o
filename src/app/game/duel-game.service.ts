@@ -30,6 +30,8 @@ export class DuelGameService extends DuelRules {
   readonly onlineReplay = signal<{ id: number; before: DuelTile[][]; ahead: DuelPlayerId[] } | null>(null);
   /** An attack on an islet that the server rolled for. */
   readonly onlineDice = signal<{ id: number; roll: number; won: boolean; name: string } | null>(null);
+  /** Goes up each time an online match takes over the screen, or gives it back to the match on the phone. */
+  readonly matchSwaps = signal(0);
   private boardAtDone: DuelTile[][] | null = null;
   private awaitingMove = false;
   private pendingIslet: { index: number; name: string } | null = null;
@@ -63,6 +65,7 @@ export class DuelGameService extends DuelRules {
     if (!this.link) return;
     this.link = null;
     this.state.set(this.reloadSaved());
+    this.matchSwaps.update((count) => count + 1);
     this.status.set('Tillbaka på din egen ö.');
   }
 
@@ -92,6 +95,8 @@ export class DuelGameService extends DuelRules {
     }
     const before = this.boardAtDone;
     const turnChanged = this.myTurn !== myTurn;
+    // The first board of this online match.
+    if (this.myTurn === null) this.matchSwaps.update((count) => count + 1);
     this.myTurn = myTurn;
     if (myTurn && before) {
       this.boardAtDone = null;

@@ -330,6 +330,14 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   });
 
   constructor() {
+    // First, so that nothing else looks for a tile of the old match on the new board, which may be smaller.
+    let swaps = this.game.matchSwaps();
+    effect(() => {
+      const now = this.game.matchSwaps();
+      if (now === swaps) return;
+      swaps = now;
+      untracked(() => this.showOtherMatch());
+    });
     effect(() => {
       const visible = this.lightVisible();
       this.state();
@@ -1339,6 +1347,28 @@ export class DuelApp implements AfterViewInit, OnDestroy {
     this.selectedCardIndex.set(null);
     this.showDiscardDialog.set(false);
     this.discardSelection.set([]);
+    this.refreshScene();
+  }
+
+  /** An online match took over the screen, or gave it back: lets go of everything that belongs to the old board. */
+  private showOtherMatch(): void {
+    this.scene.dropLaserScene();
+    for (const timer of [this.replayTimer, this.impactTimer, this.heldTimer, this.announceTimer]) clearTimeout(timer);
+    this.releasePhase();
+    this.cancelDoom();
+    this.replay.set(null);
+    this.replayBefore.set(null);
+    this.heldShot.set(null);
+    this.endingShot.set(false);
+    this.cpuPing.set(null);
+    this.previous = undefined;
+    this.aiming.set(null);
+    this.aimTarget.set(null);
+    this.selectedCardIndex.set(null);
+    this.showDiscardDialog.set(false);
+    this.discardSelection.set([]);
+    this.tileSheetOpen.set(false);
+    this.selectedTile.set(this.game.homeTile());
     this.refreshScene();
   }
 
