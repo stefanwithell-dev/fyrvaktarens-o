@@ -15,6 +15,8 @@ export interface BattleShot {
   hits: THREE.Vector3[];
   /** The rest of an island whose lighthouse fell. */
   razed?: THREE.Vector3[];
+  /** Buildings a fallen bridge cut off, in the colour of the seat that got them. */
+  handed?: { at: THREE.Vector3; color: number }[];
   /** The ship's way over the water, from its harbour to the target. */
   route: THREE.Vector3[];
   color: number;
@@ -109,20 +111,23 @@ export class BattleEffects {
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
     if (shot.kind === 'fog') return this.playFlask(shot, pace, calm);
     const impact = shot.kind === 'laser' ? this.playLaser(shot, pace, calm) : this.playLanding(shot, pace, calm);
-    this.raze(shot, impact, calm);
+    this.spread(shot, impact, calm);
     return impact;
   }
 
   /** What a beam does once it is there, for a beam drawn elsewhere. Returns the milliseconds until the board should show the damage. */
   strike(shot: BattleShot): number {
     const impact = this.landBeam(shot, 0, 1, false);
-    this.raze(shot, impact, false);
+    this.spread(shot, impact, false);
     return impact;
   }
 
-  private raze(shot: BattleShot, impact: number, calm: boolean): void {
+  /** What a hit does away from its target. */
+  private spread(shot: BattleShot, impact: number, calm: boolean): void {
     // A fallen lighthouse takes its island with it. A few blasts are enough to see it, and a phone can draw them.
     (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
+    // Buildings that change hands light up one after the other, out from the bridge.
+    (shot.handed ?? []).forEach(({ at, color }, index) => this.ring(at, impact + (calm ? 0 : 260 + index * 140), color, 1));
   }
 
   /**

@@ -113,6 +113,99 @@ describe('weapons and defences', () => {
     expect(at(2, 9)?.net).toBe(0);
   });
 
+  it('lets bombs reach every building by the water, whatever land it stands on', () => {
+    put(1, 9, 'woodcutter', 'cpu');
+    put(4, 6, 'woodcutter', 'cpu');
+    change((state) => { for (const [row, column] of [[1, 9], [4, 6]]) state.grid[row][column].terrain = 'forest'; });
+    expect(game.targetBlocker('bomb', 1, 9)).toBe('');
+    expect(game.targetBlocker('bomb', 4, 6)).toBe('');
+    expect(game.targetBlocker('bomb', 2, 8)).toContain('intill vatten');
+  });
+
+  describe('a bridge that is blown up', () => {
+    const owner = (row: number, column: number) => game.state().grid[row][column].owner;
+    const bridge = (row: number, column: number, seat: DuelPlayerId) => change((state) => {
+      Object.assign(state.grid[row][column], { owner: seat, building: { type: 'bridge', level: 1 } });
+      Object.assign(state.grid[row][column + 1], { owner: seat, building: { type: 'bridge', level: 1, bridgeTail: true } });
+    });
+    const blowUp = (row: number, column: number) => {
+      change((state) => { state.grid[row][column].building!.damaged = true; state.players.player.laserAt = undefined; });
+      return game.fireLaser(row, column);
+    };
+
+    beforeEach(() => {
+      put(4, 6, 'woodcutter', 'cpu');
+      bridge(4, 4, 'cpu');
+      put(4, 3, 'quarry', 'cpu');
+      put(3, 3, 'smithy', 'cpu', 2);
+      put(9, 3, 'windmill', 'cpu');
+    });
+
+    it('gives the chain behind it to the keeper of the island, and nothing else', () => {
+      expect(game.bridgeStakes(4, 5)).toEqual([{ row: 4, column: 3, to: 'player' }, { row: 3, column: 3, to: 'player' }]);
+      expect(blowUp(4, 4)).toBe(true);
+      expect([at(4, 4), at(4, 5)]).toEqual([null, null]);
+      expect([owner(4, 3), owner(3, 3), owner(4, 6), owner(9, 3)]).toEqual(['player', 'player', 'cpu', 'cpu']);
+      expect(at(3, 3)).toMatchObject({ type: 'smithy', level: 2 });
+      expect(game.status()).toContain('2 byggnader på andra sidan bron tillföll dig.');
+      const shot = game.state().lastShot!;
+      expect(shot.handed).toHaveLength(2);
+      const local = toLocalState(game.state(), seatMap(['player', 'cpu'], 1, 'duel'), ['Ada', 'Bo']);
+      expect(local.lastShot?.handed?.[0]).toEqual({ row: 4, column: 6, to: 'cpu' });
+    });
+
+    it('changes nothing on the first hit, or when another bridge still holds the chain', () => {
+      expect(game.fireLaser(4, 4)).toBe(true);
+      expect(owner(4, 3)).toBe('cpu');
+      bridge(3, 4, 'cpu');
+      expect(game.bridgeStakes(4, 4)).toEqual([]);
+      expect(blowUp(4, 4)).toBe(true);
+      expect([owner(4, 3), owner(3, 3)]).toEqual(['cpu', 'cpu']);
+    });
+
+    it('works for a bomb too, and against the player', () => {
+      put(5, 9, 'harbor', 'cpu');
+      put(6, 3, 'woodcutter', 'player');
+      bridge(6, 4, 'player');
+      put(6, 6, 'quarry', 'player');
+      change((state) => {
+        state.humans = ['player', 'cpu'];
+        state.grid[6][4].building!.damaged = true;
+        state.players.cpu.bombShip = { row: 6, column: 4, target: 'player', launchedAt: 0 };
+      });
+      game.endSeatTurn('player', 'done');
+      expect([owner(6, 6), owner(6, 3)]).toEqual(['cpu', 'player']);
+      expect(game.state().cpuLog.at(-1)).toContain('1 byggnad på andra sidan bron tillföll {cpu}.');
+    });
+
+    it('shares a chain over several islands on the round island', () => {
+      game.startNewMatch('normal', 4);
+      const { grid } = game.state();
+      const homes = ['cpu', 'cpu2', 'cpu3'] as DuelPlayerId[];
+      // The player's bridges: from home to a first island, and from there on to a second one.
+      const rules = game as unknown as { spans(state: DuelGameState): { tiles: { row: number; column: number }[]; ends: DuelPlayerId[] }[] };
+      const spans = rules.spans(game.state());
+      const [first] = spans.filter((span) => span.ends.includes('player'));
+      const near = first.ends.find((seat) => seat !== 'player')!;
+      const second = spans.find((span) => span.ends.includes(near) && !span.ends.includes('player'))!;
+      const far = second.ends.find((seat) => seat !== near)!;
+      expect(homes).toContain(far);
+      for (const span of [first, second]) span.tiles.forEach((spot, index) => change((state) => {
+        Object.assign(state.grid[spot.row][spot.column], { owner: 'player', building: { type: 'bridge', level: 1, ...(index ? { bridgeTail: true } : {}) } });
+      }));
+      for (const tile of grid.flat()) if (tile.home === near && !tile.building) put(tile.row, tile.column, 'woodcutter', 'player');
+      const beyond = second.tiles.flatMap((spot) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dr, dc]) => grid[spot.row + dr]?.[spot.column + dc])).find((tile) => tile?.home === far)!;
+      put(beyond.row, beyond.column, 'quarry', 'player');
+      const stakes = game.bridgeStakes(first.tiles[0].row, first.tiles[0].column);
+      expect(stakes).toContainEqual({ row: beyond.row, column: beyond.column, to: far });
+      expect(stakes).toContainEqual({ ...second.tiles[0], to: near });
+      expect(stakes.filter(({ to }) => to === far)).toHaveLength(1);
+      // Nobody is left to take over an island whose lighthouse has fallen.
+      change((state) => { state.players[near]!.out = true; });
+      expect(game.bridgeStakes(first.tiles[0].row, first.tiles[0].column)).toEqual([{ row: beyond.row, column: beyond.column, to: far }]);
+    });
+  });
+
   it('caps the attacks one seat takes in a round', () => {
     expect(game.fireLaser(2, 8)).toBe(true);
     change((state) => { state.players.cpu.hits!.count = 2; state.players.player.laserAt = undefined; });
