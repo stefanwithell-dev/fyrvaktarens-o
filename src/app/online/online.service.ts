@@ -72,6 +72,8 @@ export class OnlineService {
   readonly invites = signal<OnlineInvite[]>([]);
   readonly room = signal<RoomInfo | null>(null);
   readonly notice = signal('');
+  /** On the way into a match, which can take some seconds when it has to move to the server. */
+  readonly joining = signal(false);
   readonly playerId: string;
   /** Others online, without you. */
   readonly others = computed(() => this.players().filter((player) => player.id !== this.playerId));
@@ -89,8 +91,8 @@ export class OnlineService {
   private direct = false;
   /** A code this phone could not reach directly. It waits for the host to move the match to the server. */
   private blocked: string | null = null;
-  /** The match is on its way from this browser to the server: who comes along, and which seats are for people. */
-  private moving: { host: DirectHost; guests: Set<string>; open: number[] } | null = null;
+  /** The match is on its way from this browser to the server: who comes along, and which seats the host gave to computers. */
+  private moving: { host: DirectHost; guests: Set<string>; computers: number[] } | null = null;
   private awake: WakeLockSentinel | null = null;
   private lobbyTimer?: ReturnType<typeof setTimeout>;
   private map: SeatMap | null = null;
@@ -195,7 +197,8 @@ export class OnlineService {
     this.leaveRoom();
     this.notice.set('');
     this.invites.update((list) => list.filter((invite) => invite.code !== code));
-    if (this.direct && this.lobbyStatus() === 'open') this.joinDirect(code, false);
+    this.joining.set(true);
+    if (this.direct) this.joinDirect(code, false);
     else this.joinServer(code);
   }
 
@@ -207,6 +210,7 @@ export class OnlineService {
       onStatus: (status) => {
         if (status !== 'stopped') return;
         this.resuming = false;
+        this.joining.set(false);
         if (!this.room()) {
           this.forgetRoom();
           if (!quiet) this.notice.set('Kunde inte gå med. Kontrollera koden, eller så är partiet fullt.');
@@ -246,6 +250,7 @@ export class OnlineService {
         setTimeout(() => {
           if (this.blocked !== code) return;
           this.blocked = null;
+          this.joining.set(false);
           this.notice.set('Värden svarar inte. Be värden öppna spelet, och försök igen.');
         }, MOVE_WAIT_MS);
       },
@@ -256,7 +261,7 @@ export class OnlineService {
       },
     });
     this.guest = guest;
-    if (returning) void this.open();
+    void this.open();
     guest.connect();
   }
 
@@ -294,9 +299,11 @@ export class OnlineService {
       if (!ROOM_CODE.test(data.code)) return;
       this.leaveRoom();
       this.notice.set('');
+      this.joining.set(true);
       this.joinServer(data.code);
     } else if (data?.k === 'refused' && this.blocked === code) {
       this.blocked = null;
+      this.joining.set(false);
       this.notice.set(data.text);
     } else {
       this.guest?.signalled(data);
@@ -310,8 +317,8 @@ export class OnlineService {
     if (!host || host.code !== code) return;
     if (host.phase !== 'lobby') { this.signalTo(guestId, code, { k: 'refused', n: 0, text: 'Partiet har redan börjat.' }); return; }
     const people = host.seats.slice(1).flatMap((seat) => (seat.kind === 'human' && seat.playerId ? [seat.playerId] : []));
-    const open = host.seats.flatMap((seat, index) => (seat.kind === 'open' || seat.kind === 'human' ? [index] : []));
-    this.moving = { host, guests: new Set([guestId, ...people]), open };
+    const computers = host.seats.flatMap((seat, index) => (seat.kind === 'cpu' ? [index] : []));
+    this.moving = { host, guests: new Set([guestId, ...people]), computers };
     this.notice.set('En spelare når inte din telefon direkt. Partiet flyttas till servern…');
     this.lobby?.send({ t: 'create-room', seats: host.seats.length });
   }
@@ -325,11 +332,11 @@ export class OnlineService {
     for (const id of guests) if (!seated.has(id)) this.signalTo(id, host.code, { k: 'refused', n: 0, text: `Det gick inte att ansluta direkt. ${text}` });
   }
 
-  /** The host sits in the new room: open the same seats there and bring everyone over. */
+  /** The host sits in the new room: set the same seats there and bring everyone over. */
   private finishMove(): void {
-    const { host, guests, open } = this.moving!;
+    const { host, guests, computers } = this.moving!;
     this.moving = null;
-    for (const index of open) this.setSeat(index, 'open');
+    for (const index of computers) this.setSeat(index, 'cpu');
     for (const id of guests) this.signalTo(id, host.code, { k: 'moved', code: this.room()!.code });
     this.notice.set('');
     setTimeout(() => host.detach(), MOVE_MS);
@@ -360,6 +367,7 @@ export class OnlineService {
     void this.awake?.release();
     this.hosting.set(false);
     this.hostLost.set(false);
+    this.joining.set(false);
     this.room.set(null);
     this.forgetRoom();
     this.map = null;
@@ -453,6 +461,7 @@ export class OnlineService {
       this.resuming = false;
       if (info.phase === 'ended') { this.leaveRoom(); return; }
     }
+    this.joining.set(false);
     this.room.set(info);
     if (this.moving && !this.host) this.finishMove();
     if (info.phase === 'ended') {
