@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { duelEngine } from '../game/duel-engine';
 import { toPieces } from './direct-link';
 import { DirectHost } from './direct-host';
-import { newRoom, Room, RoomEngine, RoomPeer, RoomRecord } from './room-core';
+import { newRoom, Room, ROOM_LIMITS, RoomEngine, RoomPeer, RoomRecord } from './room-core';
 
 interface View { t: string; phase: string; round: number; turn: number; you: number; seats: { kind: string; connected: boolean }[]; game: { duel: { players: Record<string, { hand: unknown[] }> } } | null; text?: string; endReason: string | null }
 
@@ -64,6 +64,22 @@ describe('a room', () => {
     expect(await join('eve-12345')).toBe('Det finns ingen ledig plats.');
     expect(await join('bob-12345')).toMatchObject({ seat: 1 });
     expect(host.inbox.at(-1)?.seats[1].connected).toBe(true);
+  });
+});
+
+describe('the time limit', () => {
+  it('names a winner in a match that has started, and just closes one that has not', async () => {
+    for (const started of [true, false]) {
+      const { room, join } = setup();
+      const host = await join('host-1234');
+      if (typeof host === 'string') throw new Error(host);
+      if (started) await room.receive(host, { t: 'start' });
+      room.record!.createdAt -= ROOM_LIMITS.maxMatchMs;
+      await room.wake();
+      expect(host.inbox.at(-1)?.phase).toBe('ended');
+      expect(host.inbox.at(-1)?.endReason).toContain('Tiden för partiet tog slut.');
+      expect(room.record!.winner === null).toBe(!started);
+    }
   });
 });
 

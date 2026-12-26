@@ -3,6 +3,8 @@
  * runs it and the others connect straight to that browser (direct-host.ts). When a direct
  * connection is not possible the same code runs on the server (worker/room.ts).
  */
+import { MAX_ROUNDS } from '../game/duel-data';
+import type { MatchLimit } from '../game/duel.models';
 
 /** How a turn ends: a person pressed Klar, their time ran out (the AI plays the rest), or a computer seat. */
 export type TurnEnd = 'done' | 'timeout' | 'cpu';
@@ -19,8 +21,8 @@ export interface RoomEngine<S = unknown, A = unknown> {
   /** Ends the seat's turn. Except for 'done', the computer plays the turn (or what is left of it) first. */
   endTurn(state: S, seat: number, mode: TurnEnd, discards?: number[]): void;
   winner(state: S): number | null;
-  /** Picks a winner when the match has run out of rounds. Without it such a match ends undecided. */
-  settle?(state: S, rounds: number): void;
+  /** Picks a winner when the match has run out of rounds or time. Without it such a match ends undecided. */
+  settle?(state: S, limit: MatchLimit): void;
   /** True for a seat that has been knocked out. Its turns pass at once. */
   out?(state: S, seat: number): boolean;
   /** What one seat may see. Hides other seats' cards. */
@@ -31,14 +33,14 @@ export interface RoomEngine<S = unknown, A = unknown> {
 /** The limits every match has, wherever it runs. */
 export const ROOM_LIMITS = {
   /** A match stops after this many rounds, whatever happens. The seat with the most hearts wins then. */
-  maxRounds: 110,
+  maxRounds: MAX_ROUNDS,
   /** Moves one seat may make in one turn. */
   movesPerTurn: 20,
   /** Seconds a person has for one turn before the computer plays the rest of it. */
   turnSeconds: 90,
   /** Seconds a dropped person keeps their turn before the computer takes it. */
   dropSeconds: 60,
-  /** A match is closed this long after it was created. */
+  /** A match is closed this long after it was created. The seat with the most hearts wins then too. */
   maxMatchMs: 3 * 60 * 60 * 1000,
 } as const;
 
@@ -243,7 +245,9 @@ export class Room {
     if (!room || room.phase === 'ended') return;
     const now = Date.now();
     if (now >= room.createdAt + ROOM_LIMITS.maxMatchMs) {
-      this.end(room, null, 'Tiden för partiet tog slut.');
+      const reason = 'Tiden för partiet tog slut.';
+      if (room.phase === 'playing') this.settle(room, this.engine(room), { unit: 'hours', count: ROOM_LIMITS.maxMatchMs / 3_600_000 }, reason);
+      else this.end(room, null, reason);
     } else if (room.phase === 'playing' && room.turnDeadline && now >= room.turnDeadline - 250) {
       this.finishTurn(room, this.engine(room), 'timeout');
     }
@@ -273,9 +277,14 @@ export class Room {
     if (room.round <= ROOM_LIMITS.maxRounds) return;
     // The last round is over, and everyone has had as many turns: the best placed seat wins.
     room.round = ROOM_LIMITS.maxRounds;
-    engine.settle?.(room.game, ROOM_LIMITS.maxRounds);
+    this.settle(room, engine, { unit: 'rounds', count: ROOM_LIMITS.maxRounds }, `Partiet stannade efter ${ROOM_LIMITS.maxRounds} rundor.`);
+  }
+
+  /** Stops a match at one of its limits. The best placed seat wins. */
+  private settle(room: RoomRecord, engine: RoomEngine, limit: MatchLimit, reason: string): void {
+    engine.settle?.(room.game, limit);
     const winner = engine.winner(room.game);
-    this.end(room, winner, `Partiet stannade efter ${ROOM_LIMITS.maxRounds} rundor.${winner === null ? '' : ` ${room.seats[winner].name} vann.`}`);
+    this.end(room, winner, winner === null ? reason : `${reason} ${room.seats[winner].name} vann.`);
   }
 
   /** Plays computer seats and long-gone people at once, then starts a person's clock. */
