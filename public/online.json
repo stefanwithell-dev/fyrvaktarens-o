@@ -1,5 +1,6 @@
 {
   "enabled": true,
   "testing": true,
+  "direct": true,
   "gamesPerDay": 10
 }

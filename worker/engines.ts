@@ -1,27 +1,5 @@
 import { duelEngine } from '../src/app/game/duel-engine';
-
-/** How a turn ends: a person pressed Klar, their time ran out (the AI plays the rest), or a computer seat. */
-export type TurnEnd = 'done' | 'timeout' | 'cpu';
-
-/**
- * The game rules a room runs. A room only knows seats, turns and clocks; the engine
- * owns everything about the game itself. Seats are numbered 0..seatCount-1 in turn order.
- */
-export interface RoomEngine<S = unknown, A = unknown> {
-  /** people lists the seats real people play. */
-  create(seatCount: number, seed: number, people: number[]): S;
-  /** One move by the seat whose turn it is. Returns a message when the move is refused. */
-  apply(state: S, seat: number, action: A): string | null;
-  /** Ends the seat's turn. Except for 'done', the computer plays the turn (or what is left of it) first. */
-  endTurn(state: S, seat: number, mode: TurnEnd, discards?: number[]): void;
-  winner(state: S): number | null;
-  /** Picks a winner when the match has run out of rounds. Without it such a match ends undecided. */
-  settle?(state: S, rounds: number): void;
-  /** True for a seat that has been knocked out. Its turns pass at once. */
-  out?(state: S, seat: number): boolean;
-  /** What one seat may see. Hides other seats' cards. */
-  view(state: S, seat: number | null): unknown;
-}
+import type { RoomEngine } from '../src/app/online/room-core';
 
 /** A tiny counting game, only for testing rooms with `wrangler dev`. */
 interface CountState { scores: number[]; moves: number }
