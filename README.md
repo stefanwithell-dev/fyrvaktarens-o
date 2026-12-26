@@ -35,6 +35,12 @@ node scripts/online-bots.mjs   # clear .wrangler/state first
 node scripts/online-duel.mjs   # a real duel against the computer
 ```
 
+Matches normally run in the host's browser, and the others connect straight to it with WebRTC
+(`src/app/online/direct-*.ts`). The lobby only helps the phones find each other. If a guest cannot
+get through, the room moves to the server before the match starts. Both places run the same
+`src/app/online/room-core.ts`. Set `"direct": false` in `public/online.json` to run every match on
+the server.
+
 In the app, online play sits under "Spela online" on the title screen. While `online.json` is
 off, add `?online=1` to the address to test it (allowed while `"testing": true`). Set both
 `enabled` and `testing` to false to stop every phone from connecting.

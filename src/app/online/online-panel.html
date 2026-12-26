@@ -40,6 +40,7 @@
         </ul>
       } @else {<p class="hint">Ingen annan är online just nu. Dela koden, eller starta med datorer på de lediga platserna.</p>}
       <button class="o-btn o-gold" type="button" (click)="online.start()">Starta partiet</button>
+      @if (online.hosting()) {<p class="hint">Partiet körs i din webbläsare. Ha spelet öppet tills det är slut.</p>}
     } @else {<p class="hint">Väntar på att värden startar partiet.</p>}
     }
   } @else {
