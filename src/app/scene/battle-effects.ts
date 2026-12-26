@@ -23,7 +23,7 @@ export interface BattleShot {
 /** A bomb ship lying at sea until its owner's next turn. The id is its owner's seat. */
 export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number }
 
-/** Fog lying over a lighthouse until dawn. The id is the seat whose lighthouse it hides. */
+/** Fog lying over a lighthouse while its laser is out. The id is the seat whose lighthouse it hides. */
 export interface FogBank { id: string; at: THREE.Vector3; /** From the ground to the lantern. */ height: number }
 
 /** How far along its route a ship lies and waits. */

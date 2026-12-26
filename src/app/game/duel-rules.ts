@@ -3,7 +3,7 @@ import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
   GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, DOOM_DAY, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, DOOM_DAY, FOG_EVERY, FOG_ROUNDS, fogLeft, roundStamp, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
@@ -35,8 +35,8 @@ const KING_ISLET_VALUE = 30;
 const MAX_AI_SHIELDS = 3;
 /** The most attacks the easy computer makes in a dygn. */
 const EASY_ATTACKS_PER_DAY = 2;
-/** What the AI thinks it is worth to stop one shot from a rival's laser. */
-const FOG_SHOT_VALUE = 25;
+/** What the AI thinks it is worth to keep a rival's laser out for two dark rounds. */
+const FOG_VALUE = 75;
 const WEAPON_TECHS: Record<DuelWeapon, DuelTechKey> = { laser: 'beacon_laser', bomb: 'bomb_ship', fog: 'storm_catcher' };
 /** Extra value the AI puts on getting a material the coming research needs and that it does not make yet. */
 const MISSING_SOURCE_VALUE = 60;
@@ -49,10 +49,8 @@ const MOUTH_PENALTY = 40;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
 const ONLINE_LOG_LINES = 60;
 
-/** Numbers every round of a match, so "this round" can be remembered. */
 const isletSpot = (islet: CanalIslet): BoardSpot => ({ row: islet.row, column: islet.column ?? DUEL_ISLET_COLUMN });
 const spotOf = ({ row, column }: BoardSpot): BoardSpot => ({ row, column });
-const roundStamp = (state: DuelGameState) => state.turnNumber * 6 + state.cycleStep;
 
 /**
  * Matches from before research became a chain could skip steps. Their owners keep the furthest one
@@ -560,7 +558,7 @@ export class DuelRules {
     const player = this.seat(state, owner);
     const tech = WEAPON_TECHS[weapon];
     if (!player.techs[tech]) return `Forska ${DUEL_TECHS[tech].name} först.`;
-    if (weapon === 'laser' && this.isFogged(owner, state)) return 'Dimman döljer din fyr. Lasern är släckt till gryningen.';
+    if (weapon === 'laser' && this.isFogged(owner, state)) return `Dimman döljer din fyr. Lasern är släckt ${this.fogSpan(owner, state)}.`;
     if (weapon === 'laser' && state.cycleStep < 4 && this.lighthouseLevel(state, owner) < 6) return 'Lasern syns bara i mörker. Vänta till skymningen.';
     if (weapon === 'laser' && player.laserAt === roundStamp(state)) return 'Lasern laddar om till nästa runda.';
     if (weapon === 'bomb' && player.bombShip) return 'Bombskeppet är redan ute.';
@@ -583,20 +581,37 @@ export class DuelRules {
     return '';
   }
 
-  /** Fog only goes over the lighthouse of someone with a laser, and never two nights in a row. */
+  /** Fog only goes over the lighthouse of someone with a laser, and never two dygn in a row. */
   private fogBlocker(tile: DuelTile, state: DuelGameState): string {
     const name = this.seatName(tile.owner!, state);
     const victim = this.seat(state, tile.owner!);
     if (tile.building!.type !== 'lighthouse') return 'Dimman ska släppas över en fyr.';
     if (!victim.techs.beacon_laser) return `${name} har ingen laser att släcka.`;
     if (this.isFogged(tile.owner!, state)) return `Dimman ligger redan över fyren hos ${name}.`;
-    if (state.turnNumber - (victim.foggedTurn ?? -FOG_EVERY) < FOG_EVERY) return `Fyren hos ${name} låg i dimma förra natten. Vänta till nästa gryning.`;
+    if (state.turnNumber - (victim.foggedTurn ?? -FOG_EVERY) < FOG_EVERY) return `Fyren hos ${name} har nyss legat i dimma. Vänta till dygn ${victim.foggedTurn! + FOG_EVERY}.`;
     return '';
   }
 
   /** True while fog hides the owner's lighthouse, which keeps its laser from firing. */
   isFogged(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
-    return this.seat(state, owner).foggedTurn === state.turnNumber;
+    return fogLeft(this.seat(state, owner).foggedUntil, state) > 0;
+  }
+
+  /** How long the owner's laser stays out, seen from the owner's own turn. */
+  fogSpan(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
+    return fogLeft(this.seat(state, owner).foggedUntil, state) > 1 ? 'den här rundan och nästa' : 'den här rundan';
+  }
+
+  /** True when fog let out now would be gone before the rival's laser can fire anyway: only level 6 fires by day. */
+  isFogWasted(rival: DuelPlayerId, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
+    if (this.lighthouseLevel(state, rival) >= 6) return false;
+    const first = this.nextRoundOf(state, rival, owner);
+    return Array.from({ length: FOG_ROUNDS }, (_, turn) => (first + turn - 1) % 6 + 1).every((step) => step < 4);
+  }
+
+  /** The next round a rival plays, counted from the turn of the seat that is playing now. */
+  private nextRoundOf(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): number {
+    return roundStamp(state) + (state.seats.indexOf(rival) > state.seats.indexOf(owner) ? 0 : 1);
   }
 
   /** Hearts the owner's laser takes from a lighthouse now: two in the dark from level 6, otherwise one. */
@@ -734,7 +749,7 @@ export class DuelRules {
     return this.attack('bomb', row, column);
   }
 
-  /** Lets fog out over a rival's lighthouse. Its laser cannot fire before dawn. */
+  /** Lets fog out over a rival's lighthouse. Its laser cannot fire for its next two turns. */
   releaseFog(row: number, column: number): boolean {
     return this.attack('fog', row, column);
   }
@@ -830,9 +845,9 @@ export class DuelRules {
     this.pay(player, WEAPON_COSTS[weapon]);
     player.actionsRemaining -= 1;
     if (weapon === 'fog') {
-      this.seat(state, tile.owner!).foggedTurn = state.turnNumber;
-      this.logAttack(state, `Dimma släckte ${this.whose(state, 'lasern', tile.owner!)} till gryningen.`, tile, owner, { kind: 'fog', outcome: 'sent', at: spotOf(tile), hits: [] });
-      return `Dimman har släckt lasern hos ${this.seatName(tile.owner!, state)} till gryningen.`;
+      Object.assign(this.seat(state, tile.owner!), { foggedTurn: state.turnNumber, foggedUntil: this.nextRoundOf(state, tile.owner!, owner) + FOG_ROUNDS });
+      this.logAttack(state, `Dimma släckte ${this.whose(state, 'lasern', tile.owner!)} i två rundor.`, tile, owner, { kind: 'fog', outcome: 'sent', at: spotOf(tile), hits: [] });
+      return `Dimman har släckt lasern hos ${this.seatName(tile.owner!, state)} i två rundor.`;
     }
     player.attacks = { turn: state.turnNumber, count: this.attacksToday(state, owner) + 1 };
     const victim = tile.owner!;
@@ -1953,7 +1968,7 @@ export class DuelRules {
     });
   }
 
-  /** Fog for the computer: worth more the more shots the rival's laser has left before dawn. */
+  /** Fog for the computer: kept for the dark, when every rival with a laser can fire it and it bites hardest. */
   private fogMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
     if (this.weaponBlocker('fog', owner, state)) return [];
     const player = this.seat(state, owner);
@@ -1963,17 +1978,15 @@ export class DuelRules {
       .filter((tile) => tile.building?.type === 'lighthouse' && !this.targetBlocker('fog', tile.row, tile.column, owner, state))
       // Whoever is behind puts out the leader's laser first and saves up for research later.
       .filter((tile) => spare || steps(this.seat(state, tile.owner!)) > steps(player))
-      .map((tile) => ({ tile, shots: this.laserShotsLeft(state, tile.owner!, owner), lead: this.seat(state, tile.owner!).goalIndex }))
-      .filter(({ shots }) => shots >= 2)
-      .sort((a, b) => b.shots - a.shots || b.lead - a.lead)[0];
-    return best ? [{ score: best.shots * FOG_SHOT_VALUE, label: '', run: () => { this.attackFor(state, 'fog', best.tile, owner); } }] : [];
+      .filter((tile) => this.fogHidesDark(state, tile.owner!, owner))
+      .sort((a, b) => this.seat(state, b.owner!).goalIndex - this.seat(state, a.owner!).goalIndex)[0];
+    return best ? [{ score: FOG_VALUE, label: '', run: () => { this.attackFor(state, 'fog', best, owner); } }] : [];
   }
 
-  /** Rounds before dawn when a rival's laser could still fire, seen from the seat whose turn it is. */
-  private laserShotsLeft(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): number {
-    const next = state.cycleStep + (state.seats.indexOf(rival) > state.seats.indexOf(owner) ? 0 : 1);
-    const first = this.lighthouseLevel(state, rival) >= 6 ? next : Math.max(next, 4);
-    return Math.max(0, 7 - first);
+  /** True when fog let out now would cover only dusk and night rounds. */
+  private fogHidesDark(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): boolean {
+    const first = this.nextRoundOf(state, rival, owner) - state.turnNumber * 6;
+    return first >= 4 && first + FOG_ROUNDS - 1 <= 6;
   }
 
   /** What a mirror shield on a tile would protect, once anyone is close to having a laser. */
