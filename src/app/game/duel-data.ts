@@ -266,6 +266,8 @@ export const HEARTS_BASE = 1;
 export const MEND_COST: ResourceAmounts = { stone: 32, planks: 12, steel: 6 };
 /** Seats without the shield research are left alone until this dygn, so nobody can hide behind not knowing. */
 export const TRUCE_ENDS_DAY = 5;
+/** A match stops after this many rounds, on the phone and online. The seat with the most hearts wins then. */
+export const MAX_ROUNDS = 110;
 /** From this dygn lightning can strike a lighthouse every dawn and take a heart that cannot be mended. Only the island's own risk decides. */
 export const DOOM_DAY = 6;
 /** The countdown to the lightning shows from this many dygn before the first dawn it can strike. */

@@ -1,4 +1,5 @@
 import { duelEngine } from '../src/app/game/duel-engine';
+import type { MatchLimit } from '../src/app/game/duel.models';
 
 /** How a turn ends: a person pressed Klar, their time ran out (the AI plays the rest), or a computer seat. */
 export type TurnEnd = 'done' | 'timeout' | 'cpu';
@@ -15,8 +16,8 @@ export interface RoomEngine<S = unknown, A = unknown> {
   /** Ends the seat's turn. Except for 'done', the computer plays the turn (or what is left of it) first. */
   endTurn(state: S, seat: number, mode: TurnEnd, discards?: number[]): void;
   winner(state: S): number | null;
-  /** Picks a winner when the match has run out of rounds. Without it such a match ends undecided. */
-  settle?(state: S, rounds: number): void;
+  /** Picks a winner when the match has run out of rounds or time. Without it such a match ends undecided. */
+  settle?(state: S, limit: MatchLimit): void;
   /** True for a seat that has been knocked out. Its turns pass at once. */
   out?(state: S, seat: number): boolean;
   /** What one seat may see. Hides other seats' cards. */

@@ -7,7 +7,7 @@ describe('seat view', () => {
     const map = seatMap(game.duel.seats, 1, game.duel.layout);
     game.duel.doom = { turn: 7, hits: [{ seat: 'cpu', row: 3, column: 8, loss: 1 }] };
     const row = { hearts: 2, most: 3, gone: 0, level: 3, buildings: 4 };
-    game.duel.verdict = { rounds: 110, by: 'hearts', standings: [{ ...row, seat: 'cpu' }, { ...row, hearts: 1, seat: 'player' }] };
+    game.duel.verdict = { limit: { unit: 'rounds', count: 110 }, by: 'hearts', standings: [{ ...row, seat: 'cpu' }, { ...row, hearts: 1, seat: 'player' }] };
     const local = toLocalState(game.duel, map, ['Stefan', 'Bo']);
     expect(local.verdict?.standings.map((entry) => entry.seat)).toEqual(['player', 'cpu']);
     expect(local.doom?.hits).toEqual([{ seat: 'player', row: 3, column: 1, loss: 1 }]);
