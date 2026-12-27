@@ -85,6 +85,12 @@ src/
 | **Skymning (`4`)** | `#efe6dc` | `#fbfaf6` / `#faf9f4` | `#cf966b` | `#2c6d7a` |
 | **Natt (`5–6`)** | `#0f1b26` | `#142331` / `#152534` | `#142433` | `#173b4f` |
 
+### Vintertema (december, januari och februari)
+`isWinter()` i `src/app/season.ts` avgör efter datumet på spelarens enhet när sidan laddas. `?tema=vinter` och `?tema=vanligt` i adressen visar temat eller det vanliga utseendet när som helst på året.
+- **3D**: `src/app/scene/winter.ts` har markfärger, himmel, hav, isflak och snöfall. `snowOn(modell)` lägger snö på alla ytor som vetter uppåt, så nya byggnader får snö av sig själva.
+- **Gränssnitt**: klassen `winter` på `DuelApp` styr `src/app/styles/winter.css`. Underkomponenter använder `:host-context(.winter)`.
+- Temat ändrar bara utseendet, aldrig regler eller storlekar. Filmscenernas målade bilder är desamma året om.
+
 ### Färgkodning för ägare & semantik
 - **Spelare (`player`)**: Skärgårdssmaragd `#27685b` / `#1f684e` (Natt-ljus: `#79deb1` / `#6fd3a7`).
 - **CPU (`cpu`)**: Terrakotta `#b24b29` / `#a64626` (Natt-ljus: `#f09572` / `#f0956f`).

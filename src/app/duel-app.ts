@@ -8,6 +8,7 @@ import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelDifficulty, 
 import { BuildingInstance, BuildingType, ResourceKey } from './game/game.models';
 import { CutscenePlayer } from './cutscene/cutscene';
 import { IslandSceneService } from './scene/island-scene.service';
+import { isWinter } from './season';
 import { GameSounds, PlayOptions, SoundName } from './sound/game-sounds';
 import { CardInfo } from './ui/card-info';
 import { Hearts, LighthouseHealth } from './ui/hearts';
@@ -57,9 +58,9 @@ const shotSpots = (shot: AttackShot): BoardSpot[] => [shot.at, ...(shot.shield ?
   selector: 'app-root',
   imports: [CommonModule, CutscenePlayer, OnlinePanel, OnlineBar, CardInfo, Cost, Hearts, ResourceIcon],
   templateUrl: './views/duel-app.html',
-  styleUrl: './styles/duel-app.css',
+  styleUrls: ['./styles/duel-app.css', './styles/winter.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '[class.dice-playing]': 'dice() !== null', '[class.scene-playing]': 'cutscene() !== null', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
+  host: { '[class.winter]': 'winter', '[class.night-theme]': 'shownNight()', '[class.dusk-theme]': 'shownPhase().cycleStep === 4', '[class.laser-playing]': 'laserScene()', '[class.dice-playing]': 'dice() !== null', '[class.scene-playing]': 'cutscene() !== null', '(document:keydown)': 'onKeydown($event)', '(document:pointerdown)': 'onPointerDown($event)' },
 })
 export class DuelApp implements AfterViewInit, OnDestroy {
   @ViewChild('boardCanvas') private boardCanvas!: ElementRef<HTMLCanvasElement>;
@@ -68,6 +69,8 @@ export class DuelApp implements AfterViewInit, OnDestroy {
   readonly game = inject(DuelGameService);
   readonly online = inject(OnlineService);
   readonly scene = inject(IslandSceneService);
+  /** The whole game wears snow in December, January and February. */
+  readonly winter = isWinter();
   readonly state = this.game.state;
   readonly status = this.game.status;
   readonly selectedTile = signal(this.game.homeTile());

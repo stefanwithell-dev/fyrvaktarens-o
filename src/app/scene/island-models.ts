@@ -210,7 +210,24 @@ function gabledHouse(
   return house;
 }
 
-export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
+/** Two snowballs, a carrot and a hat. */
+function addSnowman(group: THREE.Group, x: number, z: number, turn: number): void {
+  const snowman = new THREE.Group();
+  const snow = makeMat(0xf1f7fb, 0.8, 0);
+  const coal = makeMat(0x2b3038, 0.8, 0);
+  place(snowman, new THREE.IcosahedronGeometry(0.13, 1), snow, 0, 0.11, 0);
+  place(snowman, new THREE.IcosahedronGeometry(0.085, 1), snow, 0, 0.28, 0);
+  place(snowman, new THREE.ConeGeometry(0.018, 0.09, 5), makeMat(0xe8792b, 0.7, 0), 0, 0.28, 0.115, false).rotation.x = Math.PI / 2;
+  [-0.03, 0.03].forEach((eye) => place(snowman, new THREE.IcosahedronGeometry(0.012, 0), coal, eye, 0.31, 0.076, false));
+  place(snowman, new THREE.TorusGeometry(0.07, 0.02, 5, 10), makeMat(0xc0392b, 0.8, 0), 0, 0.205, 0).rotation.x = Math.PI / 2;
+  place(snowman, new THREE.CylinderGeometry(0.085, 0.085, 0.014, 9), coal, 0, 0.355, 0);
+  place(snowman, new THREE.CylinderGeometry(0.052, 0.056, 0.08, 9), coal, 0, 0.4, 0);
+  snowman.position.set(x, 0, z);
+  snowman.rotation.y = turn;
+  group.add(snowman);
+}
+
+export function buildTerrainProps(tile: IslandTile, winter = false): THREE.Group | null {
   if (tile.building) return null;
   const seed = (tile.row * 13 + tile.column * 7) % 11;
 
@@ -219,7 +236,7 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
     const trunkMat = makeMat(0x6d4b32, 0.92, 0.02);
     const birchMat = makeMat(0xeeeae0, 0.8, 0.02);
     const pineColors = [0x215840, 0x29684b, 0x1c4b36];
-    const birchLeaf = makeMat(0x5f9e4a, 0.86, 0.02);
+    const birchLeaf = makeMat(winter ? 0xb9c4bd : 0x5f9e4a, 0.86, 0.02);
     const offsets = [
       { x: -0.22, z: -0.18, s: 1.02 },
       { x: 0.21, z: -0.12, s: 0.84 },
@@ -292,7 +309,7 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
     const spots = [[-0.22, -0.13], [0.18, -0.13], [-0.14, 0.13], [0.24, 0.13]];
     spots.forEach(([x, z], idx) => {
       place(group, new THREE.ConeGeometry(0.05, 0.1, 5), tuftMat, x, 0.05, z, false);
-      if ((idx + seed) % 2 === 0) place(group, new THREE.IcosahedronGeometry(0.03, 0), flowerMat, x, 0.1, z, false);
+      if (!winter && (idx + seed) % 2 === 0) place(group, new THREE.IcosahedronGeometry(0.03, 0), flowerMat, x, 0.1, z, false);
     });
     return group;
   }
@@ -307,10 +324,11 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
       if ((idx + seed) % 3 === 0) return;
       const tuft = place(group, new THREE.ConeGeometry(0.045, 0.1, 4), idx % 2 ? grass : grassLight, x, 0.05, z, false);
       tuft.rotation.y = idx + seed;
-      if ((idx + seed) % 2 === 0) {
+      if (!winter && (idx + seed) % 2 === 0) {
         place(group, new THREE.IcosahedronGeometry(0.026, 0), makeMat(petals[(idx + seed) % petals.length], 0.7, 0), x + 0.05, 0.05, z + 0.03, false);
       }
     });
+    if (winter && seed % 5 === 2) addSnowman(group, 0.1, 0.08, seed * 0.7);
     if (seed % 4 === 0) place(group, new THREE.DodecahedronGeometry(0.07, 0), makeMat(0x8d969c, 0.95, 0.03), 0.28, 0.04, -0.28);
     return group;
   }
@@ -321,7 +339,7 @@ export function buildTerrainProps(tile: IslandTile): THREE.Group | null {
     const pebbleDark = makeMat(0x6f7a80, 0.92, 0.03);
     const shell = makeMat(0xf4e6d4, 0.6, 0.0);
     const drift = makeMat(0x9c7a58, 0.95, 0.0);
-    const pool = makeMat(0x4aa5b2, 0.2, 0.1);
+    const pool = makeMat(winter ? 0xcfe8f3 : 0x4aa5b2, 0.2, 0.1);
     const stones: [number, number, number][] = [[-0.3, 0.26, 0.06], [-0.18, 0.32, 0.045], [0.3, -0.24, 0.05], [0.2, 0.3, 0.04]];
     stones.forEach(([x, z, r], idx) => {
       const stoneMesh = place(group, new THREE.DodecahedronGeometry(r, 0), idx % 2 ? pebble : pebbleDark, x, r * 0.6, z);
