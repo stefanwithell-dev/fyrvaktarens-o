@@ -5,9 +5,12 @@ describe('seat view', () => {
   it('puts the second duel seat in "player", mirrors the board and maps taps back', () => {
     const game = duelEngine.create(2, 4, [0, 1]);
     const map = seatMap(game.duel.seats, 1, game.duel.layout);
-    game.duel.doom = { turn: 7, final: false, hits: [{ seat: 'cpu', row: 3, column: 8, loss: 1, razed: [{ row: 3, column: 7 }] }] };
+    game.duel.doom = { turn: 7, hits: [{ seat: 'cpu', row: 3, column: 8, loss: 1 }] };
+    const row = { hearts: 2, most: 3, gone: 0, level: 3, buildings: 4 };
+    game.duel.verdict = { limit: { unit: 'rounds', count: 110 }, by: 'hearts', standings: [{ ...row, seat: 'cpu' }, { ...row, hearts: 1, seat: 'player' }] };
     const local = toLocalState(game.duel, map, ['Stefan', 'Bo']);
-    expect(local.doom?.hits).toEqual([{ seat: 'player', row: 3, column: 1, loss: 1, razed: [{ row: 3, column: 2 }] }]);
+    expect(local.verdict?.standings.map((entry) => entry.seat)).toEqual(['player', 'cpu']);
+    expect(local.doom?.hits).toEqual([{ seat: 'player', row: 3, column: 1, loss: 1 }]);
     expect(map.mirrored).toBe(true);
     expect(local.seats).toEqual(['player', 'cpu']);
     expect(local.names?.cpu).toBe('Stefan');

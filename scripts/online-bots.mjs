@@ -42,8 +42,10 @@ const ra = bot(`/api/room/${code}?id=${ids.a}&name=Stefan`, 'RA');
 await ra.opened;
 let st = await ra.wait((m) => m.t === 'room');
 ok(st.you === 0 && st.phase === 'lobby', 'host sits in seat 0');
+ra.send({ t: 'seat', index: 1, kind: 'cpu' }); ra.send({ t: 'seat', index: 2, kind: 'cpu' }); ra.send({ t: 'seat', index: 3, kind: 'cpu' });
+await ra.wait((m) => m.t === 'room' && m.seats[3].kind === 'cpu');
 const late = bot(`/api/room/${code}?id=${ids.b}&name=Bo`, 'early');
-ok(await late.opened.then(() => false, () => true), 'joining before seats are opened is refused');
+ok(await late.opened.then(() => false, () => true), 'joining is refused when computers have every seat');
 ra.send({ t: 'seat', index: 1, kind: 'open' }); ra.send({ t: 'seat', index: 2, kind: 'open' });
 await ra.wait((m) => m.t === 'room' && m.seats[2].kind === 'open');
 const rb = bot(`/api/room/${code}?id=${ids.b}&name=Bo`, 'RB'), rc = bot(`/api/room/${code}?id=${ids.c}&name=Cia`, 'RC');
@@ -87,5 +89,5 @@ for (let i = 0; i < 25 && !refused; i++) {
   await sleep(150);
 }
 const usage = await (await fetch('http://localhost:8787/api/usage')).json();
-ok(refused === 19 && usage.gamesStarted === 20, `daily cap stops at 20 (refused at try ${refused + 1}, usage ${usage.gamesStarted})`);
+ok(refused === usage.gamesPerDay - 1 && usage.gamesStarted === usage.gamesPerDay, `daily cap stops at ${usage.gamesPerDay} (refused at try ${refused + 1}, usage ${usage.gamesStarted})`);
 process.exit();

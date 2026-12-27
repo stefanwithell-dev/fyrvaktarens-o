@@ -40,8 +40,11 @@
         </ul>
       } @else {<p class="hint">Ingen annan är online just nu. Dela koden, eller starta med datorer på de lediga platserna.</p>}
       <button class="o-btn o-gold" type="button" (click)="online.start()">Starta partiet</button>
+      @if (online.hosting()) {<p class="hint">Partiet körs i din webbläsare. Ha spelet öppet tills det är slut.</p>}
     } @else {<p class="hint">Väntar på att värden startar partiet.</p>}
     }
+  } @else if (online.joining()) {
+    @if (!online.notice()) {<p class="hint">Går med i partiet…</p>}
   } @else {
     @for (invite of online.invites(); track invite.code) {
       <div class="invite" role="alert">
@@ -67,5 +70,5 @@
     </p>
   }
   @if (online.notice()) {<p class="notice" role="status">{{ online.notice() }}</p>}
-  <button class="o-btn o-ghost" type="button" (click)="leave()">{{ online.room() ? (online.inMatch() ? 'Lämna partiet och börja om' : 'Lämna partiet') : 'Tillbaka' }}</button>
+  <button class="o-btn o-ghost" type="button" (click)="leave()">{{ online.room() ? (online.inMatch() ? 'Lämna partiet och börja om' : 'Lämna partiet') : online.joining() ? 'Avbryt' : 'Tillbaka' }}</button>
 </div>

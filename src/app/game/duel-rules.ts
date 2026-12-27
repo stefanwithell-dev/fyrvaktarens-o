@@ -1,14 +1,14 @@
 import { RESOURCES, TERRAINS } from './game-data';
 import {
   CONTRACT_START_DAY, DIFFICULTIES, DIGGERS, DUEL_BUILDINGS, DUEL_CYCLE_LABELS, DUEL_GOALS, DUEL_SAVE_KEY, DUEL_SHIP_ORDERS, DUEL_TECHS,
-  GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
+  BATTLE_DIE_SIDES, GOAL_REWARD, ISLET_CLAIM_COST, ISLET_INCOME, ISLET_NAMES, ISLET_ROWS, ISLET_START_DAY, ISLET_STATIONS, ISLET_WIN_FACES, HITS_PER_ROUND, LIGHTHOUSE_UPGRADE_COSTS,
   BREAD_UPKEEP, FIXTURES, FOOD_CHAIN, breadUpkeep,
-  BLACK_MARKET, FOG_EVERY, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, doomLoss, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
+  BLACK_MARKET, DOOM_DAY, MAX_ROUNDS, FOG_EVERY, FOG_ROUNDS, fogLeft, roundStamp, LIGHTHOUSE_UPGRADE_TECHS, MEND_COST, MILL_FED, NET_COST, NIGHT_FOCUS, OUTPUT_BONUS, REFINED_SOURCES, ROYAL_CONTRACTS, SALVAGE, STORM_START_DAY, TECH_CHAIN, TRUCE_ENDS_DAY, WEAPON_COSTS, buildingForm, chargesLeft, defenceStrength, lighthouseHearts, towerPoints, towerRisk, marketPrice, renovationCost, researchAct, scaleAmounts, upgradeTech,
 } from './duel-data';
 import { BridgeSpan, RING_SEATS, RING_SIZE, RingSeatCount, bridgeSpans, classifyRingTile, isShoreTile, isletTiles, nearestTile, ringIslets, ringStartTiles, rotatePosition, seatDirection } from './duel-board';
 import {
-  AttackShot, BoardSpot, CanalIslet, DoomHit, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
-  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, RoyalContract,
+  AttackShot, BoardSpot, CanalIslet, DoomHit, HandedSpot, DuelCpuId, DuelCycleStep, DuelDifficulty, DuelLayout, DuelGameState, DuelNextStep, DuelPlayer, DuelPlayerId, DuelRequirement, DuelResources, DuelTile,
+  DuelResearchStep, DuelTechKey, DuelTechs, DuelWeapon, IsletStation, MatchLimit, RoyalContract, Verdict, VerdictRow,
 } from './duel.models';
 import { BuildingInstance, BuildingType, DamageSource, GameCard, ResourceAmounts, ResourceKey, ShipOrder, TerrainKey } from './game.models';
 
@@ -35,8 +35,8 @@ const KING_ISLET_VALUE = 30;
 const MAX_AI_SHIELDS = 3;
 /** The most attacks the easy computer makes in a dygn. */
 const EASY_ATTACKS_PER_DAY = 2;
-/** What the AI thinks it is worth to stop one shot from a rival's laser. */
-const FOG_SHOT_VALUE = 25;
+/** What the AI thinks it is worth to keep a rival's laser out for two dark rounds. */
+const FOG_VALUE = 75;
 const WEAPON_TECHS: Record<DuelWeapon, DuelTechKey> = { laser: 'beacon_laser', bomb: 'bomb_ship', fog: 'storm_catcher' };
 /** Extra value the AI puts on getting a material the coming research needs and that it does not make yet. */
 const MISSING_SOURCE_VALUE = 60;
@@ -49,10 +49,8 @@ const MOUTH_PENALTY = 40;
 /** Computer moves an online match keeps for the phones to replay: a few rounds' worth. */
 const ONLINE_LOG_LINES = 60;
 
-/** Numbers every round of a match, so "this round" can be remembered. */
 const isletSpot = (islet: CanalIslet): BoardSpot => ({ row: islet.row, column: islet.column ?? DUEL_ISLET_COLUMN });
 const spotOf = ({ row, column }: BoardSpot): BoardSpot => ({ row, column });
-const roundStamp = (state: DuelGameState) => state.turnNumber * 6 + state.cycleStep;
 
 /**
  * Matches from before research became a chain could skip steps. Their owners keep the furthest one
@@ -67,8 +65,8 @@ function modernize(state: DuelGameState): DuelGameState {
   return state;
 }
 
-/** What a hit did. razed lists the rest of an island whose lighthouse fell. */
-interface Blow { destroyed: boolean; razed?: BoardSpot[] }
+/** What a hit did. razed lists the rest of an island whose lighthouse fell, handed the buildings a fallen bridge cut off. */
+interface Blow { destroyed: boolean; razed?: BoardSpot[]; handed?: HandedSpot[] }
 
 /** How many tiles away a mirror shield protects, in any direction. */
 const shieldReach = (level: number) => (level > 1 ? 3 : 2);
@@ -424,9 +422,11 @@ export class DuelRules {
     if (!tile?.building || tile.owner !== this.actor || tile.building.type === 'lighthouse' || tile.building.type === 'cottage') return;
     const { type, level } = tile.building;
     this.refund(this.seat(state, this.actor), type);
-    this.clearBuilding(state, tile);
+    const blow = this.remove(state, tile);
+    // Online the others should see why buildings changed hands.
+    if (state.humans && blow.handed?.length) this.logCpu(state, `Rev sin bro.${this.handedNote(state, blow)}`, tile, this.actor as DuelCpuId);
     this.seat(state, this.actor).actionsRemaining -= 1;
-    this.status.set(`${buildingForm(type, level).name} revs.`);
+    this.status.set(`${buildingForm(type, level).name} revs.${this.handedNote(state, blow, this.actor)}`);
     this.commit(state, before);
   }
 
@@ -493,8 +493,8 @@ export class DuelRules {
   }
 
   /**
-   * Claims a free islet, or attacks one the rival holds. An attack rolls a four-sided die and
-   * wins on 3 or 4; the cost and the action are spent either way. Returns the roll (null when
+   * Claims a free islet, or attacks one the rival holds. An attack rolls a six-sided die and
+   * wins on the three sides with a crown; the cost and the action are spent either way. Returns the roll (null when
    * no die was needed), or false when the claim could not be made.
    */
   claimIslet(index: number): { roll: number | null; won: boolean } | false {
@@ -560,7 +560,7 @@ export class DuelRules {
     const player = this.seat(state, owner);
     const tech = WEAPON_TECHS[weapon];
     if (!player.techs[tech]) return `Forska ${DUEL_TECHS[tech].name} först.`;
-    if (weapon === 'laser' && this.isFogged(owner, state)) return 'Dimman döljer din fyr. Lasern är släckt till gryningen.';
+    if (weapon === 'laser' && this.isFogged(owner, state)) return `Dimman döljer din fyr. Lasern är släckt ${this.fogSpan(owner, state)}.`;
     if (weapon === 'laser' && state.cycleStep < 4 && this.lighthouseLevel(state, owner) < 6) return 'Lasern syns bara i mörker. Vänta till skymningen.';
     if (weapon === 'laser' && player.laserAt === roundStamp(state)) return 'Lasern laddar om till nästa runda.';
     if (weapon === 'bomb' && player.bombShip) return 'Bombskeppet är redan ute.';
@@ -576,27 +576,44 @@ export class DuelRules {
     if (!tile?.building || !tile.owner || tile.owner === owner) return 'Välj en motståndares byggnad.';
     if (weapon === 'fog') return this.fogBlocker(tile, state);
     if (tile.building.type === 'cottage') return 'Stugan är fredad.';
-    if (weapon === 'bomb' && !['harbor', 'bridge'].includes(tile.building.type) && tile.terrain !== 'coast') return 'Bombskepp når bara hamnar, broar och byggnader vid kusten.';
+    if (weapon === 'bomb' && tile.building.type !== 'bridge' && !isShoreTile(state.grid, tile.row, tile.column)) return 'Bombskepp når bara broar och byggnader intill vatten.';
     const victim = this.seat(state, tile.owner);
     if (!victim.techs.mirror_shield && state.turnNumber < TRUCE_ENDS_DAY) return `${this.seatName(tile.owner, state)} är fredad till dygn ${TRUCE_ENDS_DAY}, eller tills Spegelsköld är forskad.`;
     if (this.hitsTaken(state, tile.owner) >= HITS_PER_ROUND) return `${this.seatName(tile.owner, state)} har redan träffats ${HITS_PER_ROUND} gånger den här rundan.`;
     return '';
   }
 
-  /** Fog only goes over the lighthouse of someone with a laser, and never two nights in a row. */
+  /** Fog only goes over the lighthouse of someone with a laser, and never two dygn in a row. */
   private fogBlocker(tile: DuelTile, state: DuelGameState): string {
     const name = this.seatName(tile.owner!, state);
     const victim = this.seat(state, tile.owner!);
     if (tile.building!.type !== 'lighthouse') return 'Dimman ska släppas över en fyr.';
     if (!victim.techs.beacon_laser) return `${name} har ingen laser att släcka.`;
     if (this.isFogged(tile.owner!, state)) return `Dimman ligger redan över fyren hos ${name}.`;
-    if (state.turnNumber - (victim.foggedTurn ?? -FOG_EVERY) < FOG_EVERY) return `Fyren hos ${name} låg i dimma förra natten. Vänta till nästa gryning.`;
+    if (state.turnNumber - (victim.foggedTurn ?? -FOG_EVERY) < FOG_EVERY) return `Fyren hos ${name} har nyss legat i dimma. Vänta till dygn ${victim.foggedTurn! + FOG_EVERY}.`;
     return '';
   }
 
   /** True while fog hides the owner's lighthouse, which keeps its laser from firing. */
   isFogged(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
-    return this.seat(state, owner).foggedTurn === state.turnNumber;
+    return fogLeft(this.seat(state, owner).foggedUntil, state) > 0;
+  }
+
+  /** How long the owner's laser stays out, seen from the owner's own turn. */
+  fogSpan(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): string {
+    return fogLeft(this.seat(state, owner).foggedUntil, state) > 1 ? 'den här rundan och nästa' : 'den här rundan';
+  }
+
+  /** True when fog let out now would be gone before the rival's laser can fire anyway: only level 6 fires by day. */
+  isFogWasted(rival: DuelPlayerId, owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): boolean {
+    if (this.lighthouseLevel(state, rival) >= 6) return false;
+    const first = this.nextRoundOf(state, rival, owner);
+    return Array.from({ length: FOG_ROUNDS }, (_, turn) => (first + turn - 1) % 6 + 1).every((step) => step < 4);
+  }
+
+  /** The next round a rival plays, counted from the turn of the seat that is playing now. */
+  private nextRoundOf(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): number {
+    return roundStamp(state) + (state.seats.indexOf(rival) > state.seats.indexOf(owner) ? 0 : 1);
   }
 
   /** Hearts the owner's laser takes from a lighthouse now: two in the dark from level 6, otherwise one. */
@@ -626,7 +643,7 @@ export class DuelRules {
     const player = this.seat(state, owner);
     const { hearts, most } = this.lighthouseHealth(owner, state);
     if (hearts >= most) return 'Fyren är hel.';
-    if (!this.canMendMore(state, owner)) return 'Hjärtan som domedagsvädret tog går inte att laga.';
+    if (!this.canMendMore(state, owner)) return 'Hjärtan som blixten tog går inte att laga.';
     if (!this.hasFunds(player, MEND_COST)) return `Kräver ${this.formatCost(MEND_COST)}.`;
     return '';
   }
@@ -658,7 +675,7 @@ export class DuelRules {
     const standing = this.standing(state);
     const people = standing.filter((other) => this.isHuman(state, other));
     if (standing.length === 1 || !people.length) {
-      state.winner = standing.length === 1 ? standing[0] : by ?? this.sturdiest(state, standing);
+      state.winner = standing.length === 1 ? standing[0] : by ?? this.ranked(state)[0].seat;
       state.phase = 'ended';
     }
     return ruins.map(spotOf);
@@ -667,28 +684,37 @@ export class DuelRules {
   /** The seats still in the match. */
   standing(state: DuelGameState = this.state()): DuelPlayerId[] { return state.seats.filter((seat) => !this.seat(state, seat).out); }
 
-  private sturdiest(state: DuelGameState, seats: DuelPlayerId[]): DuelPlayerId {
-    const worth = (seat: DuelPlayerId) => this.lighthouseHealth(seat, state).hearts * 100 + this.lighthouseLevel(state, seat) * 10
-      + state.grid.flat().filter((tile) => tile.owner === seat && tile.building && !tile.building.damaged).length / 10;
-    return [...seats].sort((a, b) => worth(b) - worth(a))[0];
+  /** Every seat, best first: most hearts, then the highest lighthouse, then the most whole buildings, then the later turn, since going first is an advantage. */
+  private ranked(state: DuelGameState): VerdictRow[] {
+    const rows = state.seats.map((seat): VerdictRow => ({
+      seat, ...this.lighthouseHealth(seat, state), level: this.lighthouseOf(state, seat)?.building?.level ?? 0,
+      buildings: state.grid.flat().filter((tile) => tile.owner === seat && tile.building && !tile.building.damaged).length,
+    }));
+    const order = (row: VerdictRow) => state.seats.indexOf(row.seat);
+    return rows.sort((a, b) => b.hearts - a.hearts || b.level - a.level || b.buildings - a.buildings || order(b) - order(a));
   }
 
-  /** The risk that the owner's tall towers draw a bolt to its lighthouse at the coming dawn. A last heart is always spared. */
+  /** Ends a match that has run out of rounds or time. The best placed seat wins, and the verdict says why. */
+  settle(limit: MatchLimit, state: DuelGameState = this.state()): void {
+    if (state.winner) return;
+    const standings = this.ranked(state);
+    const [first, second] = standings;
+    const by = (['hearts', 'level', 'buildings'] as const).find((key) => first[key] !== second[key]) ?? 'order';
+    state.verdict = { limit, by, standings } satisfies Verdict;
+    state.winner = first.seat;
+    state.phase = 'ended';
+  }
+
+  /** The risk that lightning takes a heart from the owner's lighthouse at each dawn from DOOM_DAY. Only the height of its island counts, and the last heart is never taken. */
   boltRisk(owner: DuelPlayerId = this.actor, state: DuelGameState = this.state()): number {
-    return this.boltRiskAt(state, owner, state.turnNumber + 1);
-  }
-  private boltRiskAt(state: DuelGameState, owner: DuelPlayerId, dawn: number): number {
     if (this.lighthouseHealth(owner, state).hearts <= 1) return 0;
-    const height = state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0);
-    return towerRisk(height, dawn);
+    return towerRisk(state.grid.flat().reduce((sum, { owner: holder, building }) => sum + (building && holder === owner ? towerPoints(building.type, building.level) : 0), 0));
   }
 
-  /** Before the weather comes for everyone, each island with tall towers may lose a heart at dawn. */
-  private towerDawn(state: DuelGameState): string {
-    const struck = this.standing(state).filter((seat) => {
-      const risk = this.boltRiskAt(state, seat, state.turnNumber);
-      return risk > 0 && this.random() < risk;
-    });
+  /** Lightning at dawn: each island is struck, or not, by its own risk, and loses a heart that cannot be mended. */
+  private lightningDawn(state: DuelGameState): string {
+    if (state.turnNumber < DOOM_DAY) return '';
+    const struck = this.standing(state).filter((seat) => this.random() < this.boltRisk(seat, state));
     if (!struck.length) return '';
     const hits = struck.map((seat): DoomHit => {
       const tile = this.lighthouseOf(state, seat)!;
@@ -697,31 +723,8 @@ export class DuelRules {
       building.weathered = (building.weathered ?? 0) + 1;
       return { seat, ...spotOf(tile), loss: 1 };
     });
-    state.doom = { turn: state.turnNumber, hits, final: false, towers: true };
-    return ` Höga torn lockade ner blixten: ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')} förlorade ett hjärta.`;
-  }
-
-  /** Late in a match the weather wears every lighthouse down, a little more each dawn, so no match goes on for ever. */
-  private doomsdayDawn(state: DuelGameState): string {
-    const loss = doomLoss(state.turnNumber);
-    if (!loss) return this.towerDawn(state);
-    const standing = this.standing(state);
-    const falling = standing.filter((seat) => this.lighthouseHealth(seat, state).hearts <= loss);
-    // Somebody has to be left to win.
-    const spared = falling.length === standing.length ? this.sturdiest(state, standing) : null;
-    const hits: DoomHit[] = [];
-    for (const seat of standing) {
-      const tile = this.lighthouseOf(state, seat)!;
-      const building = tile.building!;
-      const before = this.lighthouseHealth(seat, state).hearts;
-      building.wounds = Math.min((building.wounds ?? 0) + loss, lighthouseHearts(building.level) - (falling.includes(seat) && seat !== spared ? 0 : 1));
-      building.weathered = Math.min((building.weathered ?? 0) + loss, building.wounds);
-      hits.push({ seat, ...spotOf(tile), loss: before - this.lighthouseHealth(seat, state).hearts });
-    }
-    const fallen = falling.filter((seat) => seat !== spared);
-    for (const seat of fallen) if (!state.winner) hits.find((hit) => hit.seat === seat)!.razed = this.eliminate(state, seat);
-    state.doom = { turn: state.turnNumber, hits, final: !!state.winner };
-    return ` Domedagsvädret tog ${loss} ${loss === 1 ? 'hjärta' : 'hjärtan'} från varje fyr.${fallen.map((seat) => ` ${this.seatName(seat, state)} är ute.`).join('')}`;
+    state.doom = { turn: state.turnNumber, hits };
+    return ` Blixten slog ner och tog ett hjärta från ${struck.map((seat) => (seat === this.actor ? 'din fyr' : `fyren hos ${this.seatName(seat, state)}`)).join(' och ')}.`;
   }
 
   /** True when a charged, whole mirror shield of the tile's owner reaches it. */
@@ -748,7 +751,7 @@ export class DuelRules {
     return this.attack('bomb', row, column);
   }
 
-  /** Lets fog out over a rival's lighthouse. Its laser cannot fire before dawn. */
+  /** Lets fog out over a rival's lighthouse. Its laser cannot fire for its next two turns. */
   releaseFog(row: number, column: number): boolean {
     return this.attack('fog', row, column);
   }
@@ -844,9 +847,9 @@ export class DuelRules {
     this.pay(player, WEAPON_COSTS[weapon]);
     player.actionsRemaining -= 1;
     if (weapon === 'fog') {
-      this.seat(state, tile.owner!).foggedTurn = state.turnNumber;
-      this.logAttack(state, `Dimma släckte ${this.whose(state, 'lasern', tile.owner!)} till gryningen.`, tile, owner, { kind: 'fog', outcome: 'sent', at: spotOf(tile), hits: [] });
-      return `Dimman har släckt lasern hos ${this.seatName(tile.owner!, state)} till gryningen.`;
+      Object.assign(this.seat(state, tile.owner!), { foggedTurn: state.turnNumber, foggedUntil: this.nextRoundOf(state, tile.owner!, owner) + FOG_ROUNDS });
+      this.logAttack(state, `Dimma släckte ${this.whose(state, 'lasern', tile.owner!)} i två rundor.`, tile, owner, { kind: 'fog', outcome: 'sent', at: spotOf(tile), hits: [] });
+      return `Dimman har släckt lasern hos ${this.seatName(tile.owner!, state)} i två rundor.`;
     }
     player.attacks = { turn: state.turnNumber, count: this.attacksToday(state, owner) + 1 };
     const victim = tile.owner!;
@@ -866,8 +869,8 @@ export class DuelRules {
       const past = relay ? ` förbi skölden via ${relay.name}` : '';
       const hits = this.footprint(state, tile);
       const blow = this.strike(state, tile, !!player.techs.laser_overload, { cause: 'laser', by: owner }, this.laserHearts(owner, state));
-      this.logAttack(state, `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}${past}.${this.heartNote(state, victim, tile, blow)}`, tile, owner, { kind: 'laser', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...(blow.razed ? { razed: blow.razed } : {}), ...(relay ? { via: isletSpot(relay) } : {}) });
-      return `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${name}${past}.${this.heartNote(state, victim, tile, blow)}`;
+      this.logAttack(state, `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, victim)}${past}.${this.heartNote(state, victim, tile, blow)}${this.handedNote(state, blow)}`, tile, owner, { kind: 'laser', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...this.aftermath(blow), ...(relay ? { via: isletSpot(relay) } : {}) });
+      return `Fyrlasern ${blow.destroyed ? 'förstörde' : 'skadade'} ${name}${past}.${this.heartNote(state, victim, tile, blow)}${this.handedNote(state, blow, owner)}`;
     }
     // The overloaded beam drains the whole shield.
     shield.building!.spent = player.techs.laser_overload ? this.defenceStrength(this.seat(state, victim)) : (shield.building!.spent ?? 0) + 1;
@@ -880,8 +883,8 @@ export class DuelRules {
     const ownName = buildingForm(mirrored.building!.type, mirrored.building!.level).name;
     const hits = this.footprint(state, mirrored);
     const blow = this.strike(state, mirrored, false, { cause: 'mirror', by: victim });
-    this.logAttack(state, `Strålen studsade på ${this.whose(state, shieldName, victim)} och ${blow.destroyed ? 'förstörde' : 'skadade'} ${ownName}.`, mirrored, owner, { kind: 'laser', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), shield: spotOf(shield), hits });
-    return `Strålen studsade på ${shieldName} och ${blow.destroyed ? 'förstörde' : 'skadade'} din ${ownName}.`;
+    this.logAttack(state, `Strålen studsade på ${this.whose(state, shieldName, victim)} och ${blow.destroyed ? 'förstörde' : 'skadade'} ${ownName}.${this.handedNote(state, blow)}`, mirrored, owner, { kind: 'laser', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), shield: spotOf(shield), hits, ...this.aftermath(blow) });
+    return `Strålen studsade på ${shieldName} och ${blow.destroyed ? 'förstörde' : 'skadade'} din ${ownName}.${this.handedNote(state, blow, owner)}`;
   }
 
   /** A bomb ship sent last round reaches its target. Returns what happened, or '' when none arrived. */
@@ -915,13 +918,28 @@ export class DuelRules {
     const blow = this.strike(state, tile, false, { cause: 'bomb', by: owner });
     for (const spot of nearby) if (spot.building) this.strike(state, spot, false, { cause: 'bomb', by: owner });
     const spread = nearby.length ? ` Smällen skadade ${nearby.length} till.` : '';
-    this.logAttack(state, `Bombskeppet ${blow.destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, ship.target)}.${this.heartNote(state, ship.target, tile, blow)}${spread}`, tile, owner, { kind: 'landing', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...(blow.razed ? { razed: blow.razed } : {}) });
-    return `Bombskeppet ${blow.destroyed ? 'förstörde' : 'skadade'} ${name}.${this.heartNote(state, ship.target, tile, blow)}${spread}`;
+    this.logAttack(state, `Bombskeppet ${blow.destroyed ? 'förstörde' : 'skadade'} ${this.whose(state, name, ship.target)}.${this.heartNote(state, ship.target, tile, blow)}${this.handedNote(state, blow)}${spread}`, tile, owner, { kind: 'landing', outcome: blow.destroyed ? 'destroyed' : 'damaged', at: spotOf(tile), hits, ...this.aftermath(blow) });
+    return `Bombskeppet ${blow.destroyed ? 'förstörde' : 'skadade'} ${name}.${this.heartNote(state, ship.target, tile, blow)}${this.handedNote(state, blow, owner)}${spread}`;
   }
 
   /** Every tile a building stands on, as plain spots. */
   private footprint(state: DuelGameState, tile: DuelTile): BoardSpot[] {
     return (tile.building?.type === 'bridge' ? this.bridgeTiles(state, tile) : [tile]).map(spotOf);
+  }
+
+  /** The tiles far from the target that a hit changed, for the board to show. */
+  private aftermath({ razed, handed }: Blow): Pick<AttackShot, 'razed' | 'handed'> {
+    return { ...(razed ? { razed } : {}), ...(handed?.length ? { handed } : {}) };
+  }
+
+  /** Who got the buildings a fallen bridge cut off. With a reader it is told to that seat, otherwise it is a log line. */
+  private handedNote(state: DuelGameState, blow: Blow, reader?: DuelPlayerId): string {
+    const seats = [...new Set((blow.handed ?? []).map(({ to }) => to))];
+    return seats.map((to) => {
+      const count = blow.handed!.filter((spot) => spot.to === to).length;
+      const name = !reader ? this.logName(state, to) : to === reader ? 'dig' : this.seatName(to, state);
+      return ` ${count} ${count === 1 ? 'byggnad' : 'byggnader'} på andra sidan bron tillföll ${name}.`;
+    }).join('');
   }
 
   /** What is left of a lighthouse after a hit, for the end of a log line. */
@@ -949,8 +967,57 @@ export class DuelRules {
       head.building!.damagedBy = source;
       return { destroyed: false };
     }
+    return this.remove(state, tile);
+  }
+
+  /** Takes a building off the board. What hung on a bridge goes to the keepers of the islands it stands on, whether the bridge was shot down or torn down. */
+  private remove(state: DuelGameState, tile: DuelTile): Blow {
+    const handed = tile.building?.type === 'bridge' ? this.cutOff(state, tile) : [];
     this.clearBuilding(state, tile);
-    return { destroyed: true };
+    for (const { row, column, to } of handed) state.grid[row][column].owner = to;
+    // A second bridge covers several tiles, but the note and the board count it as one building.
+    return { destroyed: true, handed: handed.filter(({ row, column }) => !state.grid[row][column].building?.bridgeTail) };
+  }
+
+  /** The buildings that change hands if the bridge on a tile is blown up or torn down, one spot each. */
+  bridgeStakes(row: number, column: number, state: DuelGameState = this.state()): HandedSpot[] {
+    const tile = state.grid[row]?.[column];
+    if (tile?.building?.type !== 'bridge') return [];
+    return this.cutOff(state, tile).filter((spot) => !state.grid[spot.row][spot.column].building!.bridgeTail);
+  }
+
+  /**
+   * Every tile that hangs on a bridge: its owner's buildings in a chain from it on someone else's island. When the
+   * bridge falls each goes to the seat whose island it stands on. A chain that still reaches the owner's own island,
+   * by land or by another bridge, stays, and so does land whose keeper is out.
+   */
+  private cutOff(state: DuelGameState, bridge: DuelTile): HandedSpot[] {
+    const owner = bridge.owner!;
+    const span = this.bridgeTiles(state, bridge);
+    const seen = new Set<DuelTile>(span);
+    const lost: HandedSpot[] = [];
+    for (const start of span.flatMap((spot) => this.neighbours(state, spot))) {
+      const chain: { tile: DuelTile; island?: DuelPlayerId }[] = [];
+      let anchored = false;
+      const visit = (tile: DuelTile, from?: DuelPlayerId) => {
+        if (seen.has(tile) || tile.owner !== owner || !tile.building) return;
+        const across = tile.building.type === 'bridge' ? this.bridgeTiles(state, tile) : null;
+        const ends = across ? this.bridgeEnds(state, tile) : [];
+        if (tile.home === owner || ends.includes(owner)) anchored = true;
+        // Another bridge goes with the island it was reached from.
+        const island = across ? from ?? ends[0] : tile.home;
+        for (const spot of across ?? [tile]) {
+          seen.add(spot);
+          chain.push({ tile: spot, island });
+        }
+      };
+      visit(start);
+      // The chain grows while it is walked.
+      for (const { tile, island } of chain) for (const next of this.neighbours(state, tile)) visit(next, island);
+      if (anchored) continue;
+      for (const { tile, island } of chain) if (island && !this.seat(state, island).out) lost.push({ ...spotOf(tile), to: island });
+    }
+    return lost;
   }
 
   private canBeHit(tile: DuelTile): boolean { return !!tile.building && !['lighthouse', 'cottage'].includes(tile.building.type); }
@@ -965,9 +1032,15 @@ export class DuelRules {
   }
 
   private bridgeTiles(state: DuelGameState, tile: DuelTile): DuelTile[] {
-    const span = this.spans(state).find((candidate) => candidate.tiles.some((spot) => spot.row === tile.row && spot.column === tile.column)
+    return this.builtSpan(state, tile)?.tiles.map((spot) => state.grid[spot.row][spot.column]) ?? [tile];
+  }
+
+  /** The two islands the bridge on a tile links. */
+  private bridgeEnds(state: DuelGameState, tile: DuelTile): DuelPlayerId[] { return this.builtSpan(state, tile)?.ends ?? []; }
+
+  private builtSpan(state: DuelGameState, tile: DuelTile): BridgeSpan | undefined {
+    return this.spans(state).find((candidate) => candidate.tiles.some((spot) => spot.row === tile.row && spot.column === tile.column)
       && candidate.tiles.every((spot) => state.grid[spot.row][spot.column].building?.type === 'bridge' && state.grid[spot.row][spot.column].owner === tile.owner));
-    return span ? span.tiles.map((spot) => state.grid[spot.row][spot.column]) : [tile];
   }
 
   /** Leaves the tile free again. A bridge goes with all its tiles. */
@@ -1008,7 +1081,7 @@ export class DuelRules {
   }
 
   /** Chance that an attack on a held islet succeeds: 2 of 4 die faces. */
-  readonly isletAttackOdds = ISLET_WIN_FACES.length / 4;
+  readonly isletAttackOdds = ISLET_WIN_FACES.length / BATTLE_DIE_SIDES;
 
   /** Ships only dock where there is a trading harbour. */
   canTrade(owner: DuelPlayerId = this.actor): boolean {
@@ -1091,6 +1164,7 @@ export class DuelRules {
       const discardSet = new Set(uniqueIndices);
       player.hand = player.hand.filter((_, index) => !discardSet.has(index));
     }
+    const round = (state.turnNumber - 1) * 6 + state.cycleStep;
     state.phase = 'cpu';
     state.roundReport = this.collectProduction(state, this.actor, true);
     this.checkGoals(state, this.actor);
@@ -1111,10 +1185,12 @@ export class DuelRules {
       if (state.cycleStep === 6 && state.turnNumber >= STORM_START_DAY && !player.techs.storm_catcher) message = `Natt 2: stormen skadar oupplysta byggnader när rundan slutar.${drawNote}`;
       this.status.set(bombNote ? `${bombNote} ${message}` : message);
     }
+    if (round >= MAX_ROUNDS) this.settle({ unit: 'rounds', count: round }, state);
     // A bomb that lands as your turn begins can end the match too.
     if (state.winner) {
       state.phase = 'ended';
-      this.status.set(state.winner === this.actor ? 'Du vann! Din fyr är den enda som lyser.' : `Din fyr har fallit. ${this.seatName(state.winner!)} vann.`);
+      if (state.verdict) this.status.set(`Runda ${round} var den sista. ${state.winner === this.actor ? 'Du vann!' : `${this.seatName(state.winner)} vann.`}`);
+      else this.status.set(state.winner === this.actor ? 'Du vann! Din fyr är den enda som lyser.' : `Din fyr har fallit. ${this.seatName(state.winner!)} vann.`);
     }
     state.lastMove = this.status();
     this.publish(state);
@@ -1169,8 +1245,7 @@ export class DuelRules {
     let doomNote = '';
     if (state.cycleStep === 1) {
       state.turnNumber += 1;
-      doomNote = this.doomsdayDawn(state);
-      if (state.winner) return doomNote;
+      doomNote = this.lightningDawn(state);
       for (const tile of state.grid.flat()) if (tile.building?.spent) tile.building.spent = 0;
       for (const islet of state.islets) islet.spent = false;
       if (state.turnNumber >= CONTRACT_START_DAY) {
@@ -1332,8 +1407,8 @@ export class DuelRules {
     return { roll, won };
   }
 
-  /** A four-sided die, 1 to 4. */
-  private rollDie(): number { return 1 + Math.floor(this.random() * 4); }
+  /** A six-sided die, 1 to 6. */
+  private rollDie(): number { return 1 + Math.floor(this.random() * BATTLE_DIE_SIDES); }
 
   private createPlayer(): DuelPlayer {
     const techs = {};
@@ -1914,7 +1989,7 @@ export class DuelRules {
   }
 
   /** How much a rival's building is worth taking out. */
-  private targetValue(state: DuelGameState, tile: DuelTile): number {
+  private targetValue(state: DuelGameState, tile: DuelTile, attacker: DuelPlayerId): number {
     const { type, level, damaged } = tile.building!;
     const victim = this.seat(state, tile.owner!);
     const { hearts, most } = this.lighthouseHealth(tile.owner!, state);
@@ -1925,7 +2000,13 @@ export class DuelRules {
     // A second hit destroys, which is worth far more than another scratch, and the leader is the one to stop.
     // What makes the goods for repairs matters most: without it the lighthouse stops healing.
     const mends = Object.keys(buildingForm(type, level).produces).some((key) => MEND_COST[key as ResourceKey]);
-    return ((mends ? 30 : 0) + made + level * 3 + (type === 'mirror_shield' ? 8 : 0)) * (damaged ? 2 : 1) * (this.seat(state, tile.owner!).goalIndex === leader ? 1.4 : 1);
+    // A bridge is worth what hangs on it, most of all when it stands on the attacker's own island.
+    const stakes = type === 'bridge' ? this.bridgeStakes(tile.row, tile.column, state).reduce((sum, { row, column, to }) => {
+      const building = state.grid[row][column].building!;
+      const yields = Object.values(buildingForm(building.type, building.level).produces).reduce((total, amount) => total + amount, 0);
+      return sum + (yields + building.level * 3) * (to === attacker ? 2 : 1);
+    }, 0) : 0;
+    return ((mends ? 30 : 0) + made + level * 3 + (type === 'mirror_shield' ? 8 : 0) + stakes) * (damaged ? 2 : 1) * (this.seat(state, tile.owner!).goalIndex === leader ? 1.4 : 1);
   }
 
   /** Stations for the computer: salvage early, then what the arms race calls for. */
@@ -1960,7 +2041,7 @@ export class DuelRules {
           // Wearing down a shield or a net is worth something too, but not when the beam bounces back.
           const shield = weapon === 'laser' ? this.shieldFor(state, tile) : null;
           const stopped = shield && !this.hasRelay(owner, state) ? (shield.building!.level >= 3 ? 0 : 0.4) : tile.building!.net && weapon === 'bomb' ? 0.4 : 1;
-          return { tile, value: this.targetValue(state, tile) * stopped };
+          return { tile, value: this.targetValue(state, tile, owner) * stopped };
         })
         .filter(({ value }) => value > 0)
         .sort((a, b) => b.value - a.value)[0];
@@ -1968,7 +2049,7 @@ export class DuelRules {
     });
   }
 
-  /** Fog for the computer: worth more the more shots the rival's laser has left before dawn. */
+  /** Fog for the computer: kept for the dark, when every rival with a laser can fire it and it bites hardest. */
   private fogMoves(state: DuelGameState, owner: DuelPlayerId): AiMove[] {
     if (this.weaponBlocker('fog', owner, state)) return [];
     const player = this.seat(state, owner);
@@ -1978,17 +2059,15 @@ export class DuelRules {
       .filter((tile) => tile.building?.type === 'lighthouse' && !this.targetBlocker('fog', tile.row, tile.column, owner, state))
       // Whoever is behind puts out the leader's laser first and saves up for research later.
       .filter((tile) => spare || steps(this.seat(state, tile.owner!)) > steps(player))
-      .map((tile) => ({ tile, shots: this.laserShotsLeft(state, tile.owner!, owner), lead: this.seat(state, tile.owner!).goalIndex }))
-      .filter(({ shots }) => shots >= 2)
-      .sort((a, b) => b.shots - a.shots || b.lead - a.lead)[0];
-    return best ? [{ score: best.shots * FOG_SHOT_VALUE, label: '', run: () => { this.attackFor(state, 'fog', best.tile, owner); } }] : [];
+      .filter((tile) => this.fogHidesDark(state, tile.owner!, owner))
+      .sort((a, b) => this.seat(state, b.owner!).goalIndex - this.seat(state, a.owner!).goalIndex)[0];
+    return best ? [{ score: FOG_VALUE, label: '', run: () => { this.attackFor(state, 'fog', best, owner); } }] : [];
   }
 
-  /** Rounds before dawn when a rival's laser could still fire, seen from the seat whose turn it is. */
-  private laserShotsLeft(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): number {
-    const next = state.cycleStep + (state.seats.indexOf(rival) > state.seats.indexOf(owner) ? 0 : 1);
-    const first = this.lighthouseLevel(state, rival) >= 6 ? next : Math.max(next, 4);
-    return Math.max(0, 7 - first);
+  /** True when fog let out now would cover only dusk and night rounds. */
+  private fogHidesDark(state: DuelGameState, rival: DuelPlayerId, owner: DuelPlayerId): boolean {
+    const first = this.nextRoundOf(state, rival, owner) - state.turnNumber * 6;
+    return first >= 4 && first + FOG_ROUNDS - 1 <= 6;
   }
 
   /** What a mirror shield on a tile would protect, once anyone is close to having a laser. */

@@ -1,6 +1,6 @@
 import { BLACK_MARKET, DUEL_TECHS, ISLET_STATIONS } from './duel-data';
 import { DuelRules } from './duel-rules';
-import { DuelGameState, DuelPlayerId, DuelTechKey, IsletStation } from './duel.models';
+import { DuelGameState, DuelPlayerId, DuelTechKey, IsletStation, MatchLimit } from './duel.models';
 import { ResourceKey } from './game.models';
 
 /**
@@ -125,6 +125,10 @@ export const duelEngine = {
   winner(game: OnlineDuel): number | null {
     const winner = game.duel.winner;
     return winner ? game.duel.seats.indexOf(winner) : null;
+  },
+
+  settle(game: OnlineDuel, limit: MatchLimit): void {
+    withRules(game, 0, (rules) => rules.settle(limit));
   },
 
   out(game: OnlineDuel, seat: number): boolean {

@@ -174,3 +174,103 @@ describe('answers to a tap', () => {
     expect(app.banner()?.sub).toBe('Det är inte din tur.');
   });
 });
+
+describe('switching between the match on the phone and one online', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents();
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  /** A phone with its own match on the round island, 16 rows, that joins an online duel, which has fewer. */
+  const joined = () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const game = TestBed.inject(DuelGameService);
+    game.startNewMatch('normal', 3);
+    const fixture = TestBed.createComponent(DuelApp);
+    const app = fixture.componentInstance;
+    fixture.detectChanges();
+    const join = () => {
+      const online = duelEngine.create(2, 7, [0, 1]);
+      const map = seatMap(online.duel.seats, 1, online.duel.layout);
+      game.enterOnline({ move: () => undefined, done: () => undefined, serverTile: (row, column) => ({ row, column }), seatsAhead: () => seatsAhead(map) });
+      game.applyOnline(toLocalState(duelEngine.view(online, 1).duel, map, ['Ada', 'Bo']), false);
+    };
+    return { app, game, fixture, join };
+  };
+
+  it('selects your lighthouse on the board that is shown', () => {
+    const { app, game, fixture, join } = joined();
+    const drawn = vi.spyOn(IslandSceneService.prototype, 'sync');
+    expect(app.selectedTile().row).toBeGreaterThanOrEqual(10);
+    join();
+    fixture.detectChanges();
+    expect(app.state().layout).not.toBe('ring');
+    expect(app.selectedTile()).toEqual(game.homeTile());
+    expect(app.selectedTileData.building?.type).toBe('lighthouse');
+    // The island in 3D is the online one too, without waiting for a tap.
+    expect(drawn.mock.lastCall?.[0].grid.length).toBe(app.state().grid.length);
+
+    game.leaveOnline();
+    fixture.detectChanges();
+    expect(app.state().layout).toBe('ring');
+    expect(app.selectedTile()).toEqual(game.homeTile());
+  });
+
+  it('keeps the tile you picked while the online match goes on', () => {
+    const { app, game, fixture, join } = joined();
+    join();
+    fixture.detectChanges();
+    app.chooseTile(0, 0);
+    game.applyOnline(structuredClone(game.state()), true);
+    fixture.detectChanges();
+    expect(app.selectedTile()).toEqual({ row: 0, column: 0 });
+  });
+
+  it('drops the card, the aim and the replay of the match you left', () => {
+    const { app, game, fixture, join } = joined();
+    const far = game.homeTile();
+    app.startAiming('laser', far);
+    app.selectedCardIndex.set(0);
+    const before = structuredClone(game.state().grid);
+    game.onlineReplay.set({ id: 1, before, ahead: [] });
+    fixture.detectChanges();
+    expect(app.replay()).not.toBeNull();
+    join();
+    fixture.detectChanges();
+    expect(app.aiming()).toBeNull();
+    expect(app.aimTarget()).toBeNull();
+    expect(app.selectedCardIndex()).toBeNull();
+    expect(app.replay()).toBeNull();
+    vi.advanceTimersByTime(20000);
+    fixture.detectChanges();
+    expect(app.replay()).toBeNull();
+  });
+});
+
+describe('the battle die', () => {
+  beforeEach(async () => { await TestBed.configureTestingModule({ imports: [DuelApp] }).compileComponents(); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the old flag on the islet until the die lies still', () => {
+    vi.spyOn(IslandSceneService.prototype, 'initialize').mockImplementation(() => undefined);
+    const thrown = vi.spyOn(IslandSceneService.prototype, 'throwDie').mockReturnValue(true);
+    const app = TestBed.createComponent(DuelApp).componentInstance;
+    app.game.startNewMatch('normal', 2);
+    const state = app.game.state();
+    state.islets[0].owner = 'cpu';
+    vi.spyOn(app.game, 'claimIslet').mockImplementation(() => {
+      app.game.state.set({ ...state, islets: state.islets.map((islet, index) => (index ? islet : { ...islet, owner: 'player' as const })) });
+      return { roll: 5, won: true };
+    });
+    app.claimIslet(0);
+    expect(thrown.mock.calls[0][0]).toBe(true);
+    expect(app.sceneView().islets[0].owner).toBe('cpu');
+    app.closeDice();
+    expect(app.dice()).not.toBeNull();
+    thrown.mock.calls[0][1].done();
+    expect(app.sceneView().islets[0].owner).toBe('player');
+    app.closeDice();
+    expect(app.dice()).toBeNull();
+  });
+});

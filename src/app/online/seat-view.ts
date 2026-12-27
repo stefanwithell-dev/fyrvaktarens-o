@@ -39,6 +39,7 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.seats = server.seats.map((id) => seat(id)!).sort((a, b) => LOCAL_SEATS.indexOf(a) - LOCAL_SEATS.indexOf(b));
   local.humans = (server.humans ?? []).map((id) => seat(id)!);
   local.winner = seat(server.winner);
+  if (server.verdict) local.verdict = { ...server.verdict, standings: server.verdict.standings.map((row) => ({ ...row, seat: seat(row.seat)! })) };
   local.players = Object.fromEntries(Object.entries(server.players).map(([id, player]) => [seat(id as DuelPlayerId), player])) as DuelGameState['players'];
   for (const player of Object.values(local.players)) {
     if (player.bombShip) player.bombShip = { ...player.bombShip, column: column(player.bombShip.column), target: seat(player.bombShip.target)! };
@@ -47,9 +48,9 @@ export function toLocalState(server: DuelGameState, map: SeatMap, names: string[
   local.cpuActors = (server.cpuActors ?? []).map((id) => seat(id)) as DuelGameState['cpuActors'];
   local.cpuSpots = (server.cpuSpots ?? []).map((spot) => (spot ? { row: spot.row, column: column(spot.column) } : null));
   const spot = (at: BoardSpot): BoardSpot => ({ row: at.row, column: column(at.column) });
-  const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.razed ? { razed: one.razed.map(spot) } : {}), ...(one.shield ? { shield: spot(one.shield) } : {}), ...(one.via ? { via: spot(one.via) } : {}) });
+  const shot = (one: AttackShot): AttackShot => ({ ...one, by: seat(one.by)!, at: spot(one.at), hits: one.hits.map(spot), ...(one.razed ? { razed: one.razed.map(spot) } : {}), ...(one.handed ? { handed: one.handed.map((at) => ({ ...spot(at), to: seat(at.to)! })) } : {}), ...(one.shield ? { shield: spot(one.shield) } : {}), ...(one.via ? { via: spot(one.via) } : {}) });
   local.cpuShots = (server.cpuShots ?? []).map((one) => (one ? shot(one) : null));
-  if (server.doom) local.doom = { ...server.doom, hits: server.doom.hits.map((hit) => ({ ...hit, ...spot(hit), seat: seat(hit.seat)!, ...(hit.razed ? { razed: hit.razed.map(spot) } : {}) })) };
+  if (server.doom) local.doom = { ...server.doom, hits: server.doom.hits.map((hit) => ({ ...hit, ...spot(hit), seat: seat(hit.seat)! })) };
   if (server.lastShot) local.lastShot = shot(server.lastShot);
   local.islets = server.islets.map((islet) => ({ ...islet, owner: seat(islet.owner), ...(islet.column === undefined ? {} : { column: column(islet.column) }) }));
   local.names = Object.fromEntries(server.seats.map((id, index) => [seat(id), names[index] ?? '']));

@@ -1,5 +1,5 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, input, output, viewChild } from '@angular/core';
-import { BREAD_UPKEEP, DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, FIXTURES, FOOD_CHAIN, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, DOOM_DAY, TOWER_RISK_DAY, towerPoints, towerRisk, buildingForm, renovationCost, upgradeTech } from '../game/duel-data';
+import { BREAD_UPKEEP, DIGGERS, DUEL_BUILDINGS, DUEL_TECHS, FIXTURES, FOOD_CHAIN, MILL_FED, NIGHT_FOCUS, OUTPUT_BONUS, DOOM_DAY, towerPoints, towerRisk, buildingForm, renovationCost, upgradeTech } from '../game/duel-data';
 import { DuelBuildingType, DuelTechs } from '../game/duel.models';
 import { RESOURCES, TERRAINS } from '../game/game-data';
 import { ResourceAmounts, ResourceKey } from '../game/game.models';
@@ -25,10 +25,10 @@ export function cardTips(type: DuelBuildingType, techs: DuelTechs): string[] {
   if (type === 'alchemy_tower') tips.push('Lyser upp rutorna närmast runt om, även snett, så att de arbetar på natten.');
   const tall = [1, 2, 3].find((level) => towerPoints(type, level));
   if (tall) {
-    const risk = Math.round(towerRisk(1, TOWER_RISK_DAY) * 100);
-    tips.push(`${tall > 1 ? `Från nivå ${tall} är den så hög att den` : 'Är så hög att den'} lockar blixten: ${risk} % större risk att din fyr förlorar ett hjärta i gryningen, dygn ${TOWER_RISK_DAY} till ${DOOM_DAY - 1}.`);
+    const risk = Math.round(towerRisk(1) * 100);
+    tips.push(`${tall > 1 ? `Från nivå ${tall} är den så hög att den` : 'Är så hög att den'} lockar blixten: ${risk} % större risk att din fyr förlorar ett hjärta, varje gryning från dygn ${DOOM_DAY}.`);
   }
-  if (type === 'bridge') tips.push('Behöver en smedja och en egen byggnad vid kanalens strand. Holmarna går inte att bygga över.');
+  if (type === 'bridge') tips.push('Behöver en smedja och en egen byggnad vid kanalens strand. Holmarna går inte att bygga över.', 'Sprängs eller rivs bron tillfaller byggnaderna i kedja från den öns ägare, om de inte hänger ihop med din egen ö på annat sätt.');
   if (NIGHT_FOCUS.includes(type)) tips.push(`Ger ${percent(OUTPUT_BONUS.nightFocus)} mer på natten om den står i ljuset.`);
   if (!FIXTURES.includes(type)) tips.push(`Äter ${BREAD_UPKEEP.perBuilding} bröd per runda. Bara öns ${BREAD_UPKEEP.freeBuildings} första byggnader äter inget.`);
   if (FOOD_CHAIN.includes(type)) tips.push('Arbetar för fullt även när brödet är slut.');

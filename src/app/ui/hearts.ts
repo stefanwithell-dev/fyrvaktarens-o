@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 export interface LighthouseHealth { hearts: number; most: number; gone: number }
 
-/** The hearts of a lighthouse: ♥ is whole, ♡ can be mended, and a crossed-out heart was taken by the doomsday weather. */
+/** The hearts of a lighthouse: ♥ is whole, ♡ can be mended, and a crossed-out heart was taken by lightning. */
 @Component({
   selector: 'app-hearts',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,6 +27,6 @@ export class Hearts {
   readonly label = computed(() => {
     const { hearts, most } = this.health();
     const taken = this.kinds().filter((kind) => kind === 'taken').length;
-    return `${hearts} av ${most} hjärtan${taken ? `, ${taken} ${taken === 1 ? 'taget' : 'tagna'} av domedagsvädret` : ''}`;
+    return `${hearts} av ${most} hjärtan${taken ? `, ${taken} ${taken === 1 ? 'taget' : 'tagna'} av blixten` : ''}`;
   });
 }

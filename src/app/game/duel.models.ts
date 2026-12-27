@@ -43,8 +43,10 @@ export interface DuelPlayer {
   laserAt?: number;
   /** The bomb ship at sea. It arrives when its owner's next turn begins. */
   bombShip?: BombShip | null;
-  /** The latest dygn someone let fog out over this seat's lighthouse. Its laser is out until that dygn ends. */
+  /** The latest dygn someone let fog out over this seat's lighthouse. The next fog has to wait (see FOG_EVERY). */
   foggedTurn?: number;
+  /** The first round (see roundStamp) when that fog is gone and the laser works again. */
+  foggedUntil?: number;
   /** How many attacks this seat has taken in a round, so three rivals cannot flatten one island at once. */
   hits?: { round: number; count: number };
   /** Shots and ships sent in a dygn. The easy computer holds back. */
@@ -53,7 +55,7 @@ export interface DuelPlayer {
   out?: boolean;
 }
 
-/** The fog harms nothing: it only puts out a rival's laser until dawn. */
+/** The fog harms nothing: it only puts out a rival's laser for a couple of rounds. */
 export type DuelWeapon = 'laser' | 'bomb' | 'fog';
 
 /**
@@ -76,9 +78,14 @@ export interface AttackShot {
   hits: BoardSpot[];
   /** When a lighthouse fell: every other tile of the island that went with it. */
   razed?: BoardSpot[];
+  /** When a bridge fell: the buildings it cut off, and who has them now. */
+  handed?: HandedSpot[];
 }
 
 export interface BoardSpot { row: number; column: number }
+
+/** A building that changed hands, and the seat that got it. */
+export interface HandedSpot extends BoardSpot { to: DuelPlayerId }
 
 export interface BombShip { row: number; column: number; target: DuelPlayerId; launchedAt: number }
 
@@ -115,22 +122,46 @@ export interface CanalIslet {
 /** One station for each act: salvage from wrecks, mines against bomb ships, a mirror that aims the laser past shields. */
 export type IsletStation = 'salvage' | 'mines' | 'relay';
 
-/** What doomsday weather did to one lighthouse. */
+/** What lightning at dawn did to one lighthouse. */
 export interface DoomHit extends BoardSpot {
   seat: DuelPlayerId;
-  /** Hearts it took. The last lighthouse standing can lose fewer than the rest. */
+  /** Hearts it took. */
   loss: number;
-  /** The whole island, when the lighthouse fell. */
-  razed?: BoardSpot[];
+}
+
+/** Where one seat stood when the match stopped at one of its limits. */
+export interface VerdictRow {
+  seat: DuelPlayerId;
+  hearts: number;
+  most: number;
+  gone: number;
+  /** Lighthouse level. */
+  level: number;
+  /** Buildings that are not damaged. */
+  buildings: number;
+}
+
+/** What stopped a match that nobody had won: so many rounds, or so many hours. */
+export interface MatchLimit { unit: 'rounds' | 'hours'; count: number }
+
+/** How a match that ran out of rounds or time was decided. */
+export interface Verdict {
+  limit: MatchLimit;
+  /** The first thing that told the winner and the runner-up apart. 'order' means they were equal in everything. */
+  by: 'hearts' | 'level' | 'buildings' | 'order';
+  /** Every seat, best first. Seats without a lighthouse have most 0. */
+  standings: VerdictRow[];
 }
 
 export interface DuelGameState {
-  /** The latest doomsday weather, so it can be shown. final: it ended the match. towers: only the islands whose tall towers drew it were struck. */
-  doom?: { turn: number; hits: DoomHit[]; final: boolean; towers?: boolean };
+  /** The latest lightning at dawn, so it can be shown. */
+  doom?: { turn: number; hits: DoomHit[] };
   cycleStep: DuelCycleStep;
   turnNumber: number;
   phase: 'player' | 'cpu' | 'ended';
   winner: DuelPlayerId | null;
+  /** Set when the match stopped at a limit instead of with one lighthouse left. */
+  verdict?: Verdict;
   difficulty: DuelDifficulty;
   /** Which board the match is played on. Saves from before the round island have none (a duel). */
   layout?: DuelLayout;

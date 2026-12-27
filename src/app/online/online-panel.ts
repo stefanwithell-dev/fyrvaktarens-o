@@ -32,7 +32,8 @@ export class OnlinePanel implements OnInit {
   saveName(): void { if (this.nameDraft().trim()) this.online.setName(this.nameDraft()); }
 
   leave(): void {
-    if (this.online.room()) this.online.leaveRoom();
+    if (this.online.joining()) { this.online.leaveRoom(); this.online.notice.set(''); }
+    else if (this.online.room()) this.online.leaveRoom();
     else { this.online.closeLobby(); this.back.emit(); }
   }
 

@@ -1,25 +1,18 @@
+import { ROOM_LIMITS } from '../src/app/online/room-core';
+
 /**
  * Every cap that keeps online play inside the Cloudflare free tier.
  * The account's quotas are shared with other apps, so this app may use at most
  * about 20 % of each daily quota. See the plan doc for the numbers behind them.
  */
 export const LIMITS = {
-  /** Online matches that may start per UTC day. ~1800 rows written each (about 62 rounds with four seats) → ~21k of 100k. */
-  gamesPerDay: 12,
+  /** Online matches that may start per UTC day. ~2100 rows written each (about 72 rounds with four seats) → ~21k of 100k. */
+  gamesPerDay: 10,
   /** People connected to the lobby at once. */
   lobbySockets: 50,
   /** Invites one person may send per minute. */
   invitesPerMinute: 4,
-  /** A match stops after this many rounds, whatever happens. */
-  maxRounds: 75,
-  /** Moves one seat may make in one turn. */
-  movesPerTurn: 20,
-  /** Seconds a person has for one turn before the computer plays the rest of it. */
-  turnSeconds: 90,
-  /** Seconds a dropped person keeps their turn before the computer takes it. */
-  dropSeconds: 60,
-  /** A match is closed this long after it was created. */
-  maxMatchMs: 3 * 60 * 60 * 1000,
+  ...ROOM_LIMITS,
   /** A finished match is deleted this long after it ended. */
   keepEndedMs: 24 * 60 * 60 * 1000,
   /** Messages one socket may send per 10 seconds before it is closed. */

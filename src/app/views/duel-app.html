@@ -15,10 +15,10 @@
       <button type="button" class="crest-night" [class.alert]="shownNight() || roundsToNight() <= 1" (click)="explainNight()" [title]="stormNote()">{{ nightLabel() }}</button>
     </div>
     @let next = doom();
-    @if (next || boltRisk()) {
-      <button type="button" class="doom-clock" [class.near]="!!next && next.rounds <= 2" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
+    @if (next) {
+      <button type="button" class="doom-clock" [class.near]="next <= 2 && boltRisk()" (click)="explainDoom()" [title]="doomLabel()" [attr.aria-label]="doomLabel()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path class="doom-cloud" d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 7.2a4 4 0 0 1-.5 7.8z" /><path class="doom-bolt" d="M13 10l-4.5 6.5h3L10 22l5.5-7.5h-3L15 10z" /></svg>
-        <span>@if (next) {<b>−{{ next.loss }} ♥@if (boltRisk()) {<i>⚡{{ boltRisk() }} %</i>}</b><small>{{ next.rounds }} {{ next.rounds === 1 ? 'runda' : 'rundor' }}</small>} @else {<b>{{ boltRisk() }} %</b><small>blixtrisk</small>}</span>
+        <span><b>{{ boltRisk() }} %</b><small>{{ next }} {{ next === 1 ? 'runda' : 'rundor' }}</small></span>
       </button>
     }
     <div class="day-dial" role="img" [attr.aria-label]="'Dygnscykel: ' + shownCycleLabel()">
@@ -208,7 +208,7 @@
             }
           }
         }
-        <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Slå 3 eller 4 på den fyrsidiga tärningen för att vinna. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
+        <p class="panel-note">En holme som {{ rivals().length > 1 ? 'en CPU' : 'CPU' }} håller tar du genom att anfalla. Då kastas en sexsidig tärning: tre sidor visar ♛ seger och tre ✕ förlust. Kostnaden och handlingen går åt även om anfallet misslyckas.</p>
         }
       }
       @case ('cpu') {
@@ -230,6 +230,7 @@
       <div><span class="kicker">{{ game.terrain(selectedTileData.terrain).name }} · {{ selectedOwnerLabel }} · {{ selectedLightStatus }}</span>
         <h2>{{ buildingName(building) }}</h2></div></div>
     <p class="hint">{{ selectedForm?.description }}</p>
+    @if (bridgeStakes(selectedTile()); as stakes) {<p class="hint">Sprängs eller rivs bron: {{ stakes }}.</p>}
     <div class="level-track" [attr.aria-label]="'Nivå ' + building.level + ' av ' + maxLevel(building.type)">
       @for (lv of levelSteps(building.type); track lv) {<i [class.on]="lv <= building.level" [class.next]="lv === building.level + 1"></i>}
       <span>Nivå {{ building.level }}/{{ maxLevel(building.type) }}</span>
@@ -238,9 +239,9 @@
       <div class="heart-box">
         <app-hearts class="hearts" [health]="fyr" />
         <p>{{ selectedTileData.owner === 'player' ? 'Fyren går att laga så länge du har sten, plankor och stål. Skydda byggnaderna som ger det.' : 'Går att träffa direkt, men ägaren lagar den med sten, plankor och stål. Skjut sönder den produktionen först så läker fyren inte.' }}</p>
-        @if (fyr.gone) {<p>Domedagsvädret har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }}. {{ fyr.gone === 1 ? 'Det' : 'De' }} går inte att laga.</p>}
+        @if (fyr.gone) {<p>Blixten har tagit {{ fyr.gone }} {{ fyr.gone === 1 ? 'hjärta' : 'hjärtan' }}. {{ fyr.gone === 1 ? 'Det' : 'De' }} går inte att laga.</p>}
         @let risk = riskOf(selectedTileData.owner!);
-        @if (risk) {<p>⚡ Höga torn på ön ger {{ risk }} % risk att blixten tar ett hjärta i gryningen.</p>}
+        @if (risk) {<p>⚡ Höga torn på ön ger {{ risk }} % risk att blixten tar ett hjärta varje gryning från dygn 6.</p>}
         @if (selectedTileData.owner === 'player' && fyr.hearts < fyr.most - fyr.gone) {
           <div class="cost-chips">@for (item of costItems(mendCost); track item.key) {<span class="cost-chip" [class.short]="item.have < item.need"><app-resource-icon [key]="item.key" />{{ item.need }}</span>}</div>
           <button class="btn btn-small btn-repair" type="button" (click)="repair()" [disabled]="!!mendBlocker() || state().phase !== 'player'" [title]="mendBlocker()">🔧 Laga ett hjärta · ingen handling</button>
@@ -370,13 +371,13 @@
 <!-- Phase banner & CPU replay ------------------------------------------------ -->
 @if (banner(); as phase) {@for (run of [phase.id]; track run) {<div class="phase-banner" [attr.data-tone]="phase.tone" [style.animation-duration.ms]="phase.ms" aria-live="polite"><h2>{{ phase.title }}</h2><p>{{ phase.sub }}</p></div>}}
 
-@if (dice(); as roll) {<div class="dice-backdrop" role="status" aria-live="polite">
-  <div class="dice-card frame" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
-    <span class="kicker">Anfall mot {{ roll.name }}</span>
-    @for (throwId of [roll.id]; track throwId) {<canvas #diceCanvas class="dice-canvas" aria-hidden="true"></canvas>}
+<!-- The die itself rolls on the 3D board; this is only the text below it -->
+@if (dice(); as roll) {<div class="dice-throw">
+  <div class="dice-card frame" role="status" aria-live="polite" [class.won]="!roll.rolling && roll.won" [class.lost]="!roll.rolling && !roll.won">
+    <span class="kicker">Anfall mot {{ roll.before.name }}</span>
     <h2>{{ roll.rolling ? 'Tärningen rullar…' : roll.won ? '♛ Seger! Holmen är din.' : '✕ Anfallet slogs tillbaka.' }}</h2>
-    <p>Två sidor visar <b class="sym-win">♛ seger</b> och två <b class="sym-loss">✕ förlust</b></p>
-    @if (!roll.rolling) {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
+    @if (roll.rolling) {<p>Tre sidor visar <b class="sym-win">♛ seger</b> och tre <b class="sym-loss">✕ förlust</b></p>}
+    @else {<button type="button" class="btn btn-gold btn-small" (click)="closeDice()">Fortsätt</button>}
   </div>
 </div>}
 
@@ -429,6 +430,14 @@
     <span class="kicker">Expeditionen avslutad</span>
     <h2 id="finale-title">{{ state().winner === 'player' ? 'Seger!' : 'Förlust' }}</h2>
     <p>{{ finaleText() }}</p>
+    @if (state().verdict; as verdict) {<ol class="verdict">
+      @for (row of verdict.standings; track row.seat; let first = $first) {<li [class.first]="first">
+        <span class="verdict-name">{{ game.seatName(row.seat) }}@if (first) {<small>Vinnare</small>}</span>
+        @if (row.most) {<app-hearts class="hearts" [health]="row" />
+          @if (verdict.by !== 'hearts') {<span class="verdict-more">Fyrnivå {{ row.level }}@if (verdict.by !== 'level') { · {{ row.buildings }} hela byggnader}</span>}
+        } @else {<span class="hearts">utslagen</span>}
+      </li>}
+    </ol>}
     <p class="kicker">{{ state().turnNumber }} dygn · nivå {{ difficulties[state().difficulty].label }} · {{ player.shipsFulfilled }} leveranser</p>
     <div class="dialog-actions"><button class="btn btn-ghost" type="button" (click)="openTitle(); newMatchSeats.set(state().seats.length); titleStage.set('difficulty')">Byt nivå</button><button class="btn btn-gold" type="button" (click)="newMatch()">Spela igen</button></div>
   </section>

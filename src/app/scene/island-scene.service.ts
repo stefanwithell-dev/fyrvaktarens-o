@@ -4,10 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TERRAINS } from '../game/game-data';
 import { BuildingType, GameState, IslandTile } from '../game/game.models';
-import { chargesLeft, researchAct, lighthouseHearts } from '../game/duel-data';
+import { chargesLeft, fogLeft, researchAct, lighthouseHearts } from '../game/duel-data';
 import { AttackShot, BoardSpot, CanalIslet, DoomHit, DuelGameState, DuelPlayerId, IsletStation } from '../game/duel.models';
 import { BattleEffects, BattleShot, firstStop } from './battle-effects';
 import { DoomSky } from './doom-sky';
+import { BoardDie, DiceCues } from './dice-roller';
 import { CameraView, LaserCues, LaserScene } from './laser-scene';
 import { waterRoute } from './water-route';
 type SceneState = GameState | DuelGameState;
@@ -110,6 +111,8 @@ export class IslandSceneService {
   private doomWanted = { active: false, calm: false };
   /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
   private laser?: LaserScene;
+  /** The die lying or rolling on top of the board. */
+  private die?: BoardDie;
   private readonly placementPads: PlacementPad[] = [];
   private readonly placementBeacons: PlacementBeacon[] = [];
   /** The crosshairs over buildings while a weapon aims. */
@@ -230,6 +233,7 @@ export class IslandSceneService {
       this.laser?.update(performance.now());
       if (this.scaffold) this.scaffold.scale.setScalar(1 + Math.sin(time * 0.006) * 0.025);
       this.renderer?.render(this.scene!, this.camera!);
+      this.die?.draw(performance.now(), this.renderer!, this.camera!);
     });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -494,6 +498,20 @@ export class IslandSceneService {
     return true;
   }
 
+  /** Throws the battle die on top of the board, which stays as it is. Returns false when it cannot be shown. */
+  throwDie(won: boolean, cues: DiceCues, calm = false): boolean {
+    this.dropDie();
+    if (!this.camera || !this.controls) return false;
+    this.die = new BoardDie(won, this.camera, this.controls.target, cues, calm);
+    return true;
+  }
+
+  /** Takes the die off the board. */
+  dropDie(): void {
+    this.die?.dispose();
+    this.die = undefined;
+  }
+
   /** Goes straight to where the beam hits. */
   skipLaserScene(): void { this.laser?.skip(); }
 
@@ -527,6 +545,7 @@ export class IslandSceneService {
       via: shot.via ? new THREE.Vector3((shot.via.column - this.center) * 1.12, beam ? 0.95 : 0.2, (shot.via.row - this.center) * 1.12) : null,
       hits: shot.hits.map((spot) => lifted(spot, 0.05)),
       razed: (shot.razed ?? []).map((spot) => lifted(spot, 0.05)),
+      handed: (shot.handed ?? []).map((spot) => ({ at: lifted(spot, 0.05), color: SEAT_COLORS[spot.to] })),
       route: overLand ? [] : this.shipRoute(state, shot.by, shot.at),
       color: SEAT_COLORS[shot.by],
     };
@@ -546,10 +565,10 @@ export class IslandSceneService {
     }));
   }
 
-  /** The fog over every lighthouse whose laser is out until dawn. */
+  /** The fog over every lighthouse whose laser is out. */
   private showFogs(state: SceneState): void {
     if (!('players' in state)) return;
-    this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && state.players[tile.owner]?.foggedTurn === state.turnNumber
+    this.battle.showFogs(state.grid.flat().flatMap((tile) => tile.owner && tile.building?.type === 'lighthouse' && fogLeft(state.players[tile.owner]?.foggedUntil, state) > 0
       ? [{ id: tile.owner, at: this.spotTop(tile), height: lanternHeight(tile.building.level) }] : []));
   }
 
@@ -560,7 +579,7 @@ export class IslandSceneService {
   /** The middle of a tile's surface, in scene coordinates. */
   /** Strikes the lighthouses with doomsday weather. Returns the milliseconds until each one is hit. */
   playDoom(strikes: DoomHit[], calm = false): number[] {
-    return this.battle.playDoom(strikes.map((hit) => ({ at: this.spotTop(hit), razed: (hit.razed ?? []).map((spot) => this.spotTop(spot)) })), calm);
+    return this.battle.playDoom(strikes.map((hit) => this.spotTop(hit)), calm);
   }
 
   /** Turns on the purple storm sky of the nights when doomsday weather is coming. */
@@ -611,6 +630,7 @@ export class IslandSceneService {
 
   dispose(): void {
     this.dropLaserScene();
+    this.dropDie();
     this.showScaffold(null);
     this.resizeObserver?.disconnect();
     if (this.canvas) {

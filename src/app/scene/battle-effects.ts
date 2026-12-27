@@ -15,6 +15,8 @@ export interface BattleShot {
   hits: THREE.Vector3[];
   /** The rest of an island whose lighthouse fell. */
   razed?: THREE.Vector3[];
+  /** Buildings a fallen bridge cut off, in the colour of the seat that got them. */
+  handed?: { at: THREE.Vector3; color: number }[];
   /** The ship's way over the water, from its harbour to the target. */
   route: THREE.Vector3[];
   color: number;
@@ -23,7 +25,7 @@ export interface BattleShot {
 /** A bomb ship lying at sea until its owner's next turn. The id is its owner's seat. */
 export interface WaitingShip { id: string; route: THREE.Vector3[]; color: number }
 
-/** Fog lying over a lighthouse until dawn. The id is the seat whose lighthouse it hides. */
+/** Fog lying over a lighthouse while its laser is out. The id is the seat whose lighthouse it hides. */
 export interface FogBank { id: string; at: THREE.Vector3; /** From the ground to the lantern. */ height: number }
 
 /** How far along its route a ship lies and waits. */
@@ -109,35 +111,37 @@ export class BattleEffects {
     if (shot.kind === 'launch') return this.playLaunch(shot, pace, calm);
     if (shot.kind === 'fog') return this.playFlask(shot, pace, calm);
     const impact = shot.kind === 'laser' ? this.playLaser(shot, pace, calm) : this.playLanding(shot, pace, calm);
-    this.raze(shot, impact, calm);
+    this.spread(shot, impact, calm);
     return impact;
   }
 
   /** What a beam does once it is there, for a beam drawn elsewhere. Returns the milliseconds until the board should show the damage. */
   strike(shot: BattleShot): number {
     const impact = this.landBeam(shot, 0, 1, false);
-    this.raze(shot, impact, false);
+    this.spread(shot, impact, false);
     return impact;
   }
 
-  private raze(shot: BattleShot, impact: number, calm: boolean): void {
+  /** What a hit does away from its target. */
+  private spread(shot: BattleShot, impact: number, calm: boolean): void {
     // A fallen lighthouse takes its island with it. A few blasts are enough to see it, and a phone can draw them.
     (shot.razed ?? []).slice(0, 7).forEach((spot, index) => this.explode(spot, impact + (calm ? 0 : 180 + index * 190), index % 3 === 0, calm, 0xff9a2e));
+    // Buildings that change hands light up one after the other, out from the bridge.
+    (shot.handed ?? []).forEach(({ at, color }, index) => this.ring(at, impact + (calm ? 0 : 260 + index * 140), color, 1));
   }
 
   /**
-   * Doomsday weather: a heavy bolt strikes each lighthouse in turn, and one that falls takes its island with it.
+   * Doomsday weather: a heavy bolt strikes each of the given lighthouses in turn.
    * Returns the milliseconds until each one is struck.
    */
-  playDoom(strikes: { at: THREE.Vector3; razed: THREE.Vector3[] }[], calm = false): number[] {
-    return strikes.map(({ at, razed }, index) => {
+  playDoom(strikes: THREE.Vector3[], calm = false): number[] {
+    return strikes.map((at, index) => {
       const delay = calm ? 0 : DOOM_GATHERS + index * DOOM_BETWEEN;
       if (!calm) {
         const bolt = lightningBolt(at, 0xa06bff, 9, 2.1);
         this.add(bolt, delay, 620, (t) => { bolt.visible = t < 0.35 || (t > 0.45 && t < 0.9); });
       }
       this.explode(at, delay + 40, true, calm, 0xc79bff);
-      razed.slice(0, 7).forEach((spot, step) => this.explode(spot, delay + (calm ? 0 : 180 + step * 190), step % 3 === 0, calm, 0xc79bff));
       return delay;
     });
   }
