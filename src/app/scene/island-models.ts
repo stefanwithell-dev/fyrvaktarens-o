@@ -236,7 +236,7 @@ export function buildTerrainProps(tile: IslandTile, winter = false): THREE.Group
     const trunkMat = makeMat(0x6d4b32, 0.92, 0.02);
     const birchMat = makeMat(0xeeeae0, 0.8, 0.02);
     const pineColors = [0x215840, 0x29684b, 0x1c4b36];
-    const birchLeaf = makeMat(winter ? 0xb9c4bd : 0x5f9e4a, 0.86, 0.02);
+    const birchLeaf = makeMat(winter ? 0x8fa397 : 0x5f9e4a, 0.86, 0.02, { userData: { branches: true } });
     const offsets = [
       { x: -0.22, z: -0.18, s: 1.02 },
       { x: 0.21, z: -0.12, s: 0.84 },
@@ -251,7 +251,7 @@ export function buildTerrainProps(tile: IslandTile, winter = false): THREE.Group
         const crown = place(treeGroup, new THREE.IcosahedronGeometry(0.17, 0), birchLeaf, 0, 0.5, 0);
         crown.scale.set(1, 1.25, 1);
       } else {
-        const leafMat = makeMat(pineColors[(idx + seed) % pineColors.length], 0.88, 0.02);
+        const leafMat = makeMat(pineColors[(idx + seed) % pineColors.length], 0.88, 0.02, { userData: { branches: true } });
         place(treeGroup, new THREE.CylinderGeometry(0.032, 0.048, 0.26, 5), trunkMat, 0, 0.13, 0);
         place(treeGroup, new THREE.ConeGeometry(0.21, 0.36, 6), leafMat, 0, 0.36, 0);
         place(treeGroup, new THREE.ConeGeometry(0.16, 0.32, 6), leafMat, 0, 0.54, 0);

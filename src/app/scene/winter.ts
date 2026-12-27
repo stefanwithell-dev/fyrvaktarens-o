@@ -29,13 +29,28 @@ function laySnow(shader: { fragmentShader: string }): void {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.97), smoothstep(0.4, 0.72, snowUp) * 0.82);`);
 }
 
+/**
+ * Lays snow on the upper part of every tier of branches, with an uneven lower edge. Branches are too steep for laySnow.
+ * It reads the cone's own texture coordinates: around the tree, and up from the hem to the tip.
+ */
+function laySnowOnBranches(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vBranch;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBranch = uv;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vBranch;')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    float snowHem = 0.4 + 0.13 * sin(vBranch.x * 37.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 0.99), smoothstep(snowHem - 0.04, snowHem + 0.04, vBranch.y) * 0.95);`);
+}
+
 /** Puts snow on a model. Lit windows, glass and polished metal stay clean. */
 export function snowOn(model: THREE.Object3D): void {
   model.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const material = object.material;
     if (!(material instanceof THREE.MeshStandardMaterial) || material.transparent || material.metalness >= 0.5 || material.emissive.getHex()) return;
-    material.onBeforeCompile = laySnow;
+    material.onBeforeCompile = material.userData['branches'] ? laySnowOnBranches : laySnow;
   });
 }
 
