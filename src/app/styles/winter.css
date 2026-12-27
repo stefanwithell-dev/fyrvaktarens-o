@@ -1,0 +1,33 @@
+/* The winter look of the HUD, on in December, January and February (season.ts). Only colours and snow: nothing moves or changes size. */
+:host(.winter) {
+  --line: rgba(190, 221, 242, 0.46);
+  --panel: rgba(16, 36, 56, 0.84);
+  --panel-solid: #152c42;
+  --muted: #b4c7d6;
+  --parchment: #eef3f6;
+  /* A strip of snow with an uneven lower edge. It repeats sideways. */
+  --snow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='12'%3E%3Cpath d='M0 0H60V5C56 5 55 9 50 9S45 5 40 5 36 11 30 11 25 6 20 6 16 8 11 8 5 5 0 5Z' fill='%23b7d0e2'/%3E%3Cpath d='M0 0H60V3.5C56 3.5 55 7.5 50 7.5S45 3.5 40 3.5 36 9.5 30 9.5 25 4.5 20 4.5 16 6.5 11 6.5 5 3.5 0 3.5Z' fill='%23fff'/%3E%3C/svg%3E");
+}
+:host(.winter.night-theme) { --line: rgba(160, 190, 255, 0.46); --panel: rgba(12, 24, 48, 0.86); }
+:host(.winter.dusk-theme) { --line: rgba(240, 190, 200, 0.46); }
+:host(.winter) .vignette { background: radial-gradient(ellipse at 50% 46%, transparent 58%, rgba(214, 233, 246, 0.2) 82%, rgba(12, 28, 46, 0.5) 100%); }
+
+/* Snow lying on top of buttons, cards and panels. */
+:host(.winter) :is(.crest, .dialog, .intro-card) { position: relative; }
+:host(.winter) :is(.btn:not(.btn-ghost, .btn-small), .crest, .resource-bar, .quest-head, .play-card, .dialog, .intro-card)::before { content: ''; position: absolute; top: -5px; right: 8px; left: 8px; height: 12px; border-radius: 6px 6px 0 0; background: var(--snow) repeat-x; pointer-events: none; }
+:host(.winter) .crest::before { right: 26px; left: 46px; }
+:host(.winter) .quest-head { position: relative; }
+
+:host(.winter) .btn:not(.btn-gold, .btn-ghost, .btn-repair) { background: linear-gradient(180deg, #33587a, #1f3c57); }
+:host(.winter) .play-card { border-color: #a9c4d6; background: linear-gradient(160deg, #ffffff, var(--parchment) 55%, #cfdfe9); }
+:host(.winter) .play-card.card-selected { border-color: var(--gold-hi); }
+:host(.winter) :is(.modal-backdrop, .intro-backdrop) { background: rgba(10, 26, 44, 0.55); }
+
+/* Title screen: a cold sky behind the beam, and snow in front of it. */
+:host(.winter) .title-screen h1 { color: #f7fcff; text-shadow: 0 0 40px rgba(170, 215, 255, 0.6), 0 4px 0 #49708f, 0 10px 30px rgba(0, 0, 0, 0.6); }
+:host(.winter) .title-screen { background: linear-gradient(180deg, rgba(96, 150, 200, 0.3), transparent 60%); }
+:host(.winter) .title-screen::before, :host(.winter) .title-screen::after { content: ''; position: absolute; inset: -380px 0 0; pointer-events: none; background: radial-gradient(circle at 23px 41px, #fff 2px, transparent 3px), radial-gradient(circle at 171px 87px, #fff 1.5px, transparent 2.5px), radial-gradient(circle at 96px 139px, #fff 2.5px, transparent 3.5px), radial-gradient(circle at 287px 196px, #fff 1.5px, transparent 2.5px), radial-gradient(circle at 214px 251px, #fff 2px, transparent 3px), radial-gradient(circle at 341px 23px, #fff 1px, transparent 2px), radial-gradient(circle at 58px 302px, #fff 1px, transparent 2px), radial-gradient(circle at 318px 337px, #fff 2.5px, transparent 3.5px), radial-gradient(circle at 139px 361px, #fff 1.5px, transparent 2.5px), radial-gradient(circle at 257px 118px, #fff 1px, transparent 2px); background-size: 380px 380px; opacity: 0.55; animation: title-snow 20s linear infinite; }
+:host(.winter) .title-screen::after { background-position: 110px 60px; inset: -530px 0 0; background-size: 530px 530px; opacity: 0.35; animation: title-snow-far 48s linear infinite; }
+@keyframes title-snow { to { transform: translateY(380px); } }
+@keyframes title-snow-far { to { transform: translateY(530px); } }
+@media (prefers-reduced-motion: reduce) { :host(.winter) .title-screen::before, :host(.winter) .title-screen::after { animation: none; } }

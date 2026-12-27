@@ -50,3 +50,11 @@ input { min-height: 44px; padding: 0 12px; border: 1px solid rgba(222, 186, 112,
 @media (max-height: 500px) and (min-width: 561px) and (max-width: 760px) {
   .online-bar { left: 214px; transform: none; max-width: calc(100% - 270px); }
 }
+
+/* The winter look, with the snow and colours DuelApp sets on its host. */
+:host-context(.winter) .o-btn:not(.o-gold, .o-ghost) { background: linear-gradient(180deg, #33587a, #1f3c57); }
+:host-context(.winter) .o-btn:not(.o-ghost, .o-small) { position: relative; }
+:host-context(.winter) .o-btn:not(.o-ghost, .o-small)::before { content: ''; position: absolute; top: -5px; right: 8px; left: 8px; height: 12px; border-radius: 6px 6px 0 0; background: var(--snow) repeat-x; pointer-events: none; }
+:host-context(.winter) :is(input, .code-row, .online-bar) { border-color: var(--line); }
+:host-context(.winter) :is(input, .code-row, .seats li, .people li) { background: rgba(14, 34, 54, 0.75); }
+:host-context(.winter) .online-bar { background: var(--panel); }

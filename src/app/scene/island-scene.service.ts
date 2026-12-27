@@ -11,6 +11,8 @@ import { DoomSky } from './doom-sky';
 import { BoardDie, DiceCues } from './dice-roller';
 import { CameraView, LaserCues, LaserScene } from './laser-scene';
 import { waterRoute } from './water-route';
+import { isWinter } from '../season';
+import { groundColor, iceFloes, snowOn, Snowfall, WINTER_SEA, WINTER_SKIES } from './winter';
 type SceneState = GameState | DuelGameState;
 import { addDamage, getTargetSign,
   NightGlow,
@@ -107,6 +109,9 @@ export class IslandSceneService {
   private readonly effectLayer = new THREE.Group();
   private readonly battle = new BattleEffects();
   private doomSky?: DoomSky;
+  /** Snow, ice and colder light during the winter months. */
+  private readonly winter = isWinter();
+  private snowfall?: Snowfall;
   /** The storm sky last asked for. It may be asked for before the scene exists, as when a saved match is opened at night. */
   private doomWanted = { active: false, calm: false };
   /** The close-up of the lighthouse as it fires. Made the first time it is needed. */
@@ -215,6 +220,10 @@ export class IslandSceneService {
     this.doomSky = new DoomSky();
     Object.assign(this.doomSky, this.doomWanted);
     this.scene.add(this.doomSky.layer);
+    if (this.winter && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.snowfall = new Snowfall();
+      this.scene.add(this.snowfall.layer);
+    }
     this.sync(state, null, null);
     this.resetView();
     this.previousFrameTime = 0;
@@ -228,6 +237,7 @@ export class IslandSceneService {
       this.updateEffectBursts(time);
       this.battle.update(performance.now(), this.camera!);
       this.doomSky?.update(performance.now(), this.camera!, this.gridSize * 0.56);
+      this.snowfall?.update(time, this.gridSize * 0.75, this.currentNightFactor);
       this.updatePlacementMarkers(time);
       this.updateWaveRings(time);
       this.laser?.update(performance.now());
@@ -317,7 +327,8 @@ export class IslandSceneService {
     this.showFogs(state);
     this.clearPlacementMarkers();
     const dimColor = new THREE.Color(0x4b6366);
-    const validTint = new THREE.Color(0xf6e086);
+    // Pale gold would drown in the snow.
+    const validTint = new THREE.Color(this.winter ? 0xf2a81d : 0xf6e086);
 
     state.grid.forEach((row) => row.forEach((tile) => {
       const mesh = this.tileMeshes[tileKey(tile.row, tile.column)];
@@ -326,11 +337,11 @@ export class IslandSceneService {
       const canPlace = !!cardType && !!canPlaceAt?.(tile.row, tile.column);
       const terrainMatch = !!cardType && !canPlace && !!matchesTerrain?.(tile.row, tile.column);
       const isSelected = selected?.row === tile.row && selected.column === tile.column;
-      const baseColor = new THREE.Color(TERRAINS[tile.terrain].color).multiplyScalar(mesh.userData['tint'] ?? 1);
+      const baseColor = new THREE.Color(groundColor(tile.terrain, this.winter)).multiplyScalar(mesh.userData['tint'] ?? 1);
 
       if (cardType) {
         if (canPlace) {
-          baseColor.lerp(validTint, 0.58);
+          baseColor.lerp(validTint, this.winter ? 0.8 : 0.58);
           material.color.copy(baseColor);
           material.emissive.setHex(0xb8861e);
           material.emissiveIntensity = 0.42;
@@ -342,7 +353,7 @@ export class IslandSceneService {
           material.emissiveIntensity = 0.14;
           this.addPlacementMarker(tile, mesh, false);
         } else {
-          baseColor.lerp(dimColor, 0.48);
+          baseColor.lerp(dimColor, this.winter ? 0.62 : 0.48);
           material.color.copy(baseColor);
           material.emissive.setHex(0x000000);
           material.emissiveIntensity = 0;
@@ -351,7 +362,7 @@ export class IslandSceneService {
         const owner = 'owner' in tile ? tile.owner as string | null : null;
         const zone = 'zone' in tile ? tile.zone : null;
         const ownerTint = owner ? new THREE.Color(SEAT_TINTS[owner] ?? 0xb35e3e) : null;
-        baseColor.copy(new THREE.Color(TERRAINS[tile.terrain].color)).multiplyScalar(mesh.userData['tint'] ?? 1);
+        baseColor.copy(new THREE.Color(groundColor(tile.terrain, this.winter))).multiplyScalar(mesh.userData['tint'] ?? 1);
         if (tile.terrain === 'canal') {
           material.roughness = 0.22;
           material.metalness = 0.16;
@@ -631,6 +642,8 @@ export class IslandSceneService {
   dispose(): void {
     this.dropLaserScene();
     this.dropDie();
+    this.snowfall?.dispose();
+    this.snowfall = undefined;
     this.showScaffold(null);
     this.resizeObserver?.disconnect();
     if (this.canvas) {
@@ -837,12 +850,20 @@ export class IslandSceneService {
       this.targetHemisphereIntensity = 1.9;
       this.targetNightFactor = 0;
     }
+    if (!this.winter || this.doomSky?.active) return;
+    const winter = WINTER_SKIES[cycleStep >= 5 ? 'night' : cycleStep === 4 ? 'dusk' : 'day'];
+    this.targetBackground.set(winter.sky);
+    this.targetFog.set(winter.sky);
+    this.targetSky.set(winter.light);
+    this.targetGround.set(winter.ground);
+    this.targetSunIntensity = winter.sun;
+    this.targetHemisphereIntensity = winter.ambient;
   }
 
   private addWater(): void {
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      new THREE.MeshStandardMaterial({ color: 0x2b8295, roughness: 0.28, metalness: 0.14 }),
+      new THREE.MeshStandardMaterial({ color: this.winter ? WINTER_SEA.open : 0x2b8295, roughness: 0.28, metalness: 0.14 }),
     );
     water.rotation.x = -Math.PI / 2;
     water.position.y = -0.14;
@@ -901,7 +922,7 @@ export class IslandSceneService {
     // Island base tucked underneath the land so water surrounds it cleanly: square for a duel, round for the ring.
     // The round bed lies under the sea tiles too, so it sits below them in a deep-water colour:
     // the grey rock would otherwise show through the gaps between water tiles and flicker against them.
-    const bedMaterial = new THREE.MeshStandardMaterial({ color: ring ? 0x23687a : 0x5c645a, roughness: ring ? 0.3 : 0.92 });
+    const bedMaterial = new THREE.MeshStandardMaterial({ color: ring ? (this.winter ? WINTER_SEA.bed : 0x23687a) : 0x5c645a, roughness: ring ? 0.3 : 0.92 });
     const islandBed = ring
       ? new THREE.Mesh(new THREE.CylinderGeometry(this.ringRadius(state) * 1.12 + 0.5, this.ringRadius(state) * 1.12 + 0.62, 0.2, 64), bedMaterial)
       : new THREE.Mesh(new THREE.BoxGeometry(11.16, 0.28, 11.16), bedMaterial);
@@ -920,9 +941,10 @@ export class IslandSceneService {
 
     // Animated water tiles in a circular apron around the island, and on the open sea inside the ring board.
     const waterTileGeo = new THREE.BoxGeometry(1.04, 0.07, 1.04);
-    const waterTileMatA = new THREE.MeshStandardMaterial({ color: 0x2a7f91, roughness: 0.22, metalness: 0.16 });
-    const waterTileMatB = new THREE.MeshStandardMaterial({ color: 0x31899c, roughness: 0.22, metalness: 0.16 });
+    const waterTileMatA = new THREE.MeshStandardMaterial({ color: this.winter ? WINTER_SEA.tileA : 0x2a7f91, roughness: 0.22, metalness: 0.16 });
+    const waterTileMatB = new THREE.MeshStandardMaterial({ color: this.winter ? WINTER_SEA.tileB : 0x31899c, roughness: 0.22, metalness: 0.16 });
     const apron = ring ? this.ringRadius(state) + 2.6 : 7.15;
+    if (this.winter) this.boardLayer.add(iceFloes((apron + 0.6) * 1.12));
     const margin = Math.ceil(apron - this.center);
     for (let row = -margin; row < this.gridSize + margin; row += 1) {
       for (let col = -margin; col < this.gridSize + margin; col += 1) {
@@ -943,7 +965,7 @@ export class IslandSceneService {
       const height = TERRAINS[tile.terrain].height;
       const mesh = new THREE.Mesh(
         this.tileGeometry(tile.terrain, height),
-        new THREE.MeshStandardMaterial({ color: TERRAINS[tile.terrain].color, roughness: 0.88, vertexColors: true, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: groundColor(tile.terrain, this.winter), roughness: 0.88, vertexColors: true, flatShading: true }),
       );
       mesh.position.set((tile.column - this.center) * 1.12, height / 2 + 0.1, (tile.row - this.center) * 1.12);
       mesh.castShadow = true;
@@ -956,7 +978,7 @@ export class IslandSceneService {
       this.boardLayer.add(mesh);
     }
     const canalQuayMaterial = new THREE.MeshStandardMaterial({ color: 0x76828a, roughness: 0.88 });
-    const canalCapMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa4aa, roughness: 0.8 });
+    const canalCapMaterial = new THREE.MeshStandardMaterial({ color: this.winter ? 0xdce8ef : 0x9aa4aa, roughness: 0.8 });
     if (ring) {
       // A quay wall on every land edge that faces the canal.
       for (const tile of state.grid.flat()) {
@@ -1077,6 +1099,7 @@ export class IslandSceneService {
     flag.castShadow = true;
     group.add(flag);
     group.traverse((object) => { if (object instanceof THREE.Mesh && object !== foam) { object.castShadow = true; object.receiveShadow = true; } });
+    if (this.winter) snowOn(group);
     this.boardLayer.add(group);
     this.isletFlags.push({ name, flag, material: flagMat, phase: row * 1.7 + (islet.column ?? 0), group, station: '' });
   }
@@ -1094,7 +1117,10 @@ export class IslandSceneService {
         (object.material as THREE.Material).dispose();
       }
     });
-    if (station) entry.group.add(buildStationModel(station, ready));
+    if (!station) return;
+    const model = buildStationModel(station, ready);
+    if (this.winter) snowOn(model);
+    entry.group.add(model);
   }
 
   /**
@@ -1117,7 +1143,7 @@ export class IslandSceneService {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 });
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(0, -depth / 2, 0);
-    const top = new THREE.Color(TERRAINS[terrain as keyof typeof TERRAINS].color);
+    const top = new THREE.Color(groundColor(terrain as keyof typeof TERRAINS, this.winter));
     const side = new THREE.Color(TERRAIN_SIDES[terrain] ?? 0x6e5035);
     const ratio = new THREE.Color(side.r / Math.max(top.r, 0.02), side.g / Math.max(top.g, 0.02), side.b / Math.max(top.b, 0.02));
     const position = geometry.getAttribute('position');
@@ -1162,6 +1188,7 @@ export class IslandSceneService {
       net: tile.building?.net,
       ...(type === 'lighthouse' ? { hearts: this.heartsOf(tile) } : {}),
     });
+    if (this.winter) snowOn(group);
     if (damaged) {
       addDamage(group, this.modelAnimations, tile.building?.damagedBy, tile.row * 1.3 + tile.column);
     }
@@ -1196,8 +1223,9 @@ export class IslandSceneService {
   }
 
   private addTerrainDetails(tile: IslandTile): void {
-    const group = buildTerrainProps(tile);
+    const group = buildTerrainProps(tile, this.winter);
     if (!group) return;
+    if (this.winter) snowOn(group);
     group.position.set(
       (tile.column - this.center) * 1.12,
       TERRAINS[tile.terrain].height + 0.1,
@@ -1229,7 +1257,7 @@ export class IslandSceneService {
       const pad = new THREE.Mesh(
         new THREE.PlaneGeometry(0.95, 0.95),
         new THREE.MeshBasicMaterial({
-          color: 0xfff1a6,
+          color: this.winter ? 0xffc42e : 0xfff1a6,
           transparent: true,
           opacity: 0.34,
           depthWrite: false,
